@@ -119,6 +119,7 @@ struct UptimeReceipt {
 static std::map<std::uint64_t, std::uint64_t> g_uptime_ledger;   // member -> total seconds confirmed
 static std::map<std::uint64_t, std::uint64_t> g_receipt_count;   // member -> receipt count
 static std::map<std::uint64_t, std::uint64_t> g_last_receipt;    // member -> last round seen (anti-replay)
+static std::map<std::uint64_t, std::uint64_t> g_last_credit;     // member -> receiver-clock s at last ledger credit (DEF-410, CA-R375b)
 // ---- Gate-3: peer discovery (fleet self-organization) ----
 struct DiscPeer { std::uint32_t ip; std::uint16_t port; };
 static std::vector<DiscPeer> g_discovered;
@@ -1451,20 +1452,22 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                 g_ns_shared.dkg_t = g_dkg_t;
                 g_ns_shared.dkg_shares_ok = g_dkg_shares_ok;
                 g_ns_shared.dkg_agg_pk_hex = g_dkg_agg_pk_hex;
-                // Gate-3: uptime proof broadcast — every 300 ticks (5 minutes), if peers exist
+                // Gate-3: uptime proof broadcast — every 300 ticks (5 minutes), if peers exist.
+                // DEF-410 (CA-R375a/c): the receipt is SIGNED (one BLS partial over the
+                // canonical 36-B preimage) and carries the REAL epoch. The v1 28-B
+                // unsigned form was a forgery vector: any session peer could credit
+                // any member's ledger by naming it.
                 static std::uint64_t uptime_tick_counter = 0;
                 if (++uptime_tick_counter >= 300 && !peer_fds.empty()) {
                     uptime_tick_counter = 0;
-                    std::vector<std::uint8_t> up(28, 0);
                     const std::uint64_t mid = g_self_member;
-                    const std::uint64_t ep = 0, rd = g_mssc.rounds;
+                    const std::uint64_t rd = g_mssc.rounds;
                     const std::uint64_t ups = g_ns_shared.uptime_s;
-                    for (int i = 0; i < 8; ++i) { up[i] = std::uint8_t(mid >> (8*i)); up[8+i] = std::uint8_t(ep >> (8*i)); }
-                    for (int i = 0; i < 8; ++i) { up[16+i] = std::uint8_t(rd >> (8*i)); up[24+i] = std::uint8_t(ups >> (8*i)); }
-                    for (int fd : peer_fds) {
-                        p2p::Message mu{}; mu.type = 0x0A; mu.payload = up;
-                        p2p::send_message(fd, mu);
-                    }
+                    auto up_pre = msscvote::uptime_preimage((std::uint32_t)current_epoch, rd, ups);
+                    auto up_msg = msscvote::encode_uptime_v2((std::uint32_t)current_epoch, rd, ups,
+                        msscvote::sign_uptime(g_own_share, up_pre), mid);
+                    if (up_msg.payload.size() == msscvote::UPTIME_WIRE)
+                        for (int fd : peer_fds) p2p::send_message(fd, up_msg);
                 }
                 // P5-D: the main-loop pulse — time-based, NOT peer-gated (a solo node is alive).
                 // DEF-244: the peer-gated heartbeat froze on fresh nodes -> watchdog restart loop.
@@ -1627,29 +1630,60 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                 if (recv_ok) {
                         std::printf("[recv] type=%u size=%zu\n", msg.type, msg.payload.size());
                     if (msg.type == 0x0A) {
-                        // Gate-3: UPTIME_PROOF — signed heartbeat receipt
-                        // Payload: {member_id 8B, epoch 4B, round 8B, uptime_s 8B} = 28B
-                        if (msg.payload.size() != 28) { std::printf("[uptime] 0x0A bad size %zu\n", msg.payload.size()); }
-                        else {
-                            const std::uint8_t* p = msg.payload.data();
-                            std::uint64_t mid = 0, ep = 0, rd = 0, up = 0;
-                            for (int i = 0; i < 8; ++i) { mid |= (std::uint64_t)p[i] << (8*i); ep |= (std::uint64_t)p[8+i] << (8*i); }
-                            for (int i = 0; i < 8; ++i) { rd |= (std::uint64_t)p[16+i] << (8*i); up |= (std::uint64_t)p[24+i] << (8*i); }
-                            // anti-replay: the round must advance per member
-                            auto last = g_last_receipt.find(mid);
-                            if (last != g_last_receipt.end() && rd <= last->second) {
-                                std::printf("[uptime] member %llu replay (round %llu <= %llu) — skipped\n",
-                                    (unsigned long long)mid, (unsigned long long)rd, (unsigned long long)last->second);
+                        // Gate-3: UPTIME_PROOF v2 — the SIGNED heartbeat receipt (DEF-410).
+                        // CA-R375a: ONE pairing against the CLAIMED member's roster key.
+                        // The 28-B legacy form carries no signature — a forgery by
+                        // construction: any payload that fails the v2 decode is dropped.
+                        auto du = msscvote::decode_uptime(msg);
+                        if (!du.ok) {
+                            std::printf("[uptime] 0x0A unsigned/malformed (%zu B) — dropped (CA-R375a)\n",
+                                msg.payload.size());
+                        } else if (du.epoch != (std::uint64_t)current_epoch) {
+                            // CA-R375c: a stale-epoch receipt attests OLD liveness — a replay.
+                            std::printf("[uptime] member %llu stale epoch %u (cur %u) — dropped (CA-R375c)\n",
+                                (unsigned long long)du.member, du.epoch, current_epoch);
+                        } else {
+                            const threshold::g2::G2Pt* Yc = nullptr;
+                            for (const auto& [jid, Yj] : g_members)
+                                if (jid == du.member) { Yc = &Yj; break; }
+                            auto up_pre = msscvote::uptime_preimage(du.epoch, du.round, du.uptime_s);
+                            if (!Yc || threshold::g2::PisInf(*Yc)
+                                    || !msscvote::verify_vote_member(du.sigma, up_pre, *Yc)) {
+                                std::printf("[uptime] member %llu signature FAIL — dropped (CA-R375a)\n",
+                                    (unsigned long long)du.member);
                             } else {
-                                // accept the receipt (BLS verification of the sig is TODO at production —
-                                // testnet: the payload comes over an established TCP session from a
-                                // verified peer, which is the authentication layer for now)
-                                g_uptime_ledger[mid] += 300;   // 5-minute granularity
-                                g_receipt_count[mid]++;
-                                g_last_receipt[mid] = rd;
-                                std::printf("[uptime] member %llu: +300s (total %llu s, %llu receipts, round %llu)\n",
-                                    (unsigned long long)mid, (unsigned long long)g_uptime_ledger[mid],
-                                    (unsigned long long)g_receipt_count[mid], (unsigned long long)rd);
+                                const bool has_last = g_last_receipt.count(du.member) > 0;
+                                const std::uint64_t last_rd = has_last ? g_last_receipt[du.member] : 0;
+                                if (!msscvote::uptime_round_fresh(du.round, last_rd, has_last)) {
+                                    std::printf("[uptime] member %llu replay (round %llu <= %llu) — dropped (CA-R375c)\n",
+                                        (unsigned long long)du.member, (unsigned long long)du.round,
+                                        (unsigned long long)last_rd);
+                                } else {
+                                    g_last_receipt[du.member] = du.round;
+                                    g_receipt_count[du.member]++;
+                                    // CA-R375b: the credit is bounded by the RECEIVER'S clock —
+                                    // at most one 300-s credit per member per 300 receiver
+                                    // seconds. Flooding signed receipts cannot inflate the
+                                    // ledger; the only error direction is under-credit.
+                                    const std::uint64_t now_s = (unsigned long long)std::chrono::duration_cast<std::chrono::seconds>(
+                                        std::chrono::steady_clock::now() - g_boot).count();
+                                    auto lc = g_last_credit.find(du.member);
+                                    const bool has_credit = (lc != g_last_credit.end());
+                                    const std::uint64_t last_credit = has_credit ? lc->second : 0;
+                                    if (msscvote::uptime_credit_due(last_credit, now_s, has_credit)) {
+                                        g_last_credit[du.member] = now_s;
+                                        g_uptime_ledger[du.member] += msscvote::UPTIME_CREDIT_GRANULARITY_S;
+                                        std::printf("[uptime] member %llu: VERIFIED +300s (total %llu s, %llu receipts, round %llu)\n",
+                                            (unsigned long long)du.member,
+                                            (unsigned long long)g_uptime_ledger[du.member],
+                                            (unsigned long long)g_receipt_count[du.member],
+                                            (unsigned long long)du.round);
+                                    } else {
+                                        std::printf("[uptime] member %llu: verified, credit throttled (next due at %llu s) (CA-R375b)\n",
+                                            (unsigned long long)du.member,
+                                            (unsigned long long)(last_credit + msscvote::UPTIME_CREDIT_GRANULARITY_S));
+                                    }
+                                }
                             }
                         }
                     } else if (msg.type == 0x09) {

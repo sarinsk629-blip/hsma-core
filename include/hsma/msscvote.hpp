@@ -268,4 +268,106 @@ inline DecodedOrderSig decode_order_sig(const p2p::Message& m) noexcept {
     return d;
 }
 
+// ---- UPTIME_PROOF v2 (DEF-410): the SIGNED heartbeat receipt — 0x0A ------
+// The v1 payload was 28 UNVERIFIED bytes: any session peer could credit any
+// member's uptime ledger by naming it (the forgery class DEF-390 killed in
+// the beacon, alive in the PoUW receipt path). The v2 law (CA-R375a..c):
+//   a) SIGNED (CA-R375a): sigma = sig::partial(S_j, H(preimage)); the
+//      receiver verifies ONE pairing against the CLAIMED member's roster
+//      key — the vote-v2 law (CA-R372f), never a scan, never a trust-me.
+//      A legacy 28-B unsigned payload is a forgery by construction: dropped.
+//   b) RECEIVER-BOUNDED (CA-R375b): the ledger credit advances at most once
+//      per 300 s of the RECEIVER'S OWN clock. A signing member cannot
+//      inflate its ledger by flooding signed receipts; under-credit is the
+//      only possible direction (the safe one).
+//   c) FRESH (CA-R375c): the preimage carries the epoch (BE); a receipt for
+//      a stale epoch attests old liveness — a replay — and is dropped. The
+//      round-advance anti-replay law is kept and shared as a pure function.
+//
+// Canonical preimage (NO discretionary bytes, mirrors DEC-016):
+//   TAG(16) || epoch(u32 BE) || round(u64 BE) || uptime_s(u64 BE) = 36 B
+// wire: preimage(36) || sigma(96) || member-claim(8)             = 140 B
+// The member id rides OUTSIDE the preimage as a CLAIM the pairing checks.
+inline constexpr char TAG_UPTIME[] = "HSM_UPTIME_RCPT1";   // 16 chars
+inline constexpr unsigned UPTIME_PREIMAGE_SIZE =
+    sizeof(TAG_UPTIME) - 1 + 4 + 8 + 8;                    // 36
+inline constexpr unsigned UPTIME_WIRE =
+    UPTIME_PREIMAGE_SIZE + SIG_SIZE + 8;                   // 140
+inline constexpr unsigned UPTIME_CREDIT_GRANULARITY_S = 300;   // 5 min
+
+inline std::vector<std::uint8_t> uptime_preimage(
+    std::uint32_t epoch, std::uint64_t round,
+    std::uint64_t uptime_s) noexcept
+{
+    std::vector<std::uint8_t> b;
+    b.reserve(UPTIME_PREIMAGE_SIZE);
+    b.insert(b.end(), TAG_UPTIME, TAG_UPTIME + sizeof(TAG_UPTIME) - 1);
+    for (int i = 3; i >= 0; --i) b.push_back((epoch >> (8*i)) & 0xFF);
+    for (int i = 7; i >= 0; --i) b.push_back((round >> (8*i)) & 0xFF);
+    for (int i = 7; i >= 0; --i) b.push_back((uptime_s >> (8*i)) & 0xFF);
+    return b;
+}
+
+inline Pt sign_uptime(const threshold::Fr& S_j,
+                      const std::vector<std::uint8_t>& pre) noexcept {
+    return threshold::sig::partial(S_j, threshold::hash_to_g1(pre.data(), pre.size()));
+}
+
+// wire 0x0A: epoch(4 BE) || round(8 BE) || uptime_s(8 BE) || sigma(96) || member(8 BE)
+inline p2p::Message encode_uptime_v2(std::uint32_t epoch, std::uint64_t round,
+                                     std::uint64_t uptime_s, const Pt& sigma,
+                                     std::uint64_t member) noexcept {
+    p2p::Message m; m.type = 0x0A;
+    auto pre = uptime_preimage(epoch, round, uptime_s);
+    m.payload.insert(m.payload.end(), pre.begin(), pre.end());
+    std::uint64_t ax[6], ay[6];
+    if (!threshold::g1::to_affine(sigma, ax, ay)) return m;   // inf -> caller checks size
+    for (int i = 0; i < 6; ++i) for (int b = 7; b >= 0; --b)
+        m.payload.push_back((ax[i] >> (8*b)) & 0xFF);
+    for (int i = 0; i < 6; ++i) for (int b = 7; b >= 0; --b)
+        m.payload.push_back((ay[i] >> (8*b)) & 0xFF);
+    for (int i = 7; i >= 0; --i) m.payload.push_back((member >> (8*i)) & 0xFF);
+    return m;
+}
+
+struct DecodedUptime {
+    std::uint32_t epoch{};
+    std::uint64_t round{};
+    std::uint64_t uptime_s{};
+    std::uint64_t member{};   // the CLAIMED signer (checked, not trusted)
+    Pt sigma{};
+    bool ok{false};
+};
+inline DecodedUptime decode_uptime(const p2p::Message& m) noexcept {
+    DecodedUptime d{};
+    if (m.type != 0x0A || m.payload.size() != UPTIME_WIRE) return d;
+    const std::uint8_t* p = m.payload.data();
+    d.epoch = (std::uint32_t(p[16])<<24)|(std::uint32_t(p[17])<<16)
+            | (std::uint32_t(p[18])<<8)|p[19];
+    for (int i = 0; i < 8; ++i) d.round    = (d.round    << 8) | p[20 + i];
+    for (int i = 0; i < 8; ++i) d.uptime_s = (d.uptime_s << 8) | p[28 + i];
+    std::uint64_t ax[6], ay[6];
+    for (int i = 0; i < 6; ++i) { ax[i]=0; ay[i]=0;
+        for (int b = 0; b < 8; ++b) {
+            ax[i] = (ax[i]<<8) | p[36 + i*8 + b];
+            ay[i] = (ay[i]<<8) | p[36 + 48 + i*8 + b];
+        } }
+    for (int i = 0; i < 8; ++i)
+        d.member = (d.member << 8) | p[36 + SIG_SIZE + i];
+    d.sigma = threshold::g1::from_affine(ax, ay);
+    d.ok = true;
+    return d;
+}
+
+// the receiver's laws as PURE functions (the node and the conformance test
+// share ONE source — CA-R375b/c have exactly one definition):
+inline bool uptime_round_fresh(std::uint64_t rd, std::uint64_t last_rd,
+                               bool has_last) noexcept {
+    return !has_last || rd > last_rd;
+}
+inline bool uptime_credit_due(std::uint64_t last_credit_s,
+                              std::uint64_t now_s, bool has_last) noexcept {
+    return !has_last || now_s >= last_credit_s + UPTIME_CREDIT_GRANULARITY_S;
+}
+
 } // namespace hsma::msscvote

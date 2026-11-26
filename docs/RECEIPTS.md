@@ -123,3 +123,24 @@ live counts: `grep -c '^## ' docs/DECISIONS.md`
 
 **Defects owned this package:** DEF-408 (v1 transcript at the live path) · DEF-409 (the dual-layer integration debt) — laws CA-R374a..f.
 **Gaps closed this package:** GAP-05 (live integration tier) · GAP-08 (transport) · GAP-09 (code half) · GAP-13 (first differential receipt).
+
+## P6 production package (the signed uptime receipt) — evidence
+
+| # | Evidence | Command | Result |
+|---|----------|---------|--------|
+| P6-P1 | The wire law: preimage 36 B (TAG \|\| epoch BE \|\| round BE \|\| uptime BE), wire 140 B, encode→decode roundtrip exact | `./build/test_step70` (P0) | ALL PASS |
+| P6-P2 | CA-R375a happy path: member j signs, ONE pairing against the roster key accepts | `./build/test_step70` (P1) | ALL PASS |
+| P6-P3 | The forged-claim kill: member 1's signature FAILS against the claimed Y[2]/Y[3] | `./build/test_step70` (P2) | ALL PASS |
+| P6-P4 | The tamper kill: one flipped byte in the claimed uptime breaks the pairing | `./build/test_step70` (P3) | ALL PASS |
+| P6-P5 | The legacy kill: the old 28-B unsigned form rejected at decode (forgery by construction) | `./build/test_step70` (P4) + live injection | ALL PASS + `[uptime] 0x0A unsigned/malformed (28 B) — dropped (CA-R375a)` |
+| P6-P6 | Truncation (139 B) / oversize (141 B) / inf-sigma rejected | `./build/test_step70` (P5, P6) | ALL PASS |
+| P6-P7 | The replay law (pure): equal/lower round rejected, advance accepted | `./build/test_step70` (P7) | ALL PASS |
+| P6-P8 | The receiver-clock credit law (pure): first credit due, +299 s not due, +300 s due | `./build/test_step70` (P8) | ALL PASS |
+| P6-P9 | The domain-separation kill: a vote-domain signature fails the uptime preimage | `./build/test_step70` (P9) | ALL PASS |
+| P6-P10 | THE LIVE RECEIPT (positive, both directions): two-node run — A verifies B's signed receipt and credits; B verifies A's | two-node run | `[uptime] member 2: VERIFIED +300s (total 300 s, 1 receipts, round 299)` / `[uptime] member 1: VERIFIED +300s (total 300 s, 1 receipts, round 297)` |
+| P6-P10b | THE LIVE RECEIPT (steady state): the second cycle credits correctly (300 → 600 s at the 300-tick cadence, no double-credit) | two-node run, ~10 min | `[uptime] member 2: VERIFIED +300s (total 600 s, 2 receipts, round 599)` |
+| P6-P10c | THE LIVE RECEIPT (organic freshness): node A's epoch ticked to 2 first; B DROPPED A's receipt as a stale-epoch replay — CA-R375c fired on the wire, unprompted | two-node run | `[uptime] member 1 stale epoch 2 (cur 1) — dropped (CA-R375c)` |
+| P6-P11 | THE LIVE RECEIPT (negative): a raw-socket forged 28-B receipt naming member 1 is dropped at the wire law | python socket injection | `[uptime] 0x0A unsigned/malformed (28 B) — dropped (CA-R375a)` |
+| P6-P12 | Full suite after the package | `ctest` | 47/47 (46 legacy + step70) |
+
+**Defect owned this package:** DEF-410 (the unsigned uptime receipt) — laws CA-R375a..c.

@@ -48,3 +48,7 @@ node_asan.log
 *_err.txt
 gate_err.txt
 api_keys.txt
+build/
+gate_err.txt
+node.log
+*.log

@@ -18,7 +18,7 @@ the mempool is cryptographically unreadable before ordering,
 and entire epochs compress into a 5,488-byte recursive proof —
 1.9 KB at testnet scale, logarithmic in state width, 2.2 ms to verify.**
 
-**Built by one person. 111 defects owned. Zero hiding.**
+**Built by one person. 112 defects owned. Zero hiding.**
 
 [📄 Whitepaper PDF](https://github.com/sarinsk629-blip/hsma-core/releases/download/v4.0-whitepaper/Whitepaper_HSMA___Core_Ultimate.pdf) •
 [📝 LaTeX Source](docs/whitepaper_v4.tex) •
@@ -53,7 +53,7 @@ and entire epochs compress into a 5,488-byte recursive proof —
 #### then watch the live peers counter: 
 http://3.237.91.235:32233/api
 No token. No sale. No premine. Economics will be designed with contributors, not for them.
-73 defects owned publicly — every one with evidence, fix, and a generalizable law. Zero hiding.
+112 defects owned publicly — every one with evidence, fix, and a generalizable law. Zero hiding.
 If the gate runs GREEN on your machine, star the repo — that is how independent research gets seen.
 
 ## ⚡ Run The Verification Yourself
@@ -96,6 +96,7 @@ O(log N) verifier work
 - Aggregate verify: **3.0× speedup** (= N, scales to 224×)
 - External submission mode with Pedersen binding
 - The grinding cost: ~2²⁵³
+- The liveness layer is SIGNED (DEF-410): uptime receipts verify with ONE pairing against the claimed member's roster key, and the ledger credit is bounded by the RECEIVER's clock — a signature proves who attests, never how often
 
 </td>
 <td width="50%" valign="top">
@@ -490,6 +491,7 @@ hsma-core/
 | Phase 6.17 v2 s4 | **The fleet layer**: pool aggregate-verify (tier-1 ALL + measured-budget tier-2), DKG rotation wired (per-epoch committee from the chain tip, `/dkg`), the 6.16 MEASURED rung (256³ = 629 ms), **6.18 rung-1: 1,024³ block-sharded (256 proofs, sampled verify)**, **6.19 rung-1: attention as 8 provable GEMM legs**, **6.20: the REAL model registry** (`/models`, admission binding) | ✅ |
 | Phase 6.17 v2 s5 | **The AI PoUW pillar's final package**: 6.14 CLOSES (the certified softmax producer, SoftmaxBatch = one trace / two LogUp sides, oracle drift 0.01335), **the 6.19 fence SHUT** (P_h derived from the proven scores — the doctored-P attack dies in the verifier's re-derivation), **6.15 the honest rung** (LayerNorm table+fixup: RCP mean/variance + interpolated rsqrt, drift 0.00803, exact-LayerNorm = registered circuit work), **6.18 rung-2** (the fold-of-folds through the real mfold — DEF-379 found+fixed by its first k>1 caller), the full audit: DEF-377/378/379/380 owned, 61 conformance programs + GATE617 GREEN | ✅ |
 | **P3 production** | **The Zero-MEV pillar reaches mainnet-grade**: the threshold law runs at the CAPSTONE (DKG n=224/t=112, all-224 Feldman, the golden transcript bit-identical across the C++ and Python implementations — 262 KB, in the gen chain), **batch Lagrange 150x** (176→1.17 ms, bit-identical), **DLEQ share auth inline** (1.25 ms/share; pairing = the async audit law e(G1,D_agg)==e(Y1_agg,R), blame_scan owns forensics), the mempool at VOLUME (2048 envelopes: O(1) dedup 0.5 µs, ceremony 1.9 ms = reference root, late-joiner sync ONE message), multi-region decrypt (3 disjoint t-subsets → same D_agg), the node on ONE shared decrypt path — DEF-381..388 owned (zero-point cth, fixed r=42, O(n) dedup, 3-of-2048 sort fill, guessed hdr, uninit own share, O(t²) inversions, no aggregate verify) | ✅ |
+| **P6 production** | **The last unsigned live path is signed**: UPTIME_PROOF v2 — the PoUW heartbeat receipt is SIGNED (one BLS pairing against the CLAIMED roster key), epoch-fresh, round-anti-replayed, receiver-clock credit-bounded (a flooding member cannot inflate its ledger); the 28-B unsigned form — any session peer could credit any member — is dead; DEF-410 owned, CA-R375a..c; test_step70 kills every forgery class (legacy/claim/tamper/truncate/inf/domain); 69 conformance programs, 47/47 GREEN; the two-node live receipt VERIFIED both directions | ✅ |
 | **Next** | The 6.18 headline (block-sharded 10,000³ on the GPU fleet — scale, not design), node wiring for attention/model-admission workloads, the P1-13 epoch-scale fold instantiation, the P3 224-node fleet soak | 🔜 |
 
 ---
@@ -517,7 +519,7 @@ MIT
 
 **Built by one person. The Satoshi path: build → publish → verify → wait.**
 
-*111 defects owned. 320 laws. 288 decisions. π_E exists — 5,488 B, measured. The commitment chain is live and auditable.*
+*112 defects owned. 323 laws. 288 decisions. π_E exists — 5,488 B, measured. The commitment chain is live and auditable.*
 
 # ***Zero hiding.***
 
