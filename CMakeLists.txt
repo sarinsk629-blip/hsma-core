@@ -391,6 +391,47 @@ add_test(NAME step69_conformance COMMAND test_step69)
 add_executable(test_step70 conformance/test_step70_uptime.cpp)
 target_include_directories(test_step70 PRIVATE include generated)
 add_test(NAME step70_conformance COMMAND test_step70)
+
+# ── P7 (DEF-414): the gate RUNS everything it builds ─────────────────────
+# CA-R380: 21 conformance programs (steps 40-62) were built but never
+# ctest-registered — "built ≠ run" (external review, Nov 2026). Registered
+# with honest per-test timeouts: step50/step57/step67 are measured-heavy
+# (3-5 min each), the rest 240s. diag5/diag6 stay gate-run (their verdicts
+# are grep-asserted directly); epoch_node/votecast/envfaucet/rung_probe/
+# shardprobe stay tools, not pass/fail conformance.
+add_executable(test_step71 conformance/test_step71_review.cpp)
+target_include_directories(test_step71 PRIVATE include generated)
+add_test(NAME step71_conformance COMMAND test_step71)
+add_test(NAME step40_conformance COMMAND test_step40)
+add_test(NAME step41_conformance COMMAND test_step41)
+add_test(NAME step42_conformance COMMAND test_step42)
+add_test(NAME step43_conformance COMMAND test_step43)
+add_test(NAME step45_conformance COMMAND test_step45)
+add_test(NAME step46_conformance COMMAND test_step46)
+add_test(NAME step47_conformance COMMAND test_step47)
+add_test(NAME step48_conformance COMMAND test_step48)
+add_test(NAME step49_conformance COMMAND test_step49)
+add_test(NAME step50_conformance COMMAND test_step50)
+add_test(NAME step52_conformance COMMAND test_step52)
+add_test(NAME step53_conformance COMMAND test_step53)
+add_test(NAME step54_conformance COMMAND test_step54)
+add_test(NAME step55_conformance COMMAND test_step55)
+add_test(NAME step56_conformance COMMAND test_step56)
+add_test(NAME step57_conformance COMMAND test_step57)
+add_test(NAME step58_conformance COMMAND test_step58)
+add_test(NAME step59_conformance COMMAND test_step59)
+add_test(NAME step60_conformance COMMAND test_step60)
+add_test(NAME step61_conformance COMMAND test_step61)
+add_test(NAME step62_conformance COMMAND test_step62)
+set_tests_properties(step50_conformance step57_conformance step67_conformance
+  PROPERTIES TIMEOUT 900)
+set_tests_properties(step40_conformance step41_conformance step42_conformance
+  step43_conformance step45_conformance step46_conformance step47_conformance
+  step48_conformance step49_conformance step52_conformance step53_conformance
+  step54_conformance step55_conformance step56_conformance step58_conformance
+  step59_conformance step60_conformance step61_conformance step62_conformance
+  step71_conformance
+  PROPERTIES TIMEOUT 240)
 add_executable(rung_probe tools/rung_probe.cpp)
 target_include_directories(rung_probe PRIVATE include generated)
 add_executable(shardprobe tools/shardprobe.cpp)

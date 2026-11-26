@@ -7,7 +7,7 @@
 [![HSMA Gate](https://github.com/sarinsk629-blip/hsma-core/actions/workflows/gate.yml/badge.svg)](https://github.com/sarinsk629-blip/hsma-core/actions/workflows/gate.yml)
 [![Gate](https://img.shields.io/badge/gate-34%2F34_GREEN-brightgreen?style=for-the-badge)](https://github.com/sarinsk629-blip/hsma-core)
 [![Decisions](https://img.shields.io/badge/decisions-288-blue?style=for-the-badge)](docs/DECISIONS.md)
-[![Defects Owned](https://img.shields.io/badge/defects_owned-111-red?style=for-the-badge)](docs/DECISIONS.md)
+[![Defects Owned](https://img.shields.io/badge/defects_owned-118-red?style=for-the-badge)](docs/DECISIONS.md)
 [![Laws](https://img.shields.io/badge/laws-320-orange?style=for-the-badge)](docs/DECISIONS.md)
 [![Headers](https://img.shields.io/badge/headers-41-blueviolet?style=for-the-badge)]
 [![π_E](https://img.shields.io/badge/π_E-5,488B_tau_free_measured-brightgreen?style=for-the-badge)]
@@ -18,7 +18,7 @@ the mempool is cryptographically unreadable before ordering,
 and entire epochs compress into a 5,488-byte recursive proof —
 1.9 KB at testnet scale, logarithmic in state width, 2.2 ms to verify.**
 
-**Built by one person. 112 defects owned. Zero hiding.**
+**Built by one person. 118 defects owned. Zero hiding.**
 
 [📄 Whitepaper PDF](https://github.com/sarinsk629-blip/hsma-core/releases/download/v4.0-whitepaper/Whitepaper_HSMA___Core_Ultimate.pdf) •
 [📝 LaTeX Source](docs/whitepaper_v4.tex) •
@@ -45,7 +45,7 @@ and entire epochs compress into a 5,488-byte recursive proof —
     cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
     cmake --build build --parallel 1
     
-    ./scripts/gate.sh                → GATE GREEN (39/39)
+    ./scripts/gate.sh                → GATE GREEN (69/69)
 
     # Start your node and join the network:
     ./build/epoch_node 31234 --seed 3.237.91.235:31233
@@ -53,7 +53,7 @@ and entire epochs compress into a 5,488-byte recursive proof —
 #### then watch the live peers counter: 
 http://3.237.91.235:32233/api
 No token. No sale. No premine. Economics will be designed with contributors, not for them.
-112 defects owned publicly — every one with evidence, fix, and a generalizable law. Zero hiding.
+118 defects owned publicly — every one with evidence, fix, and a generalizable law. Zero hiding.
 If the gate runs GREEN on your machine, star the repo — that is how independent research gets seen.
 
 ## ⚡ Run The Verification Yourself
@@ -65,14 +65,24 @@ cd hsma-core
 ```
 
 ```
-→ 41 golden headers generated (determinism-proven: two-run byte-identical)
-→ 51 conformance programs — GATE GREEN
+→ 43 golden headers generated (determinism-proven: two-run byte-identical)
+→ 76 conformance programs (69 ctest-registered — the gate runs everything it builds) — GATE GREEN
 → GATE GREEN
 ```
 
 > No external dependencies. No libraries. No trust required.
 > Every constant is mechanically derived. Every defect is owned.
 > **The verification is reproducible by anyone, on any hardware.**
+
+### Versioned evidence — what a green gate means, per release (the external review's §3 ask)
+
+| Milestone | Commit | Command | Expected |
+|-----------|--------|---------|----------|
+| **P7** | `main` HEAD | `./scripts/gate.sh` | 43 golden headers (two-run byte-identical), genuinely clean-first build of 76 programs, diag5 canonical-at-rest, diag6 ALL-OK, **69/69 ctest** — every conformance program the build makes is RUN |
+| P6 | `b102628` | `git checkout b102628 && ./scripts/gate.sh` | 47/47 ctest (step70 among them); 69 programs built, 21 not yet ctest-registered (fixed in P7) |
+| P5 | `ba42658` | `git checkout ba42658 && ./scripts/gate.sh` | 46/46 ctest |
+
+Known limitations at P7: the PoUW node path still proves the deterministic epoch GEMM (self-generated, not yet externally-submitted model work — the registry/admission surface exists, the wiring is the next pillar step); GAP-09's human audit, GAP-10's hardware soak, GAP-11's label sweep, and the fleet run remain open.
 
 ---
 
@@ -302,7 +312,7 @@ This project maintains a verification discipline that has no peer in the Layer-1
 
 - **An append-only decision ledger** — every supersession chain traceable, zero silent regressions
 - **A bilingual golden-oracle system** — Python computes the truth, C++ reproduces it bit-for-bit, the goldens arbitrate
-- **An adversarial review culture** — 73 errata, every one owned with a named fix
+- **An adversarial review culture** — 118 owned defects, every one with a named fix and a generalizable law
 - **A byte-identical refactor discipline** — structure changes require byte-identical output proof
 - **The pre-emit self-check law** — every golden emitter validates every receipt before writing
 - **The domain law** — fe_mul computes a*b mod p, proven by three independent probes
@@ -492,6 +502,7 @@ hsma-core/
 | Phase 6.17 v2 s5 | **The AI PoUW pillar's final package**: 6.14 CLOSES (the certified softmax producer, SoftmaxBatch = one trace / two LogUp sides, oracle drift 0.01335), **the 6.19 fence SHUT** (P_h derived from the proven scores — the doctored-P attack dies in the verifier's re-derivation), **6.15 the honest rung** (LayerNorm table+fixup: RCP mean/variance + interpolated rsqrt, drift 0.00803, exact-LayerNorm = registered circuit work), **6.18 rung-2** (the fold-of-folds through the real mfold — DEF-379 found+fixed by its first k>1 caller), the full audit: DEF-377/378/379/380 owned, 61 conformance programs + GATE617 GREEN | ✅ |
 | **P3 production** | **The Zero-MEV pillar reaches mainnet-grade**: the threshold law runs at the CAPSTONE (DKG n=224/t=112, all-224 Feldman, the golden transcript bit-identical across the C++ and Python implementations — 262 KB, in the gen chain), **batch Lagrange 150x** (176→1.17 ms, bit-identical), **DLEQ share auth inline** (1.25 ms/share; pairing = the async audit law e(G1,D_agg)==e(Y1_agg,R), blame_scan owns forensics), the mempool at VOLUME (2048 envelopes: O(1) dedup 0.5 µs, ceremony 1.9 ms = reference root, late-joiner sync ONE message), multi-region decrypt (3 disjoint t-subsets → same D_agg), the node on ONE shared decrypt path — DEF-381..388 owned (zero-point cth, fixed r=42, O(n) dedup, 3-of-2048 sort fill, guessed hdr, uninit own share, O(t²) inversions, no aggregate verify) | ✅ |
 | **P6 production** | **The last unsigned live path is signed**: UPTIME_PROOF v2 — the PoUW heartbeat receipt is SIGNED (one BLS pairing against the CLAIMED roster key), epoch-fresh, round-anti-replayed, receiver-clock credit-bounded (a flooding member cannot inflate its ledger); the 28-B unsigned form — any session peer could credit any member — is dead; DEF-410 owned, CA-R375a..c; test_step70 kills every forgery class (legacy/claim/tamper/truncate/inf/domain); 69 conformance programs, 47/47 GREEN; the two-node live receipt VERIFIED both directions | ✅ |
+| **P7 production** | **The external review owned end-to-end**: the PoUW verifier's shape class closed (zero-work / work-inflation / truncation labels die at the gate before any crypto), the dims are Fiat–Shamir-bound (a relabel kills the transcript), the reward pays the MEASURED MAC count of a validated shape (mac_count(N,N,N) == N^3 on the honest square — reward-neutral), v3 registers the OUTPUT (the substituted-output acceptance pinned, then killed), both account executors are transactional (a recipient fault can no longer strand a debit — first f_exec coverage), and the gate RUNS everything it builds (69/69 ctest, genuinely clean-first, the generator's true exit status); DEF-411..416 owned, CA-R376a..d, CA-R377a..b, CA-R378, CA-R380..382; test_step71 (R1–R11) kills every finding at the law level | ✅ |
 | **Next** | The 6.18 headline (block-sharded 10,000³ on the GPU fleet — scale, not design), node wiring for attention/model-admission workloads, the P1-13 epoch-scale fold instantiation, the P3 224-node fleet soak | 🔜 |
 
 ---
@@ -519,7 +530,7 @@ MIT
 
 **Built by one person. The Satoshi path: build → publish → verify → wait.**
 
-*112 defects owned. 323 laws. 288 decisions. π_E exists — 5,488 B, measured. The commitment chain is live and auditable.*
+*118 defects owned. 333 laws. 289 decisions. π_E exists — 5,488 B, measured. The commitment chain is live and auditable.*
 
 # ***Zero hiding.***
 

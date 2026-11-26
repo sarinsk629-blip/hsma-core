@@ -167,6 +167,15 @@ static std::vector<CfgMember> load_committee_config(const char* path, std::uint6
     }
     if (in_member && cur.id) out.push_back(cur);
     std::fclose(f);
+    // P7 (DEF-416): the config HONESTY law — placeholder endpoints are
+    // named AS placeholders, never silently treated as dialable peers.
+    for (const auto& m : out) {
+        if (m.endpoint.empty() ||
+            m.endpoint.find("YOUR.") != std::string::npos ||
+            m.endpoint.find("ANCHOR_IP") != std::string::npos)
+            std::printf("[config] member %llu endpoint '%s' is a PLACEHOLDER - not dialable\n",
+                (unsigned long long)m.id, m.endpoint.c_str());
+    }
     return out;
 }
 
@@ -523,7 +532,10 @@ static bool verify_peer_epoch_pouw(const std::array<std::uint64_t,4>& chain_tail
         }
     pouw::GemmProofV2 PP = pouw::prove_gemm_v2(Am, Bm, Cm, N, N, N);
     const bool vok = pouw::verify_gemm_v2(PP, Am, Bm, Cm);
-    const std::uint64_t w = vok ? pouw::weight(N, 1) : 0;
+    // P7 (DEF-411): the reward law pays the MEASURED MAC count of a
+    // shape-VALIDATED proof (weight_checked), never the advertised label.
+    const std::uint64_t w = vok
+        ? pouw::weight_checked(N, N, N, Am.size(), Bm.size(), Cm.size(), 1) : 0;
     return (vok && w == claimed_w);
 }
 
@@ -549,7 +561,10 @@ static void run_epoch_pouw() {
         pouw::GemmProofV2 PP = pouw::prove_gemm_v2(Am, Bm, Cm, N, N, N);
         const bool vok = pouw::verify_gemm_v2(PP, Am, Bm, Cm);
         pouw_verify = vok ? "ACCEPT" : "REJECT";
-        pouw_weight = vok ? pouw::weight(N, 1) : 0;
+        // P7 (DEF-411): the self-reward uses the checked law — on the honest
+        // square path it equals the old N^3 exactly (reward-neutral).
+        pouw_weight = vok
+            ? pouw::weight_checked(N, N, N, Am.size(), Bm.size(), Cm.size(), 1) : 0;
         auto t1 = std::chrono::steady_clock::now();
         const double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
         std::fprintf(stderr, "[pouw-timing]"); std::printf("[pouw] epoch %u: %u^3 GEMM self-verify %s | weight %llu MACs | %.0f ms\n",
@@ -868,6 +883,25 @@ int main(int argc, char* argv[]) {
     g_from_config = g_cfg_members.size() >= 1;
     g_cfg_n = g_from_config ? g_cfg_members.size() : 3;
     g_cfg_t_eff = (g_from_config && g_cfg_t_raw) ? g_cfg_t_raw : 2;
+    // P7 (DEF-416): the committee-ARITHMETIC validation law — it existed only
+    // as a comment in committee_production.toml promising a config_ok() that
+    // was never written. An invalid roster is FATAL: a node must never
+    // silently absorb a broken committee definition into consensus params.
+    if (g_from_config) {
+        bool ids_ok = true, weights_ok = true;
+        for (std::size_t i = 0; i < g_cfg_members.size(); ++i) {
+            if (g_cfg_members[i].weight == 0) weights_ok = false;
+            for (std::size_t j = i + 1; j < g_cfg_members.size(); ++j)
+                if (g_cfg_members[i].id == g_cfg_members[j].id) ids_ok = false;
+        }
+        if (g_cfg_n < 2 || g_cfg_t_eff < 2 || g_cfg_t_eff * 2 <= g_cfg_n ||
+            g_cfg_n > 224 || !ids_ok || !weights_ok) {
+            std::fprintf(stderr, "FATAL: committee config violates the validation law "
+                "(t>=2, t>n/2, n<=224, unique ids, weights>0): n=%llu t=%llu\n",
+                (unsigned long long)g_cfg_n, (unsigned long long)g_cfg_t_eff);
+            return 1;
+        }
+    }
     std::printf("[committee] %s: n=%llu t=%llu (%s)\n",
         g_from_config ? "FROM CONFIG" : "DEFAULT", (unsigned long long)g_cfg_n,
         (unsigned long long)g_cfg_t_eff, g_from_config ? "Gate-3 fleet" : "testnet fallback");
@@ -2102,7 +2136,21 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                             // hash@36(4xu32=16) = 52B total (X1/X2/FR receipts).
                             const unsigned peer_inner = p2p::get_u32(pl + 24);
                             const std::uint64_t peer_w = p2p::get_u64(pl + 28);
-                            if (peer_inner == pouw_inner) {
+                            // P7 (DEF-411e/CA-R378): the wire CLAIM law — an
+                            // advertised weight must equal the honest MAC count
+                            // for the advertised square shape. A claim that
+                            // violates its own arithmetic is a protocol
+                            // violation (a forged label never reaches the
+                            // AGREE/MISMATCH comparison).
+                            const std::uint64_t claim_law =
+                                pouw::mac_count(peer_inner, peer_inner, peer_inner);
+                            const bool claim_law_ok = (peer_w == claim_law);
+                            if (peer_inner == pouw_inner && !claim_law_ok) {
+                                std::printf("[pouw] peer claim %llu violates the MAC law "
+                                    "(shape %u^3 = %llu) - DEF-411 wire law - ignored\n",
+                                    (unsigned long long)peer_w, peer_inner,
+                                    (unsigned long long)claim_law);
+                            } else if (peer_inner == pouw_inner) {
                                 if (peer_w == pouw_weight)
                                     std::printf("[pouw] peer weight %llu == local %llu -> AGREE\n",
                                         (unsigned long long)peer_w, (unsigned long long)pouw_weight);

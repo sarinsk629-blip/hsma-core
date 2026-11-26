@@ -1,3 +1,12 @@
+# HSMA PRODUCTION committee SPECIFICATION (P7 honesty pass, DEF-416).
+# WHAT THIS FILE IS: a PLACEHOLDER SPECIFICATION of the intended 224-member
+# production committee - NOT an operational network. Exactly 1 of 224
+# members is specified, and its endpoint is the unresolved token ANCHOR_IP.
+# No node loads this file today (the node reads committee.toml only).
+# Production requires: real endpoints, independently generated operator
+# keys, a distributed DKG ceremony, and rotation/fault-recovery procedures
+# (the fleet roadmap: GAP-10 soak, GAP-12 outreach).
+# VALIDATION LAW (loader): t >= 2, t > n/2, n <= 224, unique ids, weights > 0.
 network = "hsma-mainnet"
 threshold_t = 112
 
@@ -7,6 +16,4 @@ endpoint = "ANCHOR_IP:31233"
 weight = 50
 operator = "hsma-anchor"
 
-# ... 223 more member blocks added as fleet grows
-# Each [[member]] block is one line in the TOML
-# The config_ok() function validates: t >= 2, t > n/2, n <= 224
+# ... 223 more member blocks as the fleet grows

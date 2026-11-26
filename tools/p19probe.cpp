@@ -60,8 +60,9 @@ int main() {
             }
         const g2v::PtV regA = pedv::commit_vec(A, R_PUB, ORD);
         const g2v::PtV regB = pedv::commit_vec(B, R_PUB, ORD);
+        const g2v::PtV regC = pedv::commit_vec(C, R_PUB, ORD);   // P7 (DEF-411c)
         auto P = pouw::prove_gemm_v2(A, B, C, n, n, n);
-        const bool ok = pouw::verify_gemm_v3(P, A, B, C, regA, regB, R_PUB, ORD);
+        const bool ok = pouw::verify_gemm_v3(P, A, B, C, regA, regB, regC, R_PUB, ORD);
         std::printf("[P3-ok]    honest external submission n=4 (verifier never multiplied): %s\n",
                     ok ? "ACCEPT" : "REJECT!!");
         all = all && ok;
@@ -77,19 +78,23 @@ int main() {
                     C2[i*n+j] = acc;
                 }
             auto P2 = pouw::prove_gemm_v2(A2, B, C2, n, n, n);
-            const bool rej = !pouw::verify_gemm_v3(P2, A2, B, C2, regA, regB, R_PUB, ORD);
+            const bool rej = !pouw::verify_gemm_v3(P2, A2, B, C2, regA, regB, regC, R_PUB, ORD);
             const bool caught = !pouw::ped_eq(pedv::commit_vec(A2, R_PUB, ORD), regA);
             std::printf("[P3-fakeA] shifted-model submission (proof self-consistent): %s "
                         "| caught by Pedersen: %s\n",
                         rej ? "REJECT" : "ACCEPT!!", caught ? "YES" : "no");
             all = all && rej && caught;
         }
-        {   // [P3-fakeC]
+        {   // [P3-fakeC] + [P3-regC] (P7, DEF-411c)
             std::vector<fp::fe> C3 = C;
             C3[0] = fp::fe_add(C[0], fp::fe_one());
             auto P3 = pouw::prove_gemm_v2(A, B, C3, n, n, n);
-            const bool rej = !pouw::verify_gemm_v3(P3, A, B, C3, regA, regB, R_PUB, ORD);
-            std::printf("[P3-fakeC] tampered output: %s (must REJECT)\n", rej ? "REJECT" : "ACCEPT!!");
+            // the v2 chain's sumcheck identity already binds C to the witness,
+            // so a fabricated output dies there; regC adds the MODEL binding:
+            // the submitted output must be THE registered model's output.
+            const bool rej = !pouw::verify_gemm_v3(P3, A, B, C3, regA, regB, regC, R_PUB, ORD);
+            std::printf("[P3-fakeC] tampered output: %s (must REJECT - identity, "
+                        "now also regC)\n", rej ? "REJECT" : "ACCEPT!!");
             all = all && rej;
         }
     }
@@ -110,7 +115,7 @@ int main() {
         auto t1 = clk::now();
         const bool ok = pouw::verify_gemm_v3(P, A, B, C,
             pedv::commit_vec(A, R_PUB, ORD), pedv::commit_vec(B, R_PUB, ORD),
-            R_PUB, ORD);
+            pedv::commit_vec(C, R_PUB, ORD), R_PUB, ORD);
         auto t2 = clk::now();
         const double tp = std::chrono::duration<double,std::milli>(t1-t0).count();
         const double tv = std::chrono::duration<double,std::milli>(t2-t1).count();

@@ -14,7 +14,9 @@
 //              faked WITNESSES are caught here. Probe-grade: direct_eval.
 //              P1-18: PCS commit(A),commit(B), open at T.r.
 //
-// THE PoUW WEIGHT: one verified GEMM proof = inner^3 verified MACs.
+// THE PoUW WEIGHT (P7, DEF-411): one verified proof pays rows*cols*inner —
+// the MEASURED MAC count of a SHAPE-VALIDATED proof. The old inner^3 law
+// paid the proof's own ADVERTISED label (external review, Nov 2026).
 //
 // HONEST SCOPE (P1-17): wiring + weight. Poseidon-FS challenges, PCS
 // bindings, epoch aggregation = P1-18.
@@ -119,9 +121,41 @@ inline bool verify_gemm(const GemmProof& P,
         && sc::feq(P.T.fb, sc::direct_eval(bref, P.T.r));
 }
 
-// PoUW consensus weight: one verified proof = inner^3 verified MACs
-inline std::uint64_t weight(unsigned inner, std::uint64_t proofs) noexcept {
-    return (std::uint64_t)inner * inner * inner * proofs;
+// ── P7 (DEF-411): THE SHAPE LAW ──────────────────────────────────────────
+// A proof once carried its own rows/cols/inner and the verifier never
+// checked them against the arrays:
+//   - rows=0, cols=0 folds to the ZERO witness (fold_witness loops never
+//     run) — a self-consistent zero-work transcript PASSED all six checks
+//     against the verifier's real arrays, and the reward paid inner^3.
+//   - rows=1, cols=1, inner=512 over 512-element arrays paid 512^3 for
+//     512 actual MACs — work inflation by label.
+//   - truncated arrays indexed out of contract.
+// shape_ok is the fail-closed gate: it runs BEFORE any crypto in verify,
+// overflow-safe (u32*u32 < 2^64 always), and equality-checked in both
+// directions (bigger OR smaller arrays than the label both reject).
+inline bool shape_ok(unsigned rows, unsigned cols, unsigned inner,
+                     std::size_t a_n, std::size_t b_n, std::size_t c_n) noexcept {
+    if (rows == 0 || cols == 0 || inner == 0) return false;
+    const std::uint64_t ai = (std::uint64_t)rows * inner;
+    const std::uint64_t bi = (std::uint64_t)inner * cols;
+    const std::uint64_t ci = (std::uint64_t)rows * cols;
+    return (std::uint64_t)a_n == ai && (std::uint64_t)b_n == bi
+        && (std::uint64_t)c_n == ci;
+}
+// THE REWARD LAW (P7): the honest MAC count for a VERIFIED shape. On the
+// honest square path (N,N,N) it equals the old N^3 exactly — the transition
+// is reward-neutral for honest provers and lethal for label games.
+inline std::uint64_t mac_count(unsigned rows, unsigned cols, unsigned inner) noexcept {
+    return (std::uint64_t)rows * cols * inner;
+}
+// weight = MAC count of a shape-VALIDATED proof, else 0. The unvalidated
+// weight(inner, proofs) is DELETED (DEF-411): the compiler enforces the
+// migration of every reward site to this law.
+inline std::uint64_t weight_checked(unsigned rows, unsigned cols, unsigned inner,
+                                    std::size_t a_n, std::size_t b_n, std::size_t c_n,
+                                    std::uint64_t proofs) noexcept {
+    return shape_ok(rows, cols, inner, a_n, b_n, c_n)
+         ? mac_count(rows, cols, inner) * proofs : 0;
 }
 
 
@@ -147,9 +181,20 @@ struct GemmProofV2 {
 
 inline void fs_challenges(const fp::fe& comA, const fp::fe& comB,
                           const fp::fe& comC,
+                          unsigned rows, unsigned cols, unsigned inner,
                           fp::fe& gamma, fp::fe& delta) noexcept {
-    gamma = poseidon3(dom::Dom::HSM_POUW_v1, comA, comB);
-    delta = poseidon3(dom::Dom::HSM_POUW_v1, gamma, comC);
+    // P7 (DEF-411b): the dims ride the challenges — the shape is FS-BOUND.
+    // A proof cannot be re-labelled with a different (rows,cols,inner)
+    // after the fact: any relabel changes gamma/delta and the transcript
+    // dies at the sumcheck. Before this law the shape was naked metadata
+    // riding next to a proof that never mentioned it.
+    const fp::fe s = poseidon3(dom::Dom::HSM_POUW_v1,
+        poseidon3(dom::Dom::HSM_POUW_v1, fp::fe_from_u64(rows), fp::fe_from_u64(cols)),
+        fp::fe_from_u64(inner));
+    gamma = poseidon3(dom::Dom::HSM_POUW_v1,
+        poseidon3(dom::Dom::HSM_POUW_v1, comA, comB), s);
+    delta = poseidon3(dom::Dom::HSM_POUW_v1, gamma,
+        poseidon3(dom::Dom::HSM_POUW_v1, comC, s));
 }
 
 inline GemmProofV2 prove_gemm_v2(
@@ -159,10 +204,14 @@ inline GemmProofV2 prove_gemm_v2(
 {
     GemmProofV2 P;
     P.rows = rows; P.cols = cols; P.inner = inner;
+    // P7 (DEF-411): the prover refuses a malformed shape outright — the
+    // returned all-zero proof cannot verify (verify's shape gate rejects).
+    if (!shape_ok(rows, cols, inner, A.size(), B.size(), C.size()))
+        return GemmProofV2{};
     P.comA = pcs::commit(A);
     P.comB = pcs::commit(B);
     P.comC = pcs::commit(C);
-    fs_challenges(P.comA, P.comB, P.comC, P.gamma, P.delta);
+    fs_challenges(P.comA, P.comB, P.comC, rows, cols, inner, P.gamma, P.delta);
     P.claim = claim_from_C(C, rows, cols, P.gamma, P.delta);
     std::vector<fp::fe> a, b, ap, bp;
     fold_witness(A, B, rows, cols, inner, P.gamma, P.delta, a, b);
@@ -178,13 +227,19 @@ inline bool verify_gemm_v2(const GemmProofV2& P,
                            const std::vector<fp::fe>& B_ref,
                            const std::vector<fp::fe>& C_delivered) noexcept
 {
+    // (0) P7 (DEF-411): THE SHAPE GATE — before any crypto, any indexing.
+    // Zero dims (the zero-work transcript class), dimension/length
+    // mismatches (the work-inflation label game), and truncated arrays
+    // die HERE, fail-closed.
+    if (!shape_ok(P.rows, P.cols, P.inner,
+                  A_ref.size(), B_ref.size(), C_delivered.size())) return false;
     // (1) commitment cross-checks - the split-brain kill
     if (!sc::feq(P.comA, pcs::commit(A_ref)))       return false;
     if (!sc::feq(P.comB, pcs::commit(B_ref)))       return false;
     if (!sc::feq(P.comC, pcs::commit(C_delivered))) return false;
-    // (2) FS recompute - the grinding kill
+    // (2) FS recompute - the grinding kill (P7: shape-bound challenges)
     fp::fe g{}, d{};
-    fs_challenges(P.comA, P.comB, P.comC, g, d);
+    fs_challenges(P.comA, P.comB, P.comC, P.rows, P.cols, P.inner, g, d);
     if (!sc::feq(g, P.gamma) || !sc::feq(d, P.delta)) return false;
     // (3) output binding
     if (!sc::feq(P.claim, claim_from_C(C_delivered, P.rows, P.cols, g, d)))
@@ -223,13 +278,23 @@ inline bool verify_gemm_v3(const GemmProofV2& P,
                            const std::vector<fp::fe>& B_sub,
                            const std::vector<fp::fe>& C_sub,
                            const g2v::PtV& regA, const g2v::PtV& regB,
+                           const g2v::PtV& regC,
                            const std::uint64_t r_pub[4],
                            const std::uint64_t ORDER[4]) noexcept
 {
     // (0) registration binding - the front door. A SELF-CONSISTENT proof
     // over a DOCTORED model dies here and only here ([P3-fakeA]).
+    // P7 (DEF-411c): the OUTPUT rides the registration too. The v2 chain's
+    // sumcheck identity already binds C to the witness (a fabricated C'
+    // that is not A'xB' dies at the identity), but the OLD v3 law never
+    // bound C to the REGISTERED MODEL: an honest proof over a SUBSTITUTED
+    // output (real A'xB', a different B than the registered model uses)
+    // passed the whole chain — real work, WRONG model, full reward. regC
+    // closes the last unregistered surface: the rewarded output is THE
+    // registered model's output, element for element.
     if (!ped_eq(pedv::commit_vec(A_sub, r_pub, ORDER), regA)) return false;
     if (!ped_eq(pedv::commit_vec(B_sub, r_pub, ORDER), regB)) return false;
+    if (!ped_eq(pedv::commit_vec(C_sub, r_pub, ORDER), regC)) return false;
     // (1..6) the full v2 chain on the submitted arrays
     return verify_gemm_v2(P, A_sub, B_sub, C_sub);
 }

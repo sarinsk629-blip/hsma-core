@@ -18,13 +18,18 @@ echo "[gate] compiler: $CXX"
 
 
 cd "$(dirname "$0")/.."
-cfg=$(mktemp); dg5=$(mktemp); dg6=$(mktemp)
-trap 'rm -f "$cfg" "$dg5" "$dg6"' EXIT
+cfg=$(mktemp); dg5=$(mktemp); dg6=$(mktemp); genlog=$(mktemp)
+trap 'rm -f "$cfg" "$dg5" "$dg6" "$genlog"' EXIT
 
 echo "── [0/4] generate golden vectors (prerequisite for compilation) ──"
 mkdir -p generated
-python3 scripts/gen_run_new.py --out generated 2>&1 | tail -3
+# P7 (DEF-415/CA-R381): the generator's TRUE exit status is captured — the
+# old `python3 ... | tail -3; GEN_EXIT=$?` captured tail's status, and the
+# check below was dead code living under set -e/pipefail. Failure must be
+# explicit, named, and impossible to swallow.
+python3 scripts/gen_run_new.py --out generated >"$genlog" 2>&1
 GEN_EXIT=$?
+tail -3 "$genlog"
 if [ "$GEN_EXIT" -ne 0 ]; then
   echo "✗ GENERATION FAILED (exit $GEN_EXIT)"
   exit 1
@@ -38,7 +43,10 @@ grep -q "CMake Error" "$cfg" && { cat "$cfg"; echo "✗ CONFIG ERRORS"; exit 1; 
 echo "   clean"
 
 echo "── [2/4] build (CLEAN-FIRST — no ghosts survive) ──"
-cmake --build build 2>&1 | tee /dev/stderr | tee build/.gate_build.log | grep -q "ninja: build stopped" && { echo "✗ BUILD FAILED (CA-R151)"; exit 1; }
+# P7 (DEF-415/CA-R381): the comment promised CLEAN-FIRST for years while
+# the command never passed --clean-first — stale binaries could masquerade
+# as green builds (the exact masquerade class this gate exists to kill).
+cmake --build build --clean-first 2>&1 | tee /dev/stderr | tee build/.gate_build.log | grep -q "ninja: build stopped" && { echo "✗ BUILD FAILED (CA-R151)"; exit 1; }
 grep -q "FAILED:" build/.gate_build.log && { echo "✗ FAILED TARGET in build (CA-R191: any FAILED target fails the gate)"; exit 1; }
 for t in test_step17 test_step33 test_step34; do
   [ -x "build/$t" ] || { echo "✗ BUILD INCOMPLETE: $t missing (CA-R151)"; exit 1; }

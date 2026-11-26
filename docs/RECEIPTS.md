@@ -144,3 +144,23 @@ live counts: `grep -c '^## ' docs/DECISIONS.md`
 | P6-P12 | Full suite after the package | `ctest` | 47/47 (46 legacy + step70) |
 
 **Defect owned this package:** DEF-410 (the unsigned uptime receipt) — laws CA-R375a..c.
+
+## P7 production package (the external-review hardening) — evidence
+
+| # | Evidence | Command | Result |
+|---|----------|---------|--------|
+| P7-P1 | The zero-work exploit (rows=0/cols=0): prover refuses outright; the zeroed proof rejected at the gate; the relabel (0,0,64) rejected | `./build/test_step71` (R1) | ALL PASS |
+| P7-P2 | The work-inflation label (1,1,512 over 64-element arrays): verify REJECT, weight_checked == 0 | `./build/test_step71` (R2) | ALL PASS |
+| P7-P3 | Truncated (63) / oversized (65) arrays rejected — equality in both directions | `./build/test_step71` (R3) | ALL PASS |
+| P7-P4 | Honest square n=8 ACCEPT; mac_count(N,N,N) == N^3 (the reward-neutral transition pinned) | `./build/test_step71` (R4) | ALL PASS |
+| P7-P5 | The dims are FS-bound: challenges move with (rows,cols,inner); the (2,4,8) relabel rejected | `./build/test_step71` (R5) | ALL PASS |
+| P7-P6 | Overflow-scale dims (2^16)^2 rejected (u64-safe, no wrap-into-accept); mac_count u64-exact | `./build/test_step71` (R6) | ALL PASS |
+| P7-P7 | Soundness pin: a fabricated output (C+1) dies inside plain v2 — the sumcheck identity binds C to the witness | `./build/test_step71` (R7a) | ALL PASS |
+| P7-P8 | THE regC GAP pinned, then killed: the old v3 law ACCEPTS a substituted output (real work, wrong model); v3+regC REJECTS | `./build/test_step71` (R7b) | ALL PASS |
+| P7-P9 | The honest external flow (verifier never multiplies): ACCEPT | `./build/test_step71` (R8) | ALL PASS |
+| P7-P10 | mempool ATOMICITY: collision recipient → MALFORMED, root UNMOVED, debit NOT APPLIED; control executes, no collateral | `./build/test_step71` (R9) | ALL PASS |
+| P7-P11 | fold f_exec ATOMICITY (first f_exec coverage): cursed decree → REJECT_INSOLVENT, state+digest UNMOVED; honest decree OK_EXEC | `./build/test_step71` (R10) | ALL PASS |
+| P7-P12 | The reward law pays exactly the truth: zero dims 0, zero inner 0, honest 4×4×4 ×2 == 128, size-mismatch 0 | `./build/test_step71` (R11) | ALL PASS |
+| P7-P13 | THE GATE RUNS EVERYTHING IT BUILDS: 69/69 ctest on a genuinely clean-first build | `ctest` (post `gate.sh`) | 69/69 |
+
+**Defects owned this package:** DEF-411 (PoUW shape/reward/registration) · DEF-412/413 (transactional execution) · DEF-414 (unregistered tests) · DEF-415 (false clean-first, pipe-swallowed exit) · DEF-416 (config honesty + the missing validation law) — laws CA-R376a..d, CA-R377a..b, CA-R378, CA-R380..382.

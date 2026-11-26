@@ -52,15 +52,24 @@ public:
             const TxError verdict = apply_rules(tx, in, &s_new, &r_new);
             if (verdict != TxError::OK) { status_out.push_back(verdict); continue; }
 
+            // P7 (DEF-412): TRANSACTIONAL execution — the recipient update is
+            // computed on the TENTATIVE post-debit root and both writes commit
+            // together. The old law advanced the root after the debit alone,
+            // so a recipient fault returned with the debit APPLIED to a
+            // rejected transaction (the sender's money destroyed by a
+            // malformed send). Fault paths now leave `root` unmoved; the
+            // tentative spine is unreachable garbage (persistent SMT — no
+            // semantic effect).
             auto rs = updater.set_account(root, tx.sender_key, s_new);
             if (rs.stats.fault) { status_out.push_back(TxError::MALFORMED); continue; }
-            root = rs.new_root;
+            smt::Handle new_root = rs.new_root;
 
             if (!self) {
-                auto rr = updater.set_account(root, tx.recipient_key, r_new);
-                if (rr.stats.fault) { status_out.push_back(TxError::MALFORMED); continue; }
-                root = rr.new_root;
+                auto rr = updater.set_account(rs.new_root, tx.recipient_key, r_new);
+                if (rr.stats.fault) { status_out.push_back(TxError::MALFORMED); continue; } // root UNMOVED — atomic
+                new_root = rr.new_root;
             }
+            root = new_root;
             executed_out.push_back(tx);
             status_out.push_back(TxError::OK);
         }

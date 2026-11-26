@@ -102,15 +102,21 @@ inline Verdict f_exec(smt::Vault& vault, FoldState& fs, const DecreeEntry& e) {
     if (mempool::apply_rules(tx, in, &s_new, &r_new) != mempool::TxError::OK)
         return Verdict::REJECT_INSOLVENT;
 
+    // P7 (DEF-413): the same transactional law as the mempool executor
+    // (DEF-412) — the recipient write is computed on the tentative root and
+    // both commits land together. A recipient fault leaves fs.state_root
+    // UNMOVED (the old law returned with the debit applied). The SKIP_USER
+    // path above was already atomic.
     smt::Updater updater(vault);
     auto rs = updater.set_account(fs.state_root, e.sender_key, s_new);
     if (rs.stats.fault) return Verdict::REJECT_INSOLVENT;
-    fs.state_root = rs.new_root;
+    smt::Handle new_root = rs.new_root;
     if (!self) {
-        auto rr = updater.set_account(fs.state_root, e.recipient_key, r_new);
-        if (rr.stats.fault) return Verdict::REJECT_INSOLVENT;
-        fs.state_root = rr.new_root;
+        auto rr = updater.set_account(rs.new_root, e.recipient_key, r_new);
+        if (rr.stats.fault) return Verdict::REJECT_INSOLVENT;   // state UNMOVED — atomic
+        new_root = rr.new_root;
     }
+    fs.state_root = new_root;
     fs.digest = poseidon3(dom::Dom::HSM_FOLD_v1, fs.digest, e.pt_hash);
     return Verdict::OK_EXEC;
 }
