@@ -5,10 +5,10 @@
 ### *Not a blockchain. Not a DAG. A new category of distributed ledger.*
 
 [![HSMA Gate](https://github.com/sarinsk629-blip/hsma-core/actions/workflows/gate.yml/badge.svg)](https://github.com/sarinsk629-blip/hsma-core/actions/workflows/gate.yml)
-[![Gate](https://img.shields.io/badge/gate-34%2F34_GREEN-brightgreen?style=for-the-badge)](https://github.com/sarinsk629-blip/hsma-core)
+[![Gate](https://img.shields.io/badge/gate-70%2F70_GREEN-brightgreen?style=for-the-badge)](https://github.com/sarinsk629-blip/hsma-core)
 [![Decisions](https://img.shields.io/badge/decisions-288-blue?style=for-the-badge)](docs/DECISIONS.md)
-[![Defects Owned](https://img.shields.io/badge/defects_owned-118-red?style=for-the-badge)](docs/DECISIONS.md)
-[![Laws](https://img.shields.io/badge/laws-320-orange?style=for-the-badge)](docs/DECISIONS.md)
+[![Defects Owned](https://img.shields.io/badge/defects_owned-125-red?style=for-the-badge)](docs/DECISIONS.md)
+[![Laws](https://img.shields.io/badge/laws-329-orange?style=for-the-badge)](docs/DECISIONS.md)
 [![Headers](https://img.shields.io/badge/headers-41-blueviolet?style=for-the-badge)]
 [![π_E](https://img.shields.io/badge/π_E-5,488B_tau_free_measured-brightgreen?style=for-the-badge)]
 [![License](https://img.shields.io/badge/license-MIT-green?style=for-the-badge)]
@@ -18,7 +18,7 @@ the mempool is cryptographically unreadable before ordering,
 and entire epochs compress into a 5,488-byte recursive proof —
 1.9 KB at testnet scale, logarithmic in state width, 2.2 ms to verify.**
 
-**Built by one person. 118 defects owned. Zero hiding.**
+**Built by one person. 125 defects owned. Zero hiding.**
 
 [📄 Whitepaper PDF](https://github.com/sarinsk629-blip/hsma-core/releases/download/v4.0-whitepaper/Whitepaper_HSMA___Core_Ultimate.pdf) •
 [📝 LaTeX Source](docs/whitepaper_v4.tex) •
@@ -45,7 +45,7 @@ and entire epochs compress into a 5,488-byte recursive proof —
     cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
     cmake --build build --parallel 1
     
-    ./scripts/gate.sh                → GATE GREEN (69/69)
+    ./scripts/gate.sh                → GATE GREEN (70/70)
 
     # Start your node and join the network:
     ./build/epoch_node 31234 --seed 3.237.91.235:31233
@@ -53,7 +53,7 @@ and entire epochs compress into a 5,488-byte recursive proof —
 #### then watch the live peers counter: 
 http://3.237.91.235:32233/api
 No token. No sale. No premine. Economics will be designed with contributors, not for them.
-118 defects owned publicly — every one with evidence, fix, and a generalizable law. Zero hiding.
+125 defects owned publicly — every one with evidence, fix, and a generalizable law. Zero hiding.
 If the gate runs GREEN on your machine, star the repo — that is how independent research gets seen.
 
 ## ⚡ Run The Verification Yourself
@@ -66,7 +66,7 @@ cd hsma-core
 
 ```
 → 43 golden headers generated (determinism-proven: two-run byte-identical)
-→ 76 conformance programs (69 ctest-registered — the gate runs everything it builds) — GATE GREEN
+→ 77 conformance programs (70 ctest-registered — the gate runs everything it builds) — GATE GREEN
 → GATE GREEN
 ```
 
@@ -78,11 +78,12 @@ cd hsma-core
 
 | Milestone | Commit | Command | Expected |
 |-----------|--------|---------|----------|
-| **P7** | `main` HEAD | `./scripts/gate.sh` | 43 golden headers (two-run byte-identical), genuinely clean-first build of 76 programs, diag5 canonical-at-rest, diag6 ALL-OK, **69/69 ctest** — every conformance program the build makes is RUN |
+| **P7** | `9c26cd6` | `git checkout 9c26cd6 && ./scripts/gate.sh` | genuinely clean-first build of 76 programs, diag5 canonical-at-rest, diag6 ALL-OK, **69/69 ctest** — every conformance program the build makes is RUN |
+| **P8** | `main` HEAD | `./scripts/gate.sh` | **the four-pillar integration conformance (test_step72)** — one process, one epoch, every seam fail-closed: ceremony gates, configured-t threshold, order lock, content-bound fold, pi_E binding, **external-work settlement -> consensus voice**, MSSC finality; 77 programs, **70/70 ctest**; the committee law is ONE law and the 224/112 capstone boots |
 | P6 | `b102628` | `git checkout b102628 && ./scripts/gate.sh` | 47/47 ctest (step70 among them); 69 programs built, 21 not yet ctest-registered (fixed in P7) |
 | P5 | `ba42658` | `git checkout ba42658 && ./scripts/gate.sh` | 46/46 ctest |
 
-Known limitations at P7: the PoUW node path still proves the deterministic epoch GEMM (self-generated, not yet externally-submitted model work — the registry/admission surface exists, the wiring is the next pillar step); GAP-09's human audit, GAP-10's hardware soak, GAP-11's label sweep, and the fleet run remain open.
+Known limitations at P8: external PoUW settlement is now wired and machine-checked (verified external claims settle measured MACs, ride the header under the tail law, and move the stake-law consensus voice ONLY under cross-node digest agreement) — but the fleet-scale adversarial loop with real independent submitters (GAP-10's soak + fleet run), GAP-09's human audit, GAP-11's label sweep, and the interactive production DKG remain open. The deterministic-share committee derivation is testnet-honest scope.
 
 ---
 

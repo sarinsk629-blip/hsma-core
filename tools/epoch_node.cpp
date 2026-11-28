@@ -23,6 +23,8 @@
 #include <hsma/msscvote.hpp>
 #include <hsma/msscloop.hpp>
 #include <hsma/m2envelope.hpp>
+#include <hsma/committee_cfg.hpp>   // P8 (DEF-420): the ONE config law
+#include <hsma/usefulwork.hpp>      // P8 (DEF-422): the settlement law
 #include <hsma/threshold/m2.hpp>
 #include <hsma/threshold/beacon.hpp>
 #include <hsma/threshold/dkg.hpp>
@@ -129,55 +131,12 @@ static std::map<std::uint64_t, bool> g_stake_seeded; // per-member auto-bond (on
 
 static const std::chrono::steady_clock::time_point g_boot = std::chrono::steady_clock::now();
 
-// ---- P5-E+/Gate-3: committee config loader (minimal TOML subset, zero deps) ----
-struct CfgMember { std::uint64_t id=0, weight=0; std::string endpoint, op; };
-static std::vector<CfgMember> load_committee_config(const char* path, std::uint64_t& t_out) {
-    std::vector<CfgMember> out; t_out = 0;
-    FILE* f = std::fopen(path, "r");
-    if (!f) return out;                       // no file -> caller keeps defaults
-    char line[512];
-    CfgMember cur{}; bool in_member = false;
-    while (std::fgets(line, sizeof line, f)) {
-        std::string L(line);
-        // strip comments + whitespace
-        auto hash = L.find('#'); if (hash != std::string::npos) L = L.substr(0, hash);
-        // trim
-        const auto b = L.find_first_not_of(" \t\r\n");
-        if (b == std::string::npos) continue;
-        L = L.substr(b, L.find_last_not_of(" \t\r\n") + 1);
-        auto kv = [&](const std::string& key)->std::string{
-            auto e = L.find(key + " ="); if (e == std::string::npos || e != 0) return "";
-            auto v = L.substr(e + key.size() + 2);
-            auto q1 = v.find('"');
-            if (q1 != std::string::npos) { auto q2 = v.find('"', q1+1); return v.substr(q1+1, q2-q1-1); }
-            auto h = v.find('#'); if (h != std::string::npos) v = v.substr(0, h);
-            while (!v.empty() && (v.back()==' '||v.back()=='\r')) v.pop_back();
-            return v;
-        };
-        if (L.rfind("[[member]]", 0) == 0) {
-            if (in_member && cur.id) out.push_back(cur);
-            cur = CfgMember{}; in_member = true; continue;
-        }
-        if (L.rfind("threshold_t", 0) == 0) t_out = std::strtoull(kv("threshold_t").c_str(), nullptr, 10);
-        if (!in_member) continue;
-        if (L.rfind("id", 0) == 0)       cur.id = std::strtoull(kv("id").c_str(), nullptr, 10);
-        if (L.rfind("weight", 0) == 0)   cur.weight = std::strtoull(kv("weight").c_str(), nullptr, 10);
-        if (L.rfind("endpoint", 0) == 0) cur.endpoint = kv("endpoint");
-        if (L.rfind("operator", 0) == 0) cur.op = kv("operator");
-    }
-    if (in_member && cur.id) out.push_back(cur);
-    std::fclose(f);
-    // P7 (DEF-416): the config HONESTY law — placeholder endpoints are
-    // named AS placeholders, never silently treated as dialable peers.
-    for (const auto& m : out) {
-        if (m.endpoint.empty() ||
-            m.endpoint.find("YOUR.") != std::string::npos ||
-            m.endpoint.find("ANCHOR_IP") != std::string::npos)
-            std::printf("[config] member %llu endpoint '%s' is a PLACEHOLDER - not dialable\n",
-                (unsigned long long)m.id, m.endpoint.c_str());
-    }
-    return out;
-}
+// ---- P5-E+/Gate-3: committee config loader — P8 (DEF-420): EXTRACTED ----
+// The parser and the roster law now live in committee_cfg.hpp (ONE
+// definition; conformance drives the same code the node runs). The old
+// body lived here as a static — untestable except by booting a node.
+using committee_cfg::CfgMember;
+using committee_cfg::load_committee_config;
 
 // Gate-3: config state at FILE SCOPE — the committee block and the mssc peers
 // block both read these (block-local versions broke scope: the committee block
@@ -260,6 +219,48 @@ static std::map<int, std::uint64_t> g_fd_member;           // fd -> verified mem
 static unsigned pouw_inner = 64;          // P2-07: file-scope - one truth, all sites
 static std::uint64_t pouw_weight = 0;     // last self-verified PoUW receipt
 
+// ---- P8 (DEF-422): the useful-work SETTLEMENT state ----
+// Q1 of the external review: can external PoUW proofs influence ACTUAL
+// consensus weight? The law lives in usefulwork.hpp (ONE definition shared
+// with conformance); this is the node's settlement state. Epoch-scoped:
+// reset with the ceremony (reset_epoch_ceremony).
+static std::uint64_t g_useful_weight = 0;                       // settled MACs this epoch
+static std::uint32_t g_useful_claims = 0;                       // settled claims this epoch
+static std::map<std::uint64_t, std::uint64_t> g_useful_settled; // work_id -> MACs (once-only)
+static std::map<std::uint64_t, std::uint64_t> g_peer_useful;    // member -> agreed useful MACs
+
+// P8 (DEF-422): the VOICE law - a member's consensus voice becomes its
+// cluster-capped ACTIVE stake once bonds exist (the wiring the Gate-3
+// comment promised: "stake-derived weight replaces this"). Numerator AND
+// denominator move together (the DEF-395 excision law).
+static void apply_stake_voice(std::uint64_t member) {
+    const std::uint64_t v = usefulwork::voice_of(g_stake_reg, member);
+    if (v == 0) return;   // no active bonds -> keep the roster/default voice
+    if (member == g_self_member) {
+        if (g_mssc.self_weight != v) {
+            const std::uint64_t old = g_mssc.self_weight;
+            g_mssc.self_weight = v;
+            g_mssc.total_weight = (g_mssc.total_weight >= old)
+                ? g_mssc.total_weight - old + v : v;
+            std::printf("[useful] self voice = stake law: %llu -> %llu (fleet total %llu)\n",
+                (unsigned long long)old, (unsigned long long)v,
+                (unsigned long long)g_mssc.total_weight);
+        }
+        return;
+    }
+    for (auto& pr : g_mssc.peers) {
+        if (pr.member == member && pr.weight != v) {
+            const std::uint64_t old = pr.weight;
+            g_mssc.total_weight = (g_mssc.total_weight >= old)
+                ? g_mssc.total_weight - old + v : v;
+            pr.weight = v;
+            std::printf("[useful] member %llu voice = stake law: %llu -> %llu (fleet total %llu)\n",
+                (unsigned long long)member, (unsigned long long)old,
+                (unsigned long long)v, (unsigned long long)g_mssc.total_weight);
+        }
+    }
+}
+
 // DEF-P3-05/06: the ONE shared threshold-decrypt path (the duplicated bodies
 // are retired). Own share is reconstructed from the STORED serialization —
 // never from uninitialized stack arrays. The DEM key binds the WIRE-CARRIED
@@ -287,8 +288,14 @@ static bool try_decrypt_envelope(std::size_t eix) {
     for (std::size_t a = 0; a < shares.size(); ++a)
         for (std::size_t b2 = a+1; b2 < shares.size(); ++b2)
             if (shares[a].first == shares[b2].first) return false;   // dup x: refuse
-    if (shares.size() < 2) {
-        std::printf("[thr] envelope %zu: %zu/%u shares, waiting\n", eix, shares.size(), 2u);
+    if ((unsigned)shares.size() < g_cfg_t_eff) {
+        // P8 (DEF-418): the reconstruction gate is the CONFIGURED threshold,
+        // never a hardcoded testnet 2. The old constant made a t=3 committee
+        // attempt reconstruction at 2 shares (saved only by the DEM tag
+        // failing) and made the production t=112 shape a stream of doomed
+        // attempts. Fail-closed at the honest threshold.
+        std::printf("[thr] envelope %zu: %zu/%u shares, waiting (t=%u)\n",
+            eix, shares.size(), (unsigned)g_cfg_t_eff, (unsigned)g_cfg_t_eff);
         return false;
     }
     threshold::g2::G2Pt D_agg{};
@@ -348,8 +355,12 @@ static std::map<std::uint32_t, std::uint64_t> g_peer_bans;
 // DEF-391: step 3 (Share) happens only after step 2 (Lock) is ATTESTED.
 // ONE 0x0C sync batch per peer carries ALL stored shares.
 static void publish_locked_shares() {
+    // P8 (DEF-419): the gate law with ONE definition (msscloop) - a share
+    // leaves this member ONLY under an attested lock; commitment never
+    // publishes (the DEF-242 sync path must obey the same law below).
     auto it = g_order_locks.find(g_pool_epoch);
-    if (it == g_order_locks.end() || !it->second.attested) {
+    if (!msscloop::publish_permitted(g_order_committed,
+            it != g_order_locks.end() && it->second.attested)) {
         std::printf("[order] share publication REFUSED - no attested lock for epoch %u\n",
             (unsigned)g_pool_epoch);
         return;
@@ -408,6 +419,11 @@ static void reset_epoch_ceremony() {
     g_peer_prefs.clear();
     g_agg_batches.clear();
     g_order_locks.clear();
+    // P8 (DEF-422): the settlement state is epoch-scoped, like the pool it
+    // records; the stake registry's epoch clock ticks here too (bonds
+    // activate at the honest E+2 lag - never instantly).
+    g_useful_weight = 0; g_useful_claims = 0; g_useful_settled.clear();
+    g_stake_reg.tick_epoch(current_epoch);
     std::printf("[order] ceremony state reset for epoch %u\n", current_epoch);
 }
 
@@ -485,10 +501,12 @@ static void rotate_dkg() {
                 pb[k * 8 + b] = (std::uint8_t)(digest_chain.back()[k] >> (8 * b));
         prev = consensus::Digest::from_bytes(pb);
     }
-    // config: the proven testnet shape n=5, t=3 (law: t >= 2, 2t >= n,
-    // n <= 224; capstone 224/112).
+    // P8 (DEF-421): the rotation deals the CONFIG roster shape - the same
+    // (n, t) the boot deal ran and the roster law validated. The old call
+    // hardcoded (5, 3), so a config-defined committee silently reverted to
+    // the testnet shape at the first epoch rollover.
     threshold::vss::Transcript T;
-    if (!threshold::vss::deal(T, current_epoch, 5, 3, &prev)) {
+    if (!threshold::vss::deal(T, current_epoch, g_cfg_n, g_cfg_t_eff, &prev)) {
         std::printf("[dkg] epoch %u deal REJECTED by the config law — committee carries over\n", current_epoch);
         return;
     }
@@ -715,6 +733,14 @@ static void gossip_epoch_header(const whir::Proof& P) {
     for (const auto& v : accumulator.z) put_fe32(v);
     for (const auto& e : accumulator.E) put_fe32(e);
     put_fe32(accumulator.u);
+    // P8 (DEF-422): the v3 settlement tail - this epoch's useful-work
+    // fields ride the header for cross-node recheck (8 + 4 = 12 bytes,
+    // payload 916 -> 928). Whether ANY of it credits is decided by the
+    // RECEIVER's tail law + the digest-AGREEMENT gate - never by us.
+    for (int b = 7; b >= 0; --b)
+        hdr.payload.push_back(std::uint8_t(g_useful_weight >> (8 * b)));
+    for (int b = 3; b >= 0; --b)
+        hdr.payload.push_back(std::uint8_t(g_useful_claims >> (8 * b)));
     g_ns_shared.pi_e_size = (unsigned)wire.size();           // the explorer too
     for (int fd : peer_fds) p2p::send_message(fd, hdr);
     std::printf("[gossip] epoch %u header sent to %zu peers (pi_E wire %zu B, header v2 %zu B, binding W'+rho'+z'+E'+u)\n",
@@ -888,16 +914,16 @@ int main(int argc, char* argv[]) {
     // was never written. An invalid roster is FATAL: a node must never
     // silently absorb a broken committee definition into consensus params.
     if (g_from_config) {
-        bool ids_ok = true, weights_ok = true;
-        for (std::size_t i = 0; i < g_cfg_members.size(); ++i) {
-            if (g_cfg_members[i].weight == 0) weights_ok = false;
-            for (std::size_t j = i + 1; j < g_cfg_members.size(); ++j)
-                if (g_cfg_members[i].id == g_cfg_members[j].id) ids_ok = false;
-        }
-        if (g_cfg_n < 2 || g_cfg_t_eff < 2 || g_cfg_t_eff * 2 <= g_cfg_n ||
-            g_cfg_n > 224 || !ids_ok || !weights_ok) {
+        // P8 (DEF-420): the roster law DELEGATES the threshold arithmetic to
+        // vss::config_ok (t>=2, n>=t, 2t>=n, n<=224) - the ONE parameter law
+        // the DKG deal runs. The old inline copy demanded 2t > n STRICT, so
+        // it FATALed exactly the capstone the DKG law names valid (224/112:
+        // 2*112 >= 224 holds in config_ok; 224 <= 224 refused here). Two
+        // laws disagreed and the production committee could not boot.
+        // Unique ids and positive weights stay local checks.
+        if (!committee_cfg::roster_law_ok(g_cfg_members, g_cfg_n, g_cfg_t_eff)) {
             std::fprintf(stderr, "FATAL: committee config violates the validation law "
-                "(t>=2, t>n/2, n<=224, unique ids, weights>0): n=%llu t=%llu\n",
+                "(vss::config_ok: t>=2, n>=t, 2t>=n, n<=224; unique ids; weights>0): n=%llu t=%llu\n",
                 (unsigned long long)g_cfg_n, (unsigned long long)g_cfg_t_eff);
             return 1;
         }
@@ -910,7 +936,9 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
         for (std::uint64_t j = 1; j <= g_dkg_T.n; ++j)
           if (!hsma::threshold::vss::verify_share(g_dkg_T, j, g_dkg_T.Y[j])) { std::fprintf(stderr, "FATAL: Feldman share %llu\n", (unsigned long long)j); return 1; }
         g_test_poly = g_dkg_T.f; // P5-A: the committed polynomial (alias)
-        std::printf("[dkg] epoch=0 n=3 t=2 - 3/3 shares Feldman-VERIFIED (beacon-seeded, no trusted dealer)\n");
+        std::printf("[dkg] epoch=0 n=%llu t=%llu - %llu/%llu shares Feldman-VERIFIED (beacon-seeded, no trusted dealer)\n",
+            (unsigned long long)g_dkg_T.n, (unsigned long long)g_dkg_T.t,
+            (unsigned long long)g_dkg_T.n, (unsigned long long)g_dkg_T.n);
         for (std::uint64_t j = 1; j <= g_cfg_n; ++j) {
             threshold::Fr sj = threshold::dkg::share_for(g_test_poly, j);
             threshold::mont::fe6 k{}; threshold::fr_to_fe6(sj, k);
@@ -961,7 +989,13 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                             g_mssc.total_weight = g_mssc.self_weight;  // start with just self
                             std::printf("[committee] dynamic fleet: self_weight=%llu, peers join via --seed\n",
                                 (unsigned long long)g_mssc.self_weight);
-        g_last_tick = std::chrono::steady_clock::now();
+            // P8 (DEF-422): the node's OWN identity bond - the voice law
+        // applies to self exactly as to peers (stake voice replaces the
+        // testnet default weight once bonds activate at E+2).
+        (void)g_stake_reg.deposit(g_self_member, g_stake_params.min_bond, 0, 0);
+        g_stake_reg.tick_epoch(10); g_stake_reg.tick_epoch(11);   // E+2 satisfied
+        apply_stake_voice(g_self_member);
+    g_last_tick = std::chrono::steady_clock::now();
         // P4-3b: X_E = [secret]G2gen (the degree-0 poly's constant term)
         {
             // P4-3b fix: g_xe = [our_share]G2gen — matches the envfaucet's X_E
@@ -1420,6 +1454,27 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                             // identity; folding it makes the claim part of pi_E's hash
                             // history — tamper-evident forever.
                             if (w.n > 64) {
+                                // P8 (DEF-422): the SETTLEMENT - the claim's
+                                // MEASURED MACs credit this epoch's useful
+                                // weight: once per work id, shape-validated,
+                                // zero for any failed/forged claim. The bond
+                                // enters the stake registry (cluster 1, the
+                                // PoUW cluster); the voice activates at E+2.
+                                const std::uint64_t uw = usefulwork::settle_claim(
+                                    g_useful_settled, w.id, gvok, gn,
+                                    gA.size(), gB.size(), gC.size());
+                                if (uw > 0) {
+                                    g_useful_weight += uw;
+                                    ++g_useful_claims;
+                                    (void)g_stake_reg.deposit(g_self_member, uw,
+                                        current_epoch, 1);
+                                    apply_stake_voice(g_self_member);
+                                    std::printf("[useful] claim work_id %llu settled %llu MACs "
+                                        "(epoch total %llu, %u claims)\n",
+                                        (unsigned long long)w.id, (unsigned long long)uw,
+                                        (unsigned long long)g_useful_weight,
+                                        (unsigned)g_useful_claims);
+                                }
                                 std::vector<std::uint8_t> claim_id(32);
                                 {   std::vector<std::uint8_t> mat;
                                     auto put64 = [&](std::uint64_t v){ for (int b=0;b<8;++b) mat.push_back((std::uint8_t)(v >> (8*b))); };
@@ -1609,7 +1664,22 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                         // (the cross-ceremony waiting x10). g_dec_shares aligns 1:1
                         // with g_mempool (both push together, dedup skips both).
                         // DEF-P3-08: ONE batch message replaces the O(n) 0x08 spam.
-                        if (!g_dec_shares.empty()) send_sync_batch(new_fd);
+                        // P8 (DEF-419): the new-connection sync is a
+                        // PUBLICATION - it answers to the publish gate like
+                        // every other share-bearing path. The old law handed
+                        // every stored share to any newly connected peer
+                        // pre-lock: with one colluding committee member, any
+                        // session peer could harvest a share and decrypt
+                        // before the ordering was attested (a timeline fork).
+                        {   auto lit = g_order_locks.find(g_pool_epoch);
+                            if (!g_dec_shares.empty()
+                                && msscloop::publish_permitted(g_order_committed,
+                                    lit != g_order_locks.end() && lit->second.attested))
+                                send_sync_batch(new_fd);
+                            else if (!g_dec_shares.empty())
+                                std::printf("[thr] new-peer sync REFUSED pre-attestation (DEF-419) - fd %d\n",
+                                    new_fd);
+                        }
 
                         // Gate-3 v2: DYNAMIC peer addition — the new connection joins
                         // the MSSC sampling list immediately with a default weight.
@@ -1786,18 +1856,33 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                         // retired — the ONE shared decrypt path serves both call sites.
                         // DEF-391: shares for an UNLOCKED epoch are refused - a share
                         // set without an attested lock is a timeline fork, not gossip.
-                        {   auto lit = g_order_locks.find(g_pool_epoch);
-                            const bool lock_ok = g_order_committed
-                                || (lit != g_order_locks.end() && lit->second.attested);
-                            if (!lock_ok)
-                                std::printf("[thr] 0x08 share REFUSED - no attested lock for epoch %u\n",
+                        {   // P8 (DEF-419): the ONE decrypt gate law (msscloop).
+                            auto lit = g_order_locks.find(g_pool_epoch);
+                            const bool committed = g_order_committed;
+                            const bool attested = (lit != g_order_locks.end())
+                                && lit->second.attested;
+                            if (!msscloop::decrypt_permitted(committed, attested))
+                                std::printf("[thr] 0x08 share REFUSED - no committed order or attested lock for epoch %u\n",
                                     (unsigned)g_pool_epoch);
-                            else if (g_order_committed) (void)try_decrypt_envelope(eix);
+                            else if (committed) (void)try_decrypt_envelope(eix);
                         }
                         }
                     } else if (msg.type == 0x0B) {
-                        // DEF-P3-08: SYNC_REQ — answer with the full share set (one message)
-                        send_sync_batch(peer_fds[i]);
+                        // DEF-P3-08: SYNC_REQ - answer with the full share set (one message).
+                        // P8 (DEF-419): a share request is a PUBLICATION ask -
+                        // the same publish gate; pre-attestation it gets an
+                        // empty batch, never the shares.
+                        {   auto lit = g_order_locks.find(g_pool_epoch);
+                            if (msscloop::publish_permitted(g_order_committed,
+                                    lit != g_order_locks.end() && lit->second.attested))
+                                send_sync_batch(peer_fds[i]);
+                            else {
+                                p2p::Message mb{}; mb.type = 0x0C;
+                                for (int z = 0; z < 4; ++z) mb.payload.push_back(0);
+                                p2p::send_message(peer_fds[i], mb);
+                                std::printf("[thr] 0x0B SYNC_REQ REFUSED pre-attestation (DEF-419) - empty batch\n");
+                            }
+                        }
                     } else if (msg.type == 0x0C) {
                         // DEF-P3-08: SYNC_BATCH — ingest (eix, member, D_j) records
                         if (msg.payload.size() >= 4 && (msg.payload.size() - 4) % 204 == 0) {
@@ -1830,13 +1915,15 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                             // DEF-391: same lock law as 0x08 - the batch is ingested
                             // (state for the attested epoch) but decryption runs only
                             // under a committed order.
-                            {   auto lit = g_order_locks.find(g_pool_epoch);
-                                const bool lock_ok = g_order_committed
-                                    || (lit != g_order_locks.end() && lit->second.attested);
-                                if (!lock_ok)
-                                    std::printf("[thr] 0x0C batch REFUSED - no attested lock for epoch %u\n",
+                            {   // P8 (DEF-419): the ONE decrypt gate law (msscloop).
+                                auto lit = g_order_locks.find(g_pool_epoch);
+                                const bool committed = g_order_committed;
+                                const bool attested = (lit != g_order_locks.end())
+                                    && lit->second.attested;
+                                if (!msscloop::decrypt_permitted(committed, attested))
+                                    std::printf("[thr] 0x0C batch REFUSED - no committed order or attested lock for epoch %u\n",
                                         (unsigned)g_pool_epoch);
-                                else if (g_order_committed)
+                                else if (committed)
                                     for (std::size_t ei = 0; ei < g_mempool.size(); ++ei)
                                         (void)try_decrypt_envelope(ei);
                             }
@@ -1957,6 +2044,9 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                     g_stake_reg.tick_epoch(10); g_stake_reg.tick_epoch(11); // E+2 satisfied
                                     g_stake_seeded[(std::uint64_t)member] = true;
                                 }
+                                // P8 (DEF-422): the voice follows the stake law
+                                // from the member's first bonded vote onward.
+                                apply_stake_voice((std::uint64_t)member);
                             }
                             std::printf("[vote] VERIFIED from member %llu (epoch %u, round %llu)\n", (unsigned long long)member, dv.epoch, (unsigned long long)dv.round);
                         } else
@@ -2165,6 +2255,28 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                             // peer digest @ offset 4 (4xu32, DEFECT-184 layout); local
                             // anchor = accumulator.z[0] (holds the completed epoch's state;
                             // current_epoch == peer_epoch + 1 on both completion paths).
+                            // P8 (DEF-422): the v3 settlement tail - parse
+                            // and LAW-CHECK it. An impossible (weight, claims)
+                            // pair is a protocol violation: no credit, and the
+                            // header never re-gossips.
+                            std::uint64_t peer_useful_weight = 0;
+                            std::uint32_t peer_useful_claims = 0;
+                            bool useful_tail_ok = true;
+                            if (pln >= 928) {
+                                for (int k = 0; k < 8; ++k)
+                                    peer_useful_weight = (peer_useful_weight << 8) | pl[916 + k];
+                                for (int k = 0; k < 4; ++k)
+                                    peer_useful_claims = (peer_useful_claims << 8) | pl[924 + k];
+                                useful_tail_ok = usefulwork::tail_law_ok(
+                                    peer_useful_weight, peer_useful_claims);
+                                if (!useful_tail_ok) {
+                                    std::printf("[useful] peer tail violates the claim law "
+                                        "(w=%llu c=%u) - header dropped\n",
+                                        (unsigned long long)peer_useful_weight,
+                                        (unsigned)peer_useful_claims);
+                                    hdr_v2_ok = false;
+                                }
+                            }
                             const std::uint32_t peer_epoch = p2p::get_u32(pl + 0);
                             if (peer_epoch == current_epoch - 1) {
                                 // DEFECT-190 fix: offset-4 'digest' was a ZERO placeholder
@@ -2183,6 +2295,35 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                     // converged, so the deterministic GEMM is recomputable.
                                     // Rebuild the tail from our OWN chain (identical by the
                                     // digest agreement) and verify the claimed weight.
+                                    // P8 (DEF-422): settlement follows recheck -
+                                    // the counterpart's useful weight credits
+                                    // ONLY here (inside the digest-AGREEMENT
+                                    // gate, under the tail law). Deposit as a
+                                    // useful-work bond; the voice activates at
+                                    // the honest E+2 tick.
+                                    if (useful_tail_ok
+                                        && usefulwork::settle_permitted(true)
+                                        && peer_useful_weight > 0) {
+                                        const auto fm = g_fd_member.find(peer_fds[i]);
+                                        const std::uint64_t mid =
+                                            (fm != g_fd_member.end()) ? fm->second : 0;
+                                        if (mid) {
+                                            const std::uint64_t prev =
+                                                g_peer_useful.count(mid) ? g_peer_useful[mid] : 0;
+                                            if (peer_useful_weight > prev) {
+                                                g_peer_useful[mid] = peer_useful_weight;
+                                                (void)g_stake_reg.deposit(mid,
+                                                    peer_useful_weight - prev,
+                                                    current_epoch, 1);
+                                                apply_stake_voice(mid);
+                                                std::printf("[useful] member %llu settled %llu useful MACs "
+                                                    "(epoch %u) - voice = stake law\n",
+                                                    (unsigned long long)mid,
+                                                    (unsigned long long)(peer_useful_weight - prev),
+                                                    (unsigned)current_epoch);
+                                            }
+                                        }
+                                    }
                                     if (verify_peer_epoch_pouw(digest_chain.back(), peer_w))
                                         std::printf("[pouw-verify] peer epoch %u weight %llu CONFIRMED by recomputation\n",
                                             peer_epoch, (unsigned long long)peer_w);

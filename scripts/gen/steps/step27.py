@@ -5,7 +5,7 @@
 # of the proven vp3 twin (constants raw, adds plain, muls x R^-1, sbox x^5 via
 # mont-mul chain) and is AUTO-CALIBRATED against the compiled twin via
 # build/p27probe.txt (schedule selected by an exact 3-vector match).
-import os, sys, re, hashlib, subprocess
+import os, sys, re, hashlib, subprocess, shutil
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _sp = os.path.abspath(os.path.join(_HERE, ".."))
 if _sp not in sys.path: sys.path.insert(0, _sp)
@@ -21,7 +21,13 @@ def _step27():
     R = pow(2, 256, q); Rinv = pow(R, -1, q)
 
     if not os.path.exists("build/p27probe.txt"):
-        cmd = ("clang++ -std=c++20 -Iinclude -Igenerated tools/p27probe.cpp"
+        # P8 (DEF-417, CA-R253 conform): the probe compiler is DETECTED, never
+        # assumed. The old law hardcoded clang++ — a g++-only machine (the
+        # gate's own CA-R253 fallback compiler) died here at generation, so
+        # the gate's "compiler-agnostic" promise was false below gate.sh.
+        # Detection order: $CXX, then clang++, then g++ (gate.sh's law).
+        cxx = os.environ.get("CXX") or ("clang++" if shutil.which("clang++") else "g++")
+        cmd = (f"{cxx} -std=c++20 -Iinclude -Igenerated tools/p27probe.cpp"
                " -o build/p27probe && ./build/p27probe > build/p27probe.txt")
         r = subprocess.run(cmd, shell=True, capture_output=True, text=True)
         assert os.path.exists("build/p27probe.txt"), "probe rebuild failed: " + r.stderr[-400:]

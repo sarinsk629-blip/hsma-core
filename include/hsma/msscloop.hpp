@@ -82,6 +82,34 @@ inline bool vote_fresh(std::uint32_t vepoch, std::uint64_t vround,
     return d <= 1;
 }
 
+// ---- P8 (DEF-419): the ceremony GATES — one definition, every site -------
+// The whitepaper ceremony is Commit -> Lock -> Share -> Decrypt (CA-R372c:
+// "shares exist only under a signed lock"). P7 enforced that at ONE site
+// (the attested-lock publication); two other paths still handed stored
+// shares to any newly connected peer or SYNC_REQ asker — a pre-lock
+// disclosure: with one colluding committee member, any session peer could
+// reconstruct t shares and decrypt BEFORE the ordering was attested. The
+// gates now live here as pure laws with ONE definition, driven by every
+// publication/decryption site in the node and pinned by conformance:
+//
+//   publish_permitted — a share may LEAVE this member only under an
+//      attested lock (a signed committee statement that this exact order
+//      is locked). Commitment alone never publishes: the commit is this
+//      node's private thought, the attestation is the committee's signed
+//      fact. Any second path around this gate is a timeline fork.
+//   decrypt_permitted — SELF-state decryption runs once the order is
+//      committed (the order is fixed before any content is learned —
+//      ordering-before-knowledge holds) OR the lock is attested. This is
+//      the testnet's honest self-commit mode: the node learns what it
+//      already ordered, and still publishes nothing pre-attestation.
+inline bool publish_permitted(bool order_committed, bool lock_attested) noexcept {
+    (void)order_committed;   // deliberately unused: commitment NEVER publishes
+    return lock_attested;
+}
+inline bool decrypt_permitted(bool order_committed, bool lock_attested) noexcept {
+    return order_committed || lock_attested;
+}
+
 struct RoundResult {
     Kind kind;
     std::uint64_t sampled_weight = 0;
