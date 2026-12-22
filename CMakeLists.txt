@@ -411,6 +411,17 @@ add_executable(test_step72 conformance/test_step72_integration.cpp)
 target_include_directories(test_step72 PRIVATE include generated)
 add_test(NAME step72_conformance COMMAND test_step72)
 set_tests_properties(step72_conformance PROPERTIES TIMEOUT 240)
+# ── P9: the EXTERNAL API CONTRACT conformance ────────────────────────────
+# The Dec-2026 external PoUW experiment caught two real API defects; this
+# program pins the corrected contract FAIL-CLOSED over the REAL serve_request:
+# the auth gate, the field swap (DEF-424: tier/commitment named truthfully,
+# no "verification" at queue time), the dead clamp (DEF-423: out-of-range n
+# is a hard 400 that queues NOTHING), the band gate, the result and
+# claim_inputs round trips, and the honest verifier zero state.
+add_executable(test_step73 conformance/test_step73_api_contract.cpp)
+target_include_directories(test_step73 PRIVATE include generated)
+add_test(NAME step73_conformance COMMAND test_step73)
+set_tests_properties(step73_conformance PROPERTIES TIMEOUT 120)
 add_test(NAME step40_conformance COMMAND test_step40)
 add_test(NAME step41_conformance COMMAND test_step41)
 add_test(NAME step42_conformance COMMAND test_step42)

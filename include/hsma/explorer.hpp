@@ -320,6 +320,32 @@ inline void load_api_keys_once() noexcept {
         if (!line.empty()) g_valid_keys[line] = true;
     }
 }
+
+// DEF-425: whitespace-tolerant JSON member lookup — returns the position of
+// the FIRST VALUE CHARACTER for the quoted member name `key` ("\"n\"",
+// "\"a\"", "\"model_id\"", ...), or npos. The hand-rolled parser used to
+// search literals like `"n":` and `"a":"` — a body with whitespace around
+// the colon (standard JSON encoders emit both forms) silently MISSED the
+// member: for a/b that meant silent faucet substitution (a wrong-workload
+// hazard), for n a silent default to the fleet band.
+inline std::size_t json_member_pos(const std::string& t, const char* key) noexcept {
+    const auto kp = t.find(key);
+    if (kp == std::string::npos) return std::string::npos;
+    std::size_t i = kp + std::strlen(key);
+    auto ws = [&]() {
+        while (i < t.size() && (t[i] == ' ' || t[i] == '\t' || t[i] == '\r' || t[i] == '\n')) ++i;
+    };
+    ws();
+    if (i >= t.size() || t[i] != ':') return std::string::npos;
+    ++i; ws();
+    return i;
+}
+// the string-value form: the position of the first char INSIDE the string
+inline std::size_t json_member_str(const std::string& t, const char* key) noexcept {
+    const auto p = json_member_pos(t, key);
+    if (p == std::string::npos || p >= t.size() || t[p] != '"') return std::string::npos;
+    return p + 1;
+}
 inline void serve_request(int fd, const NodeState& ns) noexcept {
     load_api_keys_once();
     // Phase 6.3: seed the founder's testnet key (idempotent)
@@ -429,22 +455,34 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
         // fall through to the response — done
     } else // ── POST routes (Phase 6.1: the submission API) ── (Phase 6.1: the submission API) ──
     if (method == "POST" && path == "/submit_gemm") {
-        auto np = post_body.find("\"n\":");
+        // DEF-425: the whitespace-tolerant member lookup — a pretty-printed
+        // body no longer masquerades as "missing n" (which would default to
+        // the fleet band).
         unsigned n = 64;
-        if (np != std::string::npos) n = std::atoi(post_body.c_str() + np + 4);
-        if (n == 0 || n > 256) n = 64;
+        {
+            const auto np = json_member_pos(post_body, "\"n\"");
+            if (np != std::string::npos) {
+                n = std::atoi(post_body.c_str() + np);
+            // DEF-423 (post-7522f02 external audit): the old code CLAMPED
+            // out-of-range n to 64 here — the documented 400 below was DEAD
+            // CODE and a submitted n=512 silently ran as n=64. Out-of-range
+            // (or unparseable) n is now a hard rejection: the API contract is
+            // ENFORCED, not buried under a silent fallback. A missing "n"
+            // still defaults to the fleet band (documented behavior).
+            if (n == 0 || n > 256) {
+                const std::string gb =
+                    "{\"error\":\"n out of range: 1 <= n <= 256 (n>256 commit-then-deliver 6.11c is not implemented)\",\"max_direct\":256}";
+                const std::string gr = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "
+                    + std::to_string(gb.size()) + "\r\nConnection: close\r\n\r\n" + gb;
+                send(fd, gr.c_str(), gr.size(), 0);
+                close(fd);
+                return;
+            }
+            }
+        }
         // Phase 6.16 verdict: fleet-verifiable = 64 (615ms verify, fits epoch cadence).
 // GPU nodes may submit up to 256 — anchor-verified only (9.8s/claim: too costly
 // for fleet cross-verification; the response carries the honest label).
-// n>256 = commit-then-deliver only (6.11c, the fold-routing era).
-        if (n > 256) {
-            std::string gb = "{\"error\":\"n>256 requires commit-then-deliver (6.11c)\",\"max_direct\":256}";
-            std::string gr = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "
-                + std::to_string(gb.size()) + "\r\nConnection: close\r\n\r\n" + gb;
-            send(fd, gr.c_str(), gr.size(), 0);
-            close(fd);
-            return;
-        }
         if (n > 64 && !pouw::gpu_available() && !cpu_fold_band_allowed(n)) {
             std::string gb = "{\"error\":\"n>64 requires GPU backend (CPU would stall the heartbeat)\",\"note\":\"CPU-only testnet nodes may set HSMA_TESTNET_CPU_FOLD=1 for the measured receipt band 64<n<=256 (the 6.16 rung_probe receipt)\"}";
             std::string gr = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "
@@ -467,8 +505,9 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
             bool model_digest_ready = false;
             std::uint64_t model_digest = 0;
             {
-                auto ap = post_body.find("\"a\":\"");
-                auto bp2 = post_body.find("\"b\":\"");
+                // DEF-425: whitespace-tolerant a/b lookup (see json_member_pos).
+                const std::size_t ap = json_member_str(post_body, "\"a\"");
+                const std::size_t bp2 = json_member_str(post_body, "\"b\"");
                 if (ap != std::string::npos || bp2 != std::string::npos) {
                     auto hexbytes = [](const std::string& t, std::size_t start) -> std::vector<std::uint8_t> {
                         std::vector<std::uint8_t> out;
@@ -486,8 +525,8 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                         }
                         return out;
                     };
-                    auto rawA = (ap != std::string::npos) ? hexbytes(post_body, ap + 5) : std::vector<std::uint8_t>{};
-                    auto rawB = (bp2 != std::string::npos) ? hexbytes(post_body, bp2 + 5) : std::vector<std::uint8_t>{};
+                    auto rawA = (ap != std::string::npos) ? hexbytes(post_body, ap) : std::vector<std::uint8_t>{};
+                    auto rawB = (bp2 != std::string::npos) ? hexbytes(post_body, bp2) : std::vector<std::uint8_t>{};
                     {   // 6.11b: the commitment (heap, DEF-315) — fills the route-scope ic
                         std::vector<std::uint8_t> cat(rawA.size() + rawB.size());
                         std::memcpy(cat.data(), rawA.data(), rawA.size());
@@ -539,9 +578,9 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
             // Mismatch = rejection with the honest error.
             std::uint64_t bind_model = 0;
             {
-                auto mp = post_body.find("\"model_id\":");
+                const auto mp = json_member_pos(post_body, "\"model_id\"");   // DEF-425: tolerant
                 if (mp != std::string::npos) {
-                    bind_model = std::strtoull(post_body.c_str() + mp + 11, nullptr, 10);
+                    bind_model = std::strtoull(post_body.c_str() + mp, nullptr, 10);
                     if (!model_digest_ready) {
                         const std::string eb = "{\"error\":\"model binding requires ingested a/b (the digest rides the submitted bytes)\"}";
                         const std::string er = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "
@@ -550,9 +589,9 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                         close(fd);
                         return;
                     }
-                    auto rp = post_body.find("\"model_r\":");
+                    const auto rp = json_member_pos(post_body, "\"model_r\"");   // DEF-425: tolerant
                     const std::uint64_t mrr = (rp != std::string::npos)
-                        ? std::strtoull(post_body.c_str() + rp + 10, nullptr, 10) : 0;
+                        ? std::strtoull(post_body.c_str() + rp, nullptr, 10) : 0;
                     bool admitted = false;
                     {   std::lock_guard<std::mutex> lk(g_model_mutex);
                         admitted = g_model_registry.workload_admitted(bind_model, model_digest, mrr);
@@ -587,12 +626,28 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                      + ",\"backend\":\"cpu-fold-band (HSMA_TESTNET_CPU_FOLD; testnet receipt only)\"}";
             }
             if (has_in) {
-                char tb[320];
+                // DEF-424 (post-7522f02 external audit + the Dec-2026 PoUW
+                // experiment receipts): the response carried the TIER LABEL
+                // in the field named "commitment" and the INPUT COMMITMENT
+                // hex in the field named "verification" — a field swap every
+                // external client had to detect and work around. The contract
+                // is now EXACT: "tier" = the fleet/anchor label, "commitment"
+                // = SHA256(le(A)||le(B)) hex (the same value /claim_inputs
+                // binds), and NO "verification" field at queue time — nothing
+                // is verified yet, a queued claim must not pretend otherwise.
+                // The cpu-fold backend label rides the SAME object now (the
+                // old suffix was overwritten when data was ingested — the
+                // label loss the 65x65 receipts show).
+                const char* tier = (n <= 64) ? "fleet" : "anchor-only (verify cost 9.8s at 256)";
+                const bool cpu_band = (n > 64 && !pouw::gpu_available());
+                char tb[512];
                 std::snprintf(tb, sizeof(tb),
-                    "{\"work_id\":%llu,\"status\":\"queued\",\"n\":%u,\"ingested\":true,\"tag_a\":\"%016llx\",\"tag_b\":\"%016llx\",\"commitment\":\"%s\",\"verification\":\"%s\"}",
-                    (unsigned long long)wid, n, (unsigned long long)tag_a, (unsigned long long)tag_b,
-                    (n <= 64 ? "fleet" : "anchor-only (verify cost 9.8s at 256)"),
-                    [&]{ char h[65] = {}; for (int k = 0; k < 32; ++k) std::snprintf(h + k*2, 3, "%02x", ic[k]); return std::string(h); }().c_str());
+                    "{\"work_id\":%llu,\"status\":\"queued\",\"n\":%u,\"ingested\":true,"
+                    "\"tag_a\":\"%016llx\",\"tag_b\":\"%016llx\",\"tier\":\"%s\","
+                    "\"commitment\":\"%s\",\"commitment_law\":\"sha256(le(A)||le(B))\"%s}",
+                    (unsigned long long)wid, n, (unsigned long long)tag_a, (unsigned long long)tag_b, tier,
+                    [&]{ char h[65] = {}; for (int k = 0; k < 32; ++k) std::snprintf(h + k*2, 3, "%02x", ic[k]); return std::string(h); }().c_str(),
+                    cpu_band ? ",\"backend\":\"cpu-fold-band (HSMA_TESTNET_CPU_FOLD; testnet receipt only)\"" : "");
                 body = tb;
             }
             content_type = "application/json";
@@ -601,12 +656,12 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
         // a commitment and forgot it (the owned defect). Now: the commitment
         // lands in the live Registry, the opening (digest, r) is kept for the
         // dev-model admission path, and duplicates are REJECTED by the class.
-        auto idp = post_body.find("\"model_id\":");
+        const auto idp = json_member_pos(post_body, "\"model_id\"");   // DEF-425: tolerant
         if (idp == std::string::npos) {
             body = "{\"error\":\"missing model_id\"}";
             content_type = "application/json";
         } else {
-            std::uint64_t mid = std::strtoull(post_body.c_str() + idp + 11, nullptr, 10);
+            std::uint64_t mid = std::strtoull(post_body.c_str() + idp, nullptr, 10);
             std::uint8_t w[64]; for (int i = 0; i < 64; ++i) w[i] = std::uint8_t(mid + i);
             auto D = pouw::mcommit::weight_digest(w, 64);
             auto rr = mid * 31 + 7;
