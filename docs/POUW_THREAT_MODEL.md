@@ -1,0 +1,194 @@
+# HSMA PoUW Threat Model — duplicate-work resistance and the honest scope of DEF-426
+
+Status: implemented at commit P10 (see README phase table). Written in response to
+the Dec-2026 external audit (ChatGPT) of the 30-claim inference experiment, whose
+central question was:
+
+> "Can the same computation be submitted repeatedly to earn useful-work credit
+> repeatedly? ... Otherwise, an attacker could potentially submit identical
+> matrices repeatedly and accumulate useful-work weight without providing new
+> useful computation."
+
+The audit's answer against the pre-DEF-426 code was YES, twice over. This
+document records the attack, the fix, the residual exposure, and the test
+evidence. No cryptographic core (proof system, accumulator, threshold committee)
+was modified.
+
+---
+
+## 1. The audited attacks and their exact pre-fix state
+
+### T1 — duplicate credit via fresh work ids (the audit's primary attack)
+
+Pre-fix law (`include/hsma/usefulwork.hpp`, the old `settle_claim`): the
+once-only rule was keyed by `work_id` alone (`settled.count(work_id)`). The
+input commitment `ic = SHA256(le(A)||le(B))` (explorer.hpp, ingestion) bound the
+bytes but nothing consumed it for dedup: two submissions of the same `(n, A, B)`
+under different work ids were two independent work records with two independent
+settlements of full `n^3` MACs each.
+
+Demonstrated in the wild: the experiment
+`examples/pouw_experiment/hsma_inference_settlement_experiment.py` (commit
+2c3cac6) submitted the SAME `a_hex`/`b_hex` 30 times and was credited 30 ×
+274,625 = 8,238,750 MACs — the audit caught what the experiment accidentally
+proved.
+
+### T2 — cross-epoch replay (worse than the audit's estimate)
+
+The once-only map itself was epoch-scoped: `reset_epoch_ceremony()`
+(`tools/epoch_node.cpp`, the `g_useful_settled.clear()` at the DEF-422 block)
+cleared it every epoch. Therefore even the SAME work id, replayed in a later
+epoch, re-settled full credit. The audit asked about cross-work-id duplicates;
+the code also allowed cross-epoch duplicates of the identical record.
+
+### T3 — cross-node double-count (still OPEN, documented)
+
+Settlement runs per node: each node keeps its own registry and its own epoch
+weight. Two operators (or one operator with two nodes) submitting identical
+matrices to different nodes each earn credit locally. Today's network is a solo
+node (every receipt says so); the moment >1 settling node exists, this is the
+dominant economic attack. Honest status: OPEN at the fleet level, mitigated by
+detection (the pool audit's `content_dupes`) and scoped in §5.
+
+### T4 — Sybil operators claiming the same work
+
+The audit's "mechanism to prevent Sybil operators from claiming the same work
+multiple times." With T3 open, N nodes each settling the same content is N×
+credit to N identities. The stake law caps per-member voice
+(`include/hsma/econ/stake.hpp` `cluster_cap = 100,000`,
+`max_total_weight = 1,000,000`, `max_adversarial_bp = 2000`), which bounds the
+damage per member but does not dedup the work. Status: OPEN pending the fleet
+aggregation layer (§5).
+
+### Attacks OUT of this document's scope (already owned elsewhere)
+
+- Proof forgery / shape inflation / truncation: `pouw.hpp` shape_ok, the
+  Fiat–Shamir dims binding (DEF-411), v3 output registration (P7).
+- Input tampering post-ingestion: the swap gate re-derives `ic` before proving
+  (`tools/epoch_node.cpp` work loop; DEF-315/DEF-374).
+- Result substitution: v3 registers the output (P7, test_step71).
+- Mempool-layer replay: 112-of-224 threshold envelopes, O(1) dedup (P3).
+
+---
+
+## 2. The fix: DEF-426, the content law
+
+### The canonical workload identity
+
+```
+cid = SHA256( "HSMA/POUW/WORK-CONTENT/v1" || le32(n) || ic )
+ic  = SHA256( le(A) || le(B) )            # bound at ingestion
+```
+
+- `ic` binds the exact input bytes, `n` binds the shape. `work_id`, submitter,
+  node identity and epoch are EXCLUDED on purpose: two submissions with the same
+  cid are the same computation wherever and whenever they arrive.
+- Implementation: `include/hsma/usefulwork.hpp:92` `content_identity()` —
+  float-free, allocation-free, the same `digest::sha256` the claim identity
+  uses. The pure-Python auditor mirror is one line
+  (`hashlib.sha256(b"HSMA/POUW/WORK-CONTENT/v1" + n.to_bytes(4,"little") + ic)`)
+  and the conformance test pins both against each other with hardcoded fixture
+  digests.
+
+### Enforcement at three layers
+
+| Layer | Site | Behavior on duplicate |
+|---|---|---|
+| Submit gate | `include/hsma/explorer.hpp:641-670` (409 handler); registry `g_content_settled` at :154; in-flight scan `inflight_duplicate()` at :159 | `409 Conflict` with `error: duplicate_work` (already settled — names the first work_id) or `duplicate_inflight` (same content queued). The node does not re-run a computation whose result it already holds; no work id is consumed. |
+| Settlement law | `include/hsma/usefulwork.hpp:114-129` (composed `settle_claim`), called at `tools/epoch_node.cpp:1483` | The content settles ONCE, process-persistently; duplicates settle 0 and the log says WHICH reason (`DUPLICATE CONTENT (identity already settled by work_id N)` vs replayed work id) — never silently zero. A FAILED proof does not burn the identity (retry stays possible). The registry deliberately survives `reset_epoch_ceremony()` (`tools/epoch_node.cpp:425-432` documents why) — that clearing was attack T2. |
+| Pool audit | `include/hsma/verifier.hpp:163-174, 200-204, 221-222` (`PoolOutcome.content_dupes`), wired to the `/verifier` receipt (`include/hsma/explorer.hpp:841,858`) | Every claim's cid is re-derived from the pool snapshots; repeats are counted and REPORTED (`content_dupes` in the receipt JSON and the node log). A duplicate is an economics event, not a forgery: it does not fail the pool's honesty verdict, and it is never silent. |
+
+### The repeated-inference policy (the audit's item 4)
+
+Credit belongs to the CONTENT of the computation, not the paperwork:
+
+1. Same model × NEW inputs → different `ic` → different cid → **full credit**.
+   This is legitimate repeated inference and is now the canonical experiment
+   pattern: the 30-claim inference run uses the same trained weights (field `a`)
+   with 30 DISTINCT real-image batches (field `b`).
+2. Same model × IDENTICAL inputs → same cid → **settled exactly once** (the
+   first verified claim wins), everywhere, forever (process lifetime). The
+   correct way to "re-run" is to re-fetch `/result/{id}` — the result is
+   byte-identical, so re-running creates zero new utility.
+3. Failed proofs never burn a cid (the identity is claimed at settlement, not at
+   submission), so a client retry after a node-side failure is always possible.
+4. Out-of-band shapes (n ≤ 64, n > 256) never touch the registry.
+
+This policy is a LOUD protocol change: documented here, in the DEC register, in
+both READMEs, pinned by `conformance/test_step74_duplicate_work.cpp`, and proven
+live by the experiment's [3b/6] duplicate probe (resubmit → 409, with the
+content identity cross-checked against the script's independent Python mirror).
+No consensus or reward rule was changed silently.
+
+---
+
+## 3. Test cases (all in `conformance/test_step74_duplicate_work.cpp`, all green)
+
+| # | Case | Attacks it kills |
+|---|---|---|
+| S1 | cid deterministic; differs on n; differs on ic; never zero digest; matches hardcoded pure-Python mirror fixtures (n=65/ic=00..1f, n=8/ic=ff..ff) | identity itself |
+| S2 | first claim settles full; SAME bytes fresh work_id → 0; ledger unchanged; first work_id keeps credit; epoch map cleared + same work_id → 0 (T2); epoch map cleared + fresh work_id → 0 (T1); failed proof does not burn cid; retry settles; same weights + new inputs settle FULL each time; band law unchanged (n=64, n=257 → 0, registry untouched) | T1, T2 |
+| S3 | REAL serve_request over a socketpair: fresh content queues (200, one item); identical in-flight → 409 `duplicate_inflight` naming the twin's work_id, NOTHING queued (no id consumed); after the settlement write, same bytes → 409 `duplicate_work` with `first_work_id`; the 409's cid matches the auditor's own derivation; fresh different content still queues | T1 (at the API) |
+| S4 | pool with two claims, different work_ids, same content: `content_dupes == 1`, `tier1_ok == 2`, `pass == true` (reported, not silent, not a forgery); clean pool: `content_dupes == 0` | T3 detection |
+
+Plus the live end-to-end proof in
+`examples/pouw_experiment/hsma_inference_settlement_experiment.py` [3b/6]: the
+audit's exact attack (resubmit claim 1's bytes under a fresh work id) is
+replayed against the running node and must return 409 — verdict gate G7.
+
+## 4. Residual exposure (the honest gaps, stated not blurred)
+
+1. **Restart window (T2 residual).** The content registry is process-lifetime.
+   A node restart wipes it; the claim-decree history in the accumulator is the
+   tamper-evident record of what settled, but the pre-DEF-426-style re-credit
+   of a PRE-restart content is not blocked by the registry alone. Mitigation
+   path (NOT implemented — would touch the decree payload = cryptographic-core
+   adjacent): carry `ic` in the claim-decree payload so the registry can be
+   rebuilt from the fold history at boot. Until then: restarts before a fleet
+   launch, and the pool audit's cross-epoch sampling as the detective control.
+2. **Cross-node double-count (T3) — OPEN.** Node-local registries do not see
+   each other. Detection exists (pool `content_dupes`, and every node's submit
+   gate rejects content it already settled — so a duplicate earns credit on at
+   most the nodes that never saw it). The fleet-level fix needs the claim
+   decree / epoch-header layer to carry content identities so settlement
+   aggregates dedup fleet-wide; that is a consensus-layer change and is
+   deliberately deferred (the audit's own instruction: do not modify the
+   cryptographic core yet).
+3. **Sybil operators (T4) — bounded, not solved.** Stake caps bound per-member
+   voice; the fleet aggregation of §5 must dedup content before credit.
+4. **Above-rung claims are digest-tier.** For 64 < n ≤ 256 the tier-2 recompute
+   runs only when the MAC budget allows (measured rung); the pool audit's
+   identity tier still covers every claim, but recompute-based independence at
+   the anchor band is the operator's own job until the GPU fleet cross-verifies.
+
+## 5. The fleet upgrade path (design, not yet code)
+
+1. Extend the claim-decree payload (currently
+   `[claim_id(32)][work_id(8)][n(2)][0xC1]`, epoch_node.cpp fold site) with
+   `cid(32)`. The accumulator makes it tamper-evident; the pool audit can then
+   verify content-identity claims WITHOUT the work snapshot.
+2. Settlement aggregate dedup: the epoch header's settlement tail
+   (weight, claims) gains a content-identity commitment; a counterparty node
+   recheck (the digest-agreement gate) rejects an epoch whose claim pool
+   contains a cid it has already seen settled elsewhere.
+3. Then — and only then — multiple independent operators (the two-machine test,
+   `docs/TWO_MACHINE_TEST.md`) under adversarial traffic justify any
+   fleet-level security claim.
+
+## 6. Source reference index (post-fix line numbers)
+
+| What | Where |
+|---|---|
+| `content_identity()` — the canonical identity | `include/hsma/usefulwork.hpp:92-105` |
+| Primitive (per-epoch) credit law | `include/hsma/usefulwork.hpp:69-81` |
+| Composed settlement law (content + credit) | `include/hsma/usefulwork.hpp:114-129` |
+| Content registry (process-persistent) | `include/hsma/explorer.hpp:145-154` |
+| In-flight duplicate scan | `include/hsma/explorer.hpp:159-163` |
+| The 409 submit gate | `include/hsma/explorer.hpp:632-670` |
+| Epoch-reset does NOT clear the registry | `tools/epoch_node.cpp:425-433` |
+| Settlement call site + duplicate logging | `tools/epoch_node.cpp:1457-1505` |
+| Pool `content_dupes` detection | `include/hsma/verifier.hpp:200-204, 221-222` |
+| `/verifier` receipt carries `content_dupes` | `include/hsma/explorer.hpp:841, 858` |
+| Conformance (fail-closed) | `conformance/test_step74_duplicate_work.cpp` |
+| Live duplicate probe (experiment gate G7) | `examples/pouw_experiment/hsma_inference_settlement_experiment.py` [3b/6] |
+| Stake law (caps, E+2) | `include/hsma/econ/stake.hpp` |

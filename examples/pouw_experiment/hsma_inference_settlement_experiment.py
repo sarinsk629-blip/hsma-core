@@ -6,22 +6,43 @@ through HSMA PoUW, at settlement band, with the full consensus-effect chase.
 What makes this experiment MORE than the Dec-2026 run (receipts/receipt_*.json):
 
   1. GENUINE INFERENCE (the ChatGPT milestone): matrices are NOT weight-x-weight
-     slices. B = the int8-quantized FIRST-LAYER WEIGHTS of a small dense net
+     slices. A = the int8-quantized FIRST-LAYER WEIGHTS of a small dense net
      TRAINED in this run on the real scikit-learn `digits` dataset (public,
-     deterministic); A = the REAL INPUT ACTIVATIONS (64 raw pixels + 1 bias
-     feature) of 65 REAL test images. The node's proven GEMM C = B x A IS the
+     deterministic); B = the REAL INPUT ACTIVATIONS (64 raw pixels + 1 bias
+     feature) of 65 REAL test images. The node's proven GEMM C = A x B IS the
      dense layer's pre-activation output for those 65 images. The receipt links
      the field-exact C back to the model's integer pre-activations.
-  2. SETTLEMENT BAND at scale: 30 claims of n=65 (274,625 MACs each), drained
-     through THREE completed epochs (k=10 claim-decrees each) -> the claim-decree
-     folds, the per-epoch pool audits and the epoch completions are all captured.
-  3. THE VERIFIER POOL RECEIPT (the gap ChatGPT flagged in the Dec-2026 run):
+  2. LEGITIMATE REPEATED INFERENCE (the DEF-426 policy): the same trained
+     weights ride field "a" for every claim, and EVERY claim carries a
+     DISTINCT batch of real test images (field "b") - 30 different inference
+     batches, 30 different input commitments. Same model, new inputs: full
+     credit each. Re-submitting the SAME bytes is now IMPOSSIBLE: the
+     DEF-426 content law rejects it (the [3b/6] probe proves it LIVE).
+  3. SETTLEMENT BAND at scale: 30 claims of n=65 (274,625 MACs each) drained
+     through the claim-decree-driven epoch completions (k=10 claim-decrees
+     each) -> the claim-decree folds, the per-epoch pool audits and the epoch
+     completions are all captured.
+  4. THE VERIFIER POOL RECEIPT (the gap ChatGPT flagged in the Dec-2026 run):
      GET /verifier is polled AFTER the pool lifecycle gate fires - pool receipt
      captured live (pool_size, tier-1, tier-2 recompute, MACs spent, verdict).
-  4. THE E+2 VOICE ACTIVATION (the consensus effect): bonds deposited at epoch E
+  5. THE E+2 VOICE ACTIVATION (the consensus effect): bonds deposited at epoch E
      activate at E+2 (econ/stake.hpp activation_law). Claims settled in epoch 3
      re-apply the stake voice over the epoch-1 bonds -> the node log records the
      voice transition ("[useful] self voice = stake law: X -> Y").
+
+THE SIX VERDICT GATES (post-audit, FAIL-CLOSED - the printed PASS now REQUIRES
+all of them; this closes the audit's critique that the old PASS condition was
+weaker than its printed message):
+  G1 every submitted claim independently matches (mod-p recompute) AND links
+     back to the model's integer pre-activations for its batch;
+  G2 every expected claim settles EXACTLY once (unique work ids in the log);
+  G3 the settled MAC total equals the expected total EXACTLY;
+  G4 the pool receipt exists AND pool.pass is explicitly true (tier1/structure/
+     unknown all clean);
+  G5 every recorded epoch proof ([pi_E]) is ACCEPT and every claim folded;
+  G6 the E+2 voice transitions observed MATCH the stake law (roster -> min_bond
+     at the genesis bond's E+2; min_bond -> cluster_cap at the first settle
+     bond's E+2) - derived, not eyeballed.
 
 HONESTY BOUNDARY (do not skip):
   - The node's "verified": true is the node's SELF-verification of a proof it
@@ -168,6 +189,18 @@ class Node:
         req.add_header("Content-Type", "application/json")
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read().decode())
+    def post_raw(self, path, body, timeout=60):
+        """POST that returns (http_status, body_text) WITHOUT raising on 4xx —
+        the DEF-426 duplicate probe must OBSERVE the 409, not crash on it."""
+        req = urllib.request.Request(self.base + path, data=body.encode(),
+                                     method="POST")
+        req.add_header("Authorization", "Bearer " + self.key)
+        req.add_header("Content-Type", "application/json")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode()
     def api_key(self):
         # SELF-SERVE key (explorer.hpp /api_key). Kept in memory ONLY.
         self.key = self.get("/api_key")["api_key"]
@@ -209,8 +242,9 @@ def parse_log(path):
                 if m: ev["verifier_rot"].append(tuple(int(x) for x in m.groups()))
             elif "[verifier-pool]" in line:
                 m = re.search(r"aggregate: (\d+) claims — tier1 (\d+) ok / (\d+) bad, "
-                              r"tier2 (\d+) ok / (\d+) bad \((\d+) skipped by budget, (\d+) MACs spent\)", line)
-                if m: ev["verifier_pool"].append(tuple(int(x) for x in m.groups()))
+                              r"tier2 (\d+) ok / (\d+) bad \((\d+) skipped by budget, (\d+) MACs spent"
+                              r"(?:, (\d+) duplicate-content claims uncredited per DEF-426)?\)", line)
+                if m: ev["verifier_pool"].append(tuple(int(x) if x else 0 for x in m.groups()))
             elif "[fold] epoch" in line and "COMPLETE" in line:
                 m = re.search(r"epoch (\d+)", line)
                 if m: ev["epochs"].append(int(m.group(1)))
@@ -235,23 +269,35 @@ def main():
           f"quantized-layer forward acc {acc_quant:.4f} (LOCAL CONTEXT ONLY)")
     print(f"   W1q sha256 {W1_sha[:32]}...  maxabs {maxabs:.6f}  ({time.time()-t0:.1f}s)")
 
-    # the inference batch: the FIRST 65 REAL test images (indices recorded)
-    SLICE = list(range(65))
-    Xb = Xte65[SLICE]                       # 65 x 65: Xb[j][k] = feature k of sample j
-    # THE NODE'S LAW: C = a x b (first operand x second, row-major - the law
-    # test_step47 pins). The genuine dense-layer forward pass is
-    # C = W1q x X^T, so the TRAINED WEIGHTS ride field "a" and the
-    # ACTIVATIONS (feature-major X^T) ride field "b":
-    #   C[i][j] = sum_k W1q[i][k] * X^T[k][j] = pre-activation of unit i, sample j
+    # THE LEGITIMATE REPEATED-INFERENCE PATTERN (DEF-426, the Dec-2026 audit's
+    # policy question): the TRAINED WEIGHTS stay fixed (field "a" = W1q) and
+    # EVERY claim carries a DISTINCT batch of REAL test images (field "b") —
+    # 30 different inference batches, 30 different input commitments. Same
+    # model, new inputs: full credit each. (Re-submitting the SAME batch is no
+    # longer possible at all: the DEF-426 content law 409-rejects it — the
+    # [3b/6] probe proves that LIVE and the receipt records it.)
     a_hex = mat_to_hex(W1q)                 # weights (65x65: unit i, feature k)
-    b_hex = mat_to_hex(Xb.T)                # activations (65x65: feature k, sample j)
-    C_int = W1q @ Xb.T                      # the model's integer pre-activations
-    ic_local = hashlib.sha256(bytes.fromhex(a_hex) + bytes.fromhex(b_hex)).hexdigest()
-    A_sha = hashlib.sha256(bytes.fromhex(a_hex)).hexdigest()
     n = 65
-    print(f"   batch: weights W1q ride field 'a', activations of 65 REAL test "
-          f"images ride field 'b' (node law C = a x b)")
-    print(f"   input commitment sha256(le(A)||le(B)) = {ic_local}")
+    BATCH_STRIDE = 7                        # distinct 65-image windows of the test split
+    test_len = Xte65.shape[0]               # 450 real test images + bias feature
+    assert test_len - n >= (args.claims - 1) * BATCH_STRIDE, \
+        f"not enough distinct test windows ({test_len - n}) for {args.claims} claims"
+    batches = []
+    for c in range(args.claims):
+        s = c * BATCH_STRIDE
+        Xb_c = Xte65[s:s + n]               # n x 65: REAL test images + bias feature
+        b_hex_c = mat_to_hex(Xb_c.T)        # activations (feature-major X^T)
+        batches.append({"b_hex": b_hex_c,
+                        "ic_local": hashlib.sha256(
+                            bytes.fromhex(a_hex) + bytes.fromhex(b_hex_c)).hexdigest(),
+                        "C_int": W1q @ Xb_c.T,       # the model's integer pre-activations
+                        "XbT": Xb_c.T,
+                        "start": s})
+    print(f"   batch: weights W1q ride field 'a' (FIXED); {args.claims} DISTINCT "
+          f"test-image batches ride field 'b' (node law C = a x b)")
+    ics = [b["ic_local"] for b in batches]
+    print(f"   input commitments all distinct: {len(set(ics)) == args.claims} "
+          f"(first {ics[0][:24]}...) — the DEF-426 repeated-inference pattern")
 
     print("== [2/6] node handshake ==")
     node = Node(args.node)
@@ -265,40 +311,43 @@ def main():
     t_submit_all = time.time()
     for c in range(args.claims):
         t0 = time.time()
-        body = json.dumps({"n": n, "a": a_hex, "b": b_hex},
+        bt = batches[c]
+        body = json.dumps({"n": n, "a": a_hex, "b": bt["b_hex"]},
                           separators=(",", ":")).encode().decode()
         sub = node.post("/submit_gemm", body)
         wid = sub["work_id"]
         # THE FIXED CONTRACT, verified LIVE (DEF-424/DEF-425 regressions):
-        contract_ok = (sub.get("commitment") == ic_local
+        contract_ok = (sub.get("commitment") == bt["ic_local"]
                        and "verification" not in sub
                        and sub.get("tier") in ("fleet", "anchor-only (verify cost 9.8s at 256)",
                                                "anchor-only"))
         res, poll_dt = poll_result(node, wid)
         node_ok = res.get("verified") is True and res.get("status") == "DONE"
         pre = node.get(f"/claim_inputs/{wid}")
-        preimage_exact = (pre.get("a") == a_hex and pre.get("b") == b_hex)
+        preimage_exact = (pre.get("a") == a_hex and pre.get("b") == bt["b_hex"])
         t1 = time.time()
         Cnode = hex_to_mat(res["result"], n) if node_ok else None
         match = None; linkage_ok = None
         if node_ok:
             # the INDEPENDENT check: pure-python field GEMM over the SAME
             # submitted operands (a x b), elementwise exact
-            Cref = independent_gemm_modp(W1q, Xb.T, n)
+            Cref = independent_gemm_modp(W1q, bt["XbT"], n)
             match = sum(1 for i in range(n) for j in range(n)
                         if Cnode[i][j] == Cref[i][j])
             # the MODEL LINKAGE: decoded field C == the trained layer's integer
-            # pre-activations (signed canonical decode)
-            linkage_ok = all(signed(Cnode[i][j]) == int(C_int[i][j])
+            # pre-activations for THIS batch (signed canonical decode)
+            linkage_ok = all(signed(Cnode[i][j]) == int(bt["C_int"][i][j])
                              for i in range(n) for j in range(n))
         rec = {"claim": c + 1, "work_id": wid, "n": n,
+               "input_commitment": bt["ic_local"],
+               "batch_start_index": bt["start"],
                "submission_s": round(time.time() - t0, 3),
                "node_done": node_ok,
                "node_process_ms_hint": None,
                "preimage_byte_exact": preimage_exact,
                "contract_fields_ok": contract_ok,
                "tier": sub.get("tier"),
-               "commitment_match": sub.get("commitment") == ic_local,
+               "commitment_match": sub.get("commitment") == bt["ic_local"],
                "server_field_swap_detected": False,
                "independent_elements_ok": match,
                "independent_total": n * n if match is not None else None,
@@ -309,7 +358,7 @@ def main():
         flag = "OK " if (node_ok and preimage_exact and match == n * n and linkage_ok) else "BAD"
         print(f"   [{flag}] claim {c+1:2d} work {wid}: self-verified={node_ok} "
               f"preimage={preimage_exact} field-match={match}/{n*n} "
-              f"model-linkage={linkage_ok} ({time.time()-t0:.1f}s)")
+              f"model-linkage={linkage_ok} ic={bt['ic_local'][:12]} ({time.time()-t0:.1f}s)")
         if c + 1 < args.claims:
             time.sleep(6.2)          # honest: respect the 10/min per-key rate limit
     t_submit_total = time.time() - t_submit_all
@@ -327,10 +376,48 @@ def main():
         print(f"   verifier: epoch {pool_receipt.get('epoch')} rotations {pool_receipt.get('rotations')} | "
               f"pool has={pr.get('has')} size={pr.get('size')} tier1_ok={pr.get('tier1_ok')} "
               f"tier2_ran={pr.get('tier2_ran')} tier2_ok={pr.get('tier2_ok')} "
-              f"macs_spent={pr.get('macs_spent')} pass={pr.get('pass')}")
+              f"macs_spent={pr.get('macs_spent')} dupes={pr.get('content_dupes')} pass={pr.get('pass')}")
     else:
         print("   NO pool receipt within the wait window (honest zero)")
     fleet_end = node.get("/fleet")
+
+    print("== [3b/6] the DEF-426 duplicate-work probe (the audit's exploit, LIVE) ==")
+    # Re-submit claim 1's EXACT (n, A, B) bytes under a FRESH work id — the
+    # exact duplicate-credit attack the Dec-2026 audit demonstrated (30 identical
+    # submissions, 30 full credits). The DEF-426 content law must REJECT it:
+    # the gate answers 409 and names the canonical content identity, which this
+    # script re-derives INDEPENDENTLY (pure-Python sha256 mirror) and compares.
+    dup_probe = {}
+    try:
+        probe_body = json.dumps({"n": n, "a": a_hex, "b": batches[0]["b_hex"]},
+                                separators=(",", ":")).encode().decode()
+        st, bdy = node.post_raw("/submit_gemm", probe_body)
+        resp_j = {}
+        try:
+            resp_j = json.loads(bdy)
+        except Exception:
+            pass
+        mirror_cid = hashlib.sha256(
+            b"HSMA/POUW/WORK-CONTENT/v1" + n.to_bytes(4, "little")
+            + bytes.fromhex(batches[0]["ic_local"])).hexdigest()
+        dup_probe = {
+            "attack": "claim 1's exact (n, A, B) bytes resubmitted under a FRESH work id",
+            "http_status": st,
+            "response": resp_j,
+            "content_identity_mirror": mirror_cid,
+            "content_identity_mirror_matches_node": resp_j.get("content_identity") == mirror_cid,
+            "first_work_id_matches_claim_1": str(resp_j.get("first_work_id")) == str(per_claim[0]["work_id"]),
+            "verdict": ("REJECTED (DEF-426 live)" if st == 409
+                        else "NOT REJECTED — the duplicate-credit hole is OPEN (FAIL)"),
+        }
+        print(f"   resubmit of claim-1 content -> HTTP {st}: {dup_probe['verdict']}")
+        if resp_j.get("content_identity"):
+            print(f"   node cid {resp_j['content_identity'][:32]}... | mirror match="
+                  f"{dup_probe['content_identity_mirror_matches_node']} | "
+                  f"first_work_id match={dup_probe['first_work_id_matches_claim_1']}")
+    except Exception as e:
+        dup_probe = {"error": f"probe crashed: {e}", "verdict": "PROBE FAILED (investigate)"}
+        print(f"   probe error: {e}")
 
     print("== [4/6] node-log evidence ==")
     ev = parse_log(args.node_log)
@@ -373,13 +460,16 @@ def main():
             "submitted_layer": "field \"a\" = int8 symmetric max-abs quantized first layer "
                                "W1q (negatives encoded as p - v). The node computes "
                                "C = a x b, so the weights take the FIRST operand",
-            "submitted_activations": "field \"b\" = [64 raw integer pixels, bias 1] of the FIRST 65 "
-                                     "test images (indices 0..64 of the test split), "
-                                     "transposed feature-major (X^T)",
+            "submitted_activations": "field \"b\" = [64 raw integer pixels, bias 1] of a "
+                                     "DISTINCT batch of 65 REAL test images PER CLAIM "
+                                     "(batch c = test-split window starting at index 7*c), "
+                                     "transposed feature-major (X^T) — see workload."
+                                     "input_commitments",
             "w1q_sha256": W1_sha,
             "w1q_maxabs": maxabs,
             "weights_field_a_sha256": hashlib.sha256(bytes.fromhex(a_hex)).hexdigest(),
-            "activations_field_b_sha256": hashlib.sha256(bytes.fromhex(b_hex)).hexdigest(),
+            "activations_field_b_sha256": [hashlib.sha256(bytes.fromhex(b["b_hex"])).hexdigest()
+                                           for b in batches],
             "float_test_acc_full": acc_float,
             "quantized_forward_test_acc": acc_quant,
             "context_only": "the accuracy numbers are LOCAL model context; the PoUW "
@@ -390,7 +480,11 @@ def main():
                      "macs_total_submitted": (n ** 3) * args.claims,
                      "encoding": "canonical 32-byte LE Pallas F_p",
                      "field_modulus_hex": hex(P),
-                     "input_commitment": ic_local},
+                     "input_commitments": [b["ic_local"] for b in batches],
+                     "input_commitments_all_distinct": len(set(ics)) == args.claims,
+                     "repeated_inference_policy": "same trained weights (field a), DISTINCT "
+                         "real-image batches (field b) — the DEF-426 legitimate "
+                         "repeated-inference pattern; identical bytes are now rejected"},
         "api_auth": {"method": "GET /api_key (self-serve)",
                      "key": "REDACTED (policy: never stored or logged)"},
         "contract_regression_check": {
@@ -408,14 +502,43 @@ def main():
         },
         "model_linkage": {
             "law": "decoded field C (signed canonical) == trained layer's integer "
-                   "pre-activations W1q @ X65.T",
+                   "pre-activations W1q @ Xb_c.T for THAT claim's batch",
             "claims_linked": sum(1 for r in per_claim if r["model_linkage_ok"]),
         },
         "settlement": {
-            "law": "usefulwork.hpp: settle once per work_id, 64<n<=256, MACs = n^3",
+            "law": "usefulwork.hpp (DEF-426 composed law): MACs = n^3 per claim, "
+                   "64<n<=256; settled ONCE per canonical content identity "
+                   "(sha256('HSMA/POUW/WORK-CONTENT/v1'||le32(n)||ic), process-" 
+                   "persistent — it does NOT reset at the epoch ceremony) and once "
+                   "per work_id per epoch; duplicates settle 0 and are logged",
             "claims_settled": len(ev["settles"]),
             "macs_settled_total": total_settled,
+            "macs_expected_total": (n ** 3) * args.claims,
+            "settle_work_ids_unique": len(set(s[0] for s in ev["settles"])) == len(ev["settles"]),
             "settle_lines": ev["settles"],
+        },
+        "duplicate_resistance": dict(dup_probe,
+            law="DEF-426: the canonical workload identity is "
+                "sha256('HSMA/POUW/WORK-CONTENT/v1'||le32(n)||ic); the content "
+                "settles ONCE across work ids, epochs, and mint paths; the "
+                "submit gate answers 409, the settlement law pays 0, and the "
+                "pool audit reports content_dupes",
+            source_refs="include/hsma/usefulwork.hpp (content_identity, settle_claim); "
+                        "include/hsma/explorer.hpp (the 409 gate, g_content_settled); "
+                        "include/hsma/verifier.hpp (PoolOutcome.content_dupes); "
+                        "conformance/test_step74_duplicate_work.cpp"),
+        "epoch_accounting": {
+            "law": "[pi_E] epoch N: wrap_verify ... ACCEPT lines are recorded at each "
+                   "epoch COMPLETION. The node log parsed here spans the node's WHOLE "
+                   "process lifetime, so the ACCEPT count can exceed the number of "
+                   "settlement-bearing epochs of THIS experiment window (the earlier "
+                   "README wording 'three completed epochs' meant the three "
+                   "settlement-bearing epochs; the log's ACCEPT verdicts are the "
+                   "completions OBSERVED in the window, baseline included).",
+            "pi_e_verdicts": ev["pi_e"],
+            "epoch_completions_recorded": len(ev["pi_e"]),
+            "verdict_rule": "G5 requires >=1 recorded completion, ALL of them ACCEPT, "
+                            "and every submitted claim folded",
         },
         "verifier_pool_receipt": pool_receipt,
         "consensus_effect": {
@@ -439,16 +562,56 @@ def main():
         f.write(out)
     print(f"   receipt -> {args.receipt} ({len(out)} bytes, key-pattern scanned)")
 
-    print("== [6/6] verdict ==")
-    ok = (all(r["node_done"] for r in per_claim)
-          and all(r["preimage_byte_exact"] for r in per_claim)
-          and sum(r["independent_elements_ok"] or 0 for r in per_claim) == (n * n) * args.claims
-          and all(r["model_linkage_ok"] for r in per_claim)
-          and len(ev["settles"]) == args.claims
-          and pool_receipt is not None)
-    print("VERDICT: PASS - genuine trained-model inference through PoUW, every element "
-          "independently matched, all claims settled, pool receipt captured"
-          if ok else "VERDICT: PARTIAL - see the receipt for the honest gaps")
+    print("== [6/6] verdict — the SIX audit gates (FAIL-CLOSED: PASS requires ALL) ==")
+    expected_macs = (n ** 3) * args.claims
+    # G1: every claim: node DONE + byte-exact preimage + the corrected contract
+    #     fields + 100% independent mod-p match + model linkage for its batch
+    g1 = all(r["node_done"] and r["preimage_byte_exact"] and r["contract_fields_ok"]
+             and r["commitment_match"] and r["model_linkage_ok"]
+             and r["independent_elements_ok"] == n * n for r in per_claim)
+    # G2: every expected claim settles EXACTLY once (count + unique work ids)
+    g2 = (len(ev["settles"]) == args.claims
+          and len(set(s[0] for s in ev["settles"])) == args.claims)
+    # G3: the settled MAC total equals the expected total EXACTLY
+    g3 = (total_settled == expected_macs)
+    # G4: the pool receipt exists AND explicitly passes (not merely "exists")
+    pr = (pool_receipt or {}).get("pool", {})
+    g4 = (pool_receipt is not None and pr.get("pass") is True and pr.get("has") is True
+          and (pr.get("size") or 0) >= 1 and pr.get("tier1_bad", 1) == 0
+          and pr.get("structure_bad", 1) == 0 and pr.get("unknown_work", 1) == 0)
+    # G5: every recorded epoch proof ACCEPT + every claim folded
+    g5 = (len(ev["pi_e"]) >= 1 and all(v == "ACCEPT" for _, v in ev["pi_e"])
+          and len(ev["claims_folded"]) == args.claims)
+    # G6: the E+2 voice transitions MATCH THE STAKE LAW (derived, not eyeballed;
+    #     include/hsma/econ/stake.hpp: min_bond 50,000, cluster_cap 100,000,
+    #     activation_lag 2; tools/epoch_node.cpp: genesis bond at epoch 0,
+    #     settle bonds into cluster 1):
+    #     T1: roster voice (member 1 = 60, epoch_node.cpp g_mssc.self_weight)
+    #         -> 50,000   (the genesis bond activates at epoch 0+2)
+    #     T2: 50,000 -> 100,000   (a settle bond activates; the node is a
+    #         single-member cluster so raw == cluster_total, and
+    #         50,000 + 65^3 > cap  =>  the capped voice IS the cap, exactly)
+    roster_voice, min_bond, cluster_cap = 60, 50000, 100000
+    got = [(o, nw) for o, nw, _ft in ev["voice"]]
+    g6 = (len(got) >= 2 and got[0] == (roster_voice, min_bond)
+          and got[-1] == (min_bond, cluster_cap))
+    gates = [("G1 every claim independently matches AND links to the model", g1),
+             ("G2 every claim settles EXACTLY once (unique work ids)", g2),
+             (f"G3 settled MAC total == expected ({expected_macs})", g3),
+             ("G4 pool receipt exists AND pool.pass is true", g4),
+             ("G5 every recorded epoch proof ACCEPT + all claims folded", g5),
+             ("G6 the E+2 voice transitions match the stake law", g6),
+             ("G7 the duplicate-content resubmit was REJECTED (DEF-426)",
+              dup_probe.get("verdict") == "REJECTED (DEF-426 live)")]
+    ok = all(v for _, v in gates)
+    for name, v in gates:
+        print(f"   [{'PASS' if v else 'FAIL'}] {name}")
+    print("VERDICT: PASS - genuine trained-model inference through PoUW: every element "
+          "independently matched, every claim settled exactly once with the exact MAC "
+          "total, the pool receipt explicitly passed, every epoch proof ACCEPT, the "
+          "E+2 voice transitions observed per the stake law, and the duplicate-content "
+          "resubmit REJECTED live (DEF-426)"
+          if ok else "VERDICT: FAIL/PARTIAL - the failing gates above ARE the honest gaps")
 
 if __name__ == "__main__":
     main()

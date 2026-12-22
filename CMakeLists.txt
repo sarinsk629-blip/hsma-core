@@ -422,6 +422,15 @@ add_executable(test_step73 conformance/test_step73_api_contract.cpp)
 target_include_directories(test_step73 PRIVATE include generated)
 add_test(NAME step73_conformance COMMAND test_step73)
 set_tests_properties(step73_conformance PROPERTIES TIMEOUT 120)
+# DEF-426: duplicate-work resistance — the canonical content identity, the
+# composed settlement law (content settles ONCE across work ids/epochs), the
+# 409 submit gate over the REAL serve_request, and the pool audit's
+# content_dupes report. The regression for the Dec-2026 duplicate-credit
+# audit: identical matrices can no longer farm useful-work weight.
+add_executable(test_step74 conformance/test_step74_duplicate_work.cpp)
+target_include_directories(test_step74 PRIVATE include generated)
+add_test(NAME step74_conformance COMMAND test_step74)
+set_tests_properties(step74_conformance PROPERTIES TIMEOUT 120)
 add_test(NAME step40_conformance COMMAND test_step40)
 add_test(NAME step41_conformance COMMAND test_step41)
 add_test(NAME step42_conformance COMMAND test_step42)

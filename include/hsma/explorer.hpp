@@ -32,6 +32,7 @@
 // P6.1: PoUW + ModelCommit for the submission API routes
 #include <hsma/pouw.hpp>
 #include <hsma/sha256.hpp>
+#include <hsma/usefulwork.hpp>   // DEF-426: the canonical content identity + settlement law
 #include <hsma/pouw/gemm_backend.hpp>
 #include <hsma/pouw/model_commit.hpp>
 // P6.1: the Pasta field parameters (for fp::fe operations in GEMM submission)
@@ -82,6 +83,7 @@ struct NodeState {
     unsigned long long pool_tier1_ok = 0, pool_tier1_bad = 0;
     unsigned long long pool_tier2_ran = 0, pool_tier2_ok = 0, pool_tier2_bad = 0;
     unsigned long long pool_tier2_skipped = 0, pool_macs_spent = 0;
+    unsigned long long pool_content_dupes = 0;   // DEF-426: duplicate-content claims in the pool
     bool pool_pass = false;
 };
 
@@ -139,6 +141,26 @@ inline std::vector<WorkItem> g_work_queue;
 inline std::map<std::uint64_t, WorkItem> g_work_done;
 inline std::atomic<std::uint64_t> g_next_work_id{1};
 inline std::mutex g_work_mutex;
+
+// DEF-426: the canonical CONTENT registry — settled content identities only
+// (cid -> the work_id that first settled it). Process-persistent BY DESIGN:
+// it deliberately survives reset_epoch_ceremony() (that reset clears the
+// per-epoch g_useful_settled — clearing this map too would reopen the
+// cross-epoch duplicate-credit hole the Dec-2026 audit found). The submit
+// gate below consults it to reject known-settled content at the door (409);
+// the settlement site in epoch_node.cpp is the authoritative writer. Honest
+// scope: node-local. Cross-NODE dedup is the pool audit's content_dupes
+// report + the fleet upgrade path in docs/POUW_THREAT_MODEL.md.
+inline std::map<usefulwork::ContentId, std::uint64_t> g_content_settled;
+
+// DEF-426: the in-flight duplicate scan — identical (n, ic) already QUEUED
+// (the window between submission and settlement). Caller holds g_work_mutex.
+// Returns nullptr when no in-flight twin exists.
+inline const WorkItem* inflight_duplicate(unsigned n, const std::array<std::uint8_t, 32>& ic) noexcept {
+    for (const auto& w : g_work_queue)
+        if (w.has_inputs && w.n == (std::uint64_t)n && w.ic == ic) return &w;
+    return nullptr;
+}
 
 // ---- Phase 6.20 (DEC-s4): the REAL model registry ----
 // THE OWNED DEFECT: /register_model used to fabricate a commitment from the
@@ -607,6 +629,45 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                 }
             }
             std::uint64_t wid = g_next_work_id.fetch_add(1);
+            // DEF-426: the duplicate-work GATE — ingested content is checked
+            // against the canonical content registry (already SETTLED) and
+            // the live queue (IN-FLIGHT) BEFORE the work is queued. A
+            // duplicate is a 409 with the identity named: the node does not
+            // re-run a computation whose exact inputs it already holds (the
+            // result would be byte-identical, so re-running creates no new
+            // useful work). This gate saves the compute; the settlement
+            // law (usefulwork.hpp (e)) saves the ledger — the authoritative
+            // second copy, in case a twin slipped in before this check.
+            if (has_in) {
+                const auto gate_cid = usefulwork::content_identity(n, ic);
+                const char* dup = nullptr;
+                std::uint64_t dup_wid = 0;
+                {
+                    std::lock_guard<std::mutex> lk(g_work_mutex);
+                    auto sit = g_content_settled.find(gate_cid);
+                    if (sit != g_content_settled.end()) {
+                        dup = "duplicate_work: content already settled";
+                        dup_wid = sit->second;
+                    } else if (const WorkItem* infl = inflight_duplicate(n, ic)) {
+                        dup = "duplicate_inflight: identical content already queued";
+                        dup_wid = infl->id;
+                    }
+                }
+                if (dup) {
+                    char ch[65] = {};
+                    for (int k = 0; k < 32; ++k) std::snprintf(ch + k*2, 3, "%02x", gate_cid[k]);
+                    const std::string eb = std::string("{\"error\":\"") + dup
+                        + "\",\"content_identity\":\"" + ch
+                        + "\",\"first_work_id\":" + std::to_string(dup_wid)
+                        + ",\"content_law\":\"sha256('HSMA/POUW/WORK-CONTENT/v1'||le32(n)||ic)\""
+                        + ",\"note\":\"the same (n,A,B) is ONE computation; re-fetch /result for the same answer, submit different inputs for new credit (DEF-426)\"}";
+                    const std::string er = "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nContent-Length: "
+                        + std::to_string(eb.size()) + "\r\nConnection: close\r\n\r\n" + eb;
+                    send(fd, er.c_str(), er.size(), 0);
+                    close(fd);
+                    return;
+                }
+            }
             {
                 std::lock_guard<std::mutex> lk(g_work_mutex);
                 g_work_queue.push_back({wid, (std::uint64_t)n, WorkStatus::QUEUED,
@@ -768,7 +829,7 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
         // Transparency route: no key material, no preimage bytes — only the
         // rotation schedule and the last deep-audit verdict. Any fleet member
         // can re-derive the schedule from the chain (select_index is public).
-        char vb[1100];
+        char vb[1600];
         std::snprintf(vb, sizeof(vb),
             "{\"route\":\"epoch-verifier 6.17 v2 s2\",\"epoch\":%u,\"rotations\":%llu,"
             "\"pool_size\":%zu,\"selected_work_id\":%llu,"
@@ -777,8 +838,8 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
             "\"pool\":{\"has\":%s,\"size\":%llu,\"tier1_ok\":%llu,\"tier1_bad\":%llu,"
             "\"structure_bad\":%llu,\"unknown_work\":%llu,\"tier2_ran\":%llu,"
             "\"tier2_ok\":%llu,\"tier2_bad\":%llu,\"tier2_skipped_budget\":%llu,"
-            "\"macs_spent\":%llu,\"pass\":%s},"
-            "\"note\":\"sample rotates with the epoch beacon; recompute runs at the MEASURED rung (n<=256, the 6.16 receipt); the pool receipt is aggregate (tier-1 for ALL claims)\"}",
+            "\"macs_spent\":%llu,\"content_dupes\":%llu,\"pass\":%s},"
+            "\"note\":\"sample rotates with the epoch beacon; recompute runs at the MEASURED rung (n<=256, the 6.16 receipt); the pool receipt is aggregate (tier-1 for ALL claims); content_dupes = claims whose canonical workload identity repeats in the pool — reported per DEF-426, the first occurrence took the credit\"}",
             ns.verifier_epoch, (unsigned long long)ns.verifier_rotations,
             ns.verifier_pool, (unsigned long long)ns.verifier_work_id,
             ns.verifier_digest_ok ? "true" : "false",
@@ -794,6 +855,7 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
             (unsigned long long)ns.pool_tier2_ran, (unsigned long long)ns.pool_tier2_ok,
             (unsigned long long)ns.pool_tier2_bad, (unsigned long long)ns.pool_tier2_skipped,
             (unsigned long long)ns.pool_macs_spent,
+            (unsigned long long)ns.pool_content_dupes,
             ns.pool_pass ? "true" : "false");
         body = vb;
         content_type = "application/json";

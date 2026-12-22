@@ -25,6 +25,7 @@
 // verifier, no permanent sample, nothing to bribe twice the same way.
 #pragma once
 #include <hsma/explorer.hpp>   // WorkItem + field/pouw/digest deps (already wired)
+#include <hsma/usefulwork.hpp> // DEF-426: content_identity for duplicate detection
 #include <array>
 #include <vector>
 #include <map>
@@ -159,6 +160,14 @@ struct PoolOutcome {
     std::size_t tier1_ok = 0, tier1_bad = 0;
     std::size_t tier2_ran = 0, tier2_ok = 0, tier2_bad = 0;
     std::size_t tier2_skipped_budget = 0;  // in-rung claims the budget skipped
+    std::size_t content_dupes = 0;   // DEF-426: claims whose canonical content
+                                     // identity repeats INSIDE this pool (the
+                                     // same (n,ic) submitted under different
+                                     // work ids). Honest-but-uncredited: the
+                                     // settlement law pays the first only, so
+                                     // a dupe is REPORTED here, never silent,
+                                     // but it is not a forgery and does not
+                                     // fail the pool's honesty verdict.
     std::uint64_t macs_spent = 0;
     bool pass = false;               // every claim: structure+identity clean;
                                      // recompute (where it ran) byte-exact
@@ -177,6 +186,7 @@ inline PoolOutcome verify_pool(
     o.pool = claims.size();
     if (claims.empty()) return o;
     bool all_clean = true;
+    std::map<usefulwork::ContentId, std::size_t> seen_content;   // DEF-426
     for (const auto& pl : claims) {
         if (pl.size() < 43 || pl[42] != 0xC1) {
             ++o.structure_bad; all_clean = false; continue;
@@ -187,6 +197,11 @@ inline PoolOutcome verify_pool(
         if (it == done.end()) {
             ++o.unknown_work; all_clean = false; continue;
         }
+        // DEF-426: the canonical content identity of every pool member — a
+        // repeated identity is a duplicate computation REPORTED to the
+        // receipt (the settlement law credits only the first occurrence).
+        if (it->second.has_inputs && it->second.n > 64 && it->second.n <= 256)
+            ++seen_content[usefulwork::content_identity((unsigned)it->second.n, it->second.ic)];
         const auto out = verify_claim(pl, it->second);
         if (!out.structure_ok) { ++o.structure_bad; all_clean = false; continue; }
         if (out.identity_ok) ++o.tier1_ok;
@@ -203,6 +218,8 @@ inline PoolOutcome verify_pool(
             }
         }
     }
+    for (const auto& kv : seen_content)
+        if (kv.second > 1) o.content_dupes += kv.second - 1;   // extras, not the first
     o.pass = all_clean;
     return o;
 }

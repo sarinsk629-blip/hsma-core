@@ -422,6 +422,14 @@ static void reset_epoch_ceremony() {
     // P8 (DEF-422): the settlement state is epoch-scoped, like the pool it
     // records; the stake registry's epoch clock ticks here too (bonds
     // activate at the honest E+2 lag - never instantly).
+    // DEF-426: explorer::g_content_settled is deliberately NOT cleared here.
+    // The per-epoch (weight, claims) bookkeeping dies with the epoch; the
+    // content identities do NOT — a computation that settled in epoch k is
+    // still the same computation in epoch k+1, and clearing the registry
+    // would let an operator re-submit identical matrices under fresh work
+    // ids and re-earn the credit (the exact duplicate-farm the Dec-2026
+    // audit demonstrated). Process-lifetime scope; the restart window and
+    // the cross-node scope are the threat model's documented gaps.
     g_useful_weight = 0; g_useful_claims = 0; g_useful_settled.clear();
     g_stake_reg.tick_epoch(current_epoch);
     std::printf("[order] ceremony state reset for epoch %u\n", current_epoch);
@@ -449,6 +457,7 @@ struct VerifierReceipt {
     unsigned long long pool_tier1_ok = 0, pool_tier1_bad = 0;
     unsigned long long pool_tier2_ran = 0, pool_tier2_ok = 0, pool_tier2_bad = 0;
     unsigned long long pool_tier2_skipped = 0, pool_macs_spent = 0;
+    unsigned long long pool_content_dupes = 0;   // DEF-426
     bool pool_pass = false;
 };
 static VerifierReceipt g_verifier_receipt;
@@ -1340,13 +1349,15 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
             R.pool_tier2_bad = pout.tier2_bad;
             R.pool_tier2_skipped = pout.tier2_skipped_budget;
             R.pool_macs_spent = pout.macs_spent;
+            R.pool_content_dupes = pout.content_dupes;   // DEF-426
             R.pool_pass = pout.pass;
-            std::printf("[verifier-pool] aggregate: %zu claims — tier1 %llu ok / %llu bad, tier2 %llu ok / %llu bad (%llu skipped by budget, %llu MACs spent) | %s\n",
+            std::printf("[verifier-pool] aggregate: %zu claims — tier1 %llu ok / %llu bad, tier2 %llu ok / %llu bad (%llu skipped by budget, %llu MACs spent, %llu duplicate-content claims uncredited per DEF-426) | %s\n",
                 pout.pool,
                 (unsigned long long)pout.tier1_ok, (unsigned long long)pout.tier1_bad,
                 (unsigned long long)pout.tier2_ok, (unsigned long long)pout.tier2_bad,
                 (unsigned long long)pout.tier2_skipped_budget,
                 (unsigned long long)pout.macs_spent,
+                (unsigned long long)pout.content_dupes,
                 pout.pass ? "POOL CLEAN" : "POOL REJECTED");
         }
         }
@@ -1460,8 +1471,19 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                 // zero for any failed/forged claim. The bond
                                 // enters the stake registry (cluster 1, the
                                 // PoUW cluster); the voice activates at E+2.
+                                // DEF-426 (the Dec-2026 duplicate-work audit):
+                                // settlement runs the COMPOSED law — the
+                                // canonical content identity settles ONCE,
+                                // process-persistently, across work ids,
+                                // epochs and mint paths. The registry lives
+                                // in explorer.hpp (g_content_settled) next to
+                                // the work state both layers share; it is
+                                // DELIBERATELY not touched by
+                                // reset_epoch_ceremony() — clearing it there
+                                // would reopen the cross-epoch replay hole.
                                 const std::uint64_t uw = usefulwork::settle_claim(
-                                    g_useful_settled, w.id, gvok, gn,
+                                    g_useful_settled, explorer::g_content_settled,
+                                    w.id, w.ic, gvok, gn,
                                     gA.size(), gB.size(), gC.size());
                                 if (uw > 0) {
                                     g_useful_weight += uw;
@@ -1474,6 +1496,23 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                         (unsigned long long)w.id, (unsigned long long)uw,
                                         (unsigned long long)g_useful_weight,
                                         (unsigned)g_useful_claims);
+                                } else if (gvok && usefulwork::content_identity(gn, w.ic) != usefulwork::ContentId{}) {
+                                    // DEF-426: a VERIFIED claim that earned
+                                    // nothing is either a replayed work id or a
+                                    // duplicate content identity — say WHICH,
+                                    // never silently zero.
+                                    auto csit = explorer::g_content_settled.find(
+                                        usefulwork::content_identity(gn, w.ic));
+                                    if (csit != explorer::g_content_settled.end())
+                                        std::printf("[useful] claim work_id %llu: DUPLICATE CONTENT "
+                                            "(identity already settled by work_id %llu) — settled 0 "
+                                            "MACs (DEF-426 content law)\n",
+                                            (unsigned long long)w.id,
+                                            (unsigned long long)csit->second);
+                                    else
+                                        std::printf("[useful] claim work_id %llu: replayed/already-settled "
+                                            "work id this epoch — settled 0 MACs\n",
+                                            (unsigned long long)w.id);
                                 }
                                 std::vector<std::uint8_t> claim_id(32);
                                 {   std::vector<std::uint8_t> mat;
@@ -1534,6 +1573,7 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                 g_ns_shared.pool_tier2_bad = g_verifier_receipt.pool_tier2_bad;
                 g_ns_shared.pool_tier2_skipped = g_verifier_receipt.pool_tier2_skipped;
                 g_ns_shared.pool_macs_spent = g_verifier_receipt.pool_macs_spent;
+                g_ns_shared.pool_content_dupes = g_verifier_receipt.pool_content_dupes;   // DEF-426
                 g_ns_shared.pool_pass = g_verifier_receipt.pool_pass;
                 g_ns_shared.dkg_has = g_dkg_live;
                 g_ns_shared.dkg_epoch = current_epoch;

@@ -29,14 +29,31 @@
 //      weight), and the voice replaces the testnet default exactly as the
 //      DEF-255-era comment promised ("stake-derived weight replaces this
 //      when the economic layer is bound to real bonds").
+//   e) CONTENT LAW — settlement credits the CONTENT of the computation, not
+//      the paperwork around it (DEF-426, the Dec-2026 duplicate-work audit):
+//      the canonical workload identity is SHA256(domain || n || ic) — the
+//      exact input bytes (ic binds le(A)||le(B)) plus the shape, and
+//      DELIBERATELY NOT the work_id, the submitter, the node, or the epoch.
+//      The same (n, A, B) submitted again under a fresh work id, in a later
+//      epoch, or from any other path settles ZERO: the computation already
+//      happened, its result is already known, re-running it creates no new
+//      useful work. Legitimate repeated inference is untouched: a new input
+//      batch is a different ic, a different identity, full credit. First
+//      verified claim of a content identity wins; the registry is
+//      process-persistent (it must NOT clear at the epoch ceremony reset —
+//      that clearing is exactly the cross-epoch replay hole the audit
+//      found in g_useful_settled).
 //
 // MACs are stake units 1:1. The unit binding (MACs -> token) is the
 // registered community-governance decision (P5-E testnet scope).
 #pragma once
 #include <hsma/pouw.hpp>
 #include <hsma/econ/stake.hpp>
+#include <hsma/sha256.hpp>
 #include <cstdint>
 #include <map>
+#include <array>
+#include <cstring>
 
 namespace hsma::usefulwork {
 
@@ -45,7 +62,10 @@ namespace hsma::usefulwork {
 inline constexpr unsigned CLAIM_N_MIN = 65;    // smallest claimable rung
 inline constexpr unsigned CLAIM_N_MAX = 256;   // the work-API ceiling
 
-// (a) the credit law. Returns the settled amount (0 = nothing settled).
+// (a) the credit law — the PRIMITIVE, epoch-scoped form (what test_step72
+// pins): one work id settles once per epoch, zero for failed/forged claims
+// and out-of-band shapes. Production settlement runs the COMPOSED overload
+// below (credit + content). Returns the settled amount (0 = nothing settled).
 inline std::uint64_t settle_claim(std::map<std::uint64_t, std::uint64_t>& settled,
                                   std::uint64_t work_id,
                                   bool proof_verified,
@@ -57,6 +77,56 @@ inline std::uint64_t settle_claim(std::map<std::uint64_t, std::uint64_t>& settle
     const std::uint64_t w = pouw::weight_checked(n, n, n, a_n, b_n, c_n, 1);
     if (w == 0) return 0;                              // the shape law refused
     settled[work_id] = w;
+    return w;
+}
+
+// (e) the CONTENT LAW (DEF-426): the canonical workload identity.
+//   cid = SHA256("HSMA/POUW/WORK-CONTENT/v1" || le32(n) || ic)
+// ic = SHA256(le(A)||le(B)) already binds the exact input bytes; n binds the
+// shape. Everything else — work_id, submitter, node, epoch — is excluded ON
+// PURPOSE: two submissions with the same identity are the same computation,
+// wherever and whenever they arrive. Float-free, allocation-free, the same
+// digest::sha256 the claim identity uses. Independent re-derivation is a
+// one-liner in any language (the test ships the pure-Python mirror).
+using ContentId = std::array<std::uint8_t, 32>;
+inline ContentId content_identity(unsigned n, const std::array<std::uint8_t, 32>& ic) noexcept {
+    static const char DOMAIN[] = "HSMA/POUW/WORK-CONTENT/v1";   // 25 bytes + NUL
+    std::uint8_t buf[sizeof(DOMAIN) - 1 + 4 + 32];
+    std::memcpy(buf, DOMAIN, sizeof(DOMAIN) - 1);
+    const std::size_t off = sizeof(DOMAIN) - 1;
+    buf[off + 0] = (std::uint8_t)(n);           // le32(n): the house byte order
+    buf[off + 1] = (std::uint8_t)(n >> 8);      // (put64 in the fold site is LE too)
+    buf[off + 2] = (std::uint8_t)(n >> 16);
+    buf[off + 3] = (std::uint8_t)(n >> 24);
+    std::memcpy(buf + off + 4, ic.data(), 32);
+    ContentId cid{};
+    digest::sha256(buf, sizeof(buf), cid.data());
+    return cid;
+}
+
+// (a+e) the COMPOSED settlement law — the form the node runs (DEF-426):
+// content-identity dedup FIRST (a duplicate earns nothing no matter what its
+// paperwork says), then the primitive credit law. The content registry is
+// CALLER-OWNED so the node controls its lifetime explicitly (process-
+// persistent; the epoch ceremony reset must not touch it). Returns the
+// settled amount; 0 for a duplicate content identity, a replayed work id, a
+// failed proof, an out-of-band shape, or a shape the weight law refused.
+inline std::uint64_t settle_claim(std::map<std::uint64_t, std::uint64_t>& settled,
+                                  std::map<ContentId, std::uint64_t>& content_settled,
+                                  std::uint64_t work_id,
+                                  const std::array<std::uint8_t, 32>& ic,
+                                  bool proof_verified,
+                                  unsigned n,
+                                  std::size_t a_n, std::size_t b_n, std::size_t c_n) noexcept {
+    if (!proof_verified) return 0;
+    if (n <= 64 || n > CLAIM_N_MAX) return 0;          // outside the claim band
+    const ContentId cid = content_identity(n, ic);
+    if (content_settled.count(cid)) return 0;          // (e): the content settles ONCE
+    if (settled.count(work_id)) return 0;              // (a): the work id settles once per epoch
+    const std::uint64_t w = pouw::weight_checked(n, n, n, a_n, b_n, c_n, 1);
+    if (w == 0) return 0;                              // the shape law refused
+    settled[work_id] = w;
+    content_settled[cid] = work_id;                    // first verified claim wins
     return w;
 }
 
