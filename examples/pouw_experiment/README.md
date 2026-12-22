@@ -11,6 +11,12 @@ scripts are pure observers/clients of the node's documented HTTP surface.
 |---|---|---|
 | `hsma_pouw_experiment.py` | 64×64 (fleet band) | External data accepted → GemmProofV2 → self-verified → preimage retrievable → independent elementwise match |
 | `hsma_settlement_experiment.py` | 65×65 (claim band, smallest rung) | Everything above **plus**: claim folds into the accumulator as a 0xC1 claim-decree and its measured MACs (65³ = 274,625) settle exactly once |
+| `hsma_inference_settlement_experiment.py` | 65×65 × 30 claims (settlement band, 3 epochs) | **GENUINE INFERENCE**: a dense net TRAINED in-run on the real scikit-learn `digits` dataset submits its int8-quantized first layer (field `a`) × the REAL input activations of 65 test images (field `b`); every output element independently re-computed mod p AND linked back to the model's integer pre-activations; all claims settled; per-epoch pool receipts captured; the **E+2 voice activation** observed live (`[useful] self voice = stake law: 50000 -> 100000`) |
+
+The node computes C = a × b (first × second operand — the law `test_step47`
+pins), so the trained weights take field `a` and the activations field `b`:
+`C[i][j] = sum_k W1q[i][k] · X^T[k][j]` = the dense layer's pre-activation for
+unit i on sample j.
 
 The real-model option (`--mode real-model`) loads **real pretrained weights** of
 the DenseNet-121 ImageNet classifier dense layer (`fc1000`, 1024×1000 float32)
@@ -113,6 +119,29 @@ yields receipts without the swap fields.
 
 Timings on this machine: node processing ~2.5–2.7 s per work item; independent
 pure-Python field GEMM ≤ 0.03 s; full script runs a few seconds each.
+
+## Actual results — the INFERENCE + SETTLEMENT run (2026-12-23, commit 92a2c3a)
+
+`receipts/receipt_65_inference_settlement.json` (30 claims, one solo node,
+`HSMA_TESTNET_CPU_FOLD=1`, ~5 min wall clock):
+
+| Evidence | Result |
+|---|---|
+| Model | dense 65→65 trained in-run on scikit-learn digits (80 epochs, seed 42, split random_state 7) — float test acc **0.9622**, quantized-forward acc **0.9622** (LOCAL CONTEXT ONLY) |
+| Ingestion + contract | 30/30 claims: `commitment` field carries SHA256(le(A)\|\|le(B)) (DEF-424 fix verified LIVE), no `verification` field, tier label correct |
+| Preimage | 30/30 byte-exact via /claim_inputs |
+| Independent verification | **126,750 / 126,750** elements (30 × 4225) by pure-Python mod-p GEMM — no floats, no HSMA code |
+| Model linkage | 30/30: decoded field C == the trained layer's integer pre-activations `W1q @ X^T` (the proven GEMM IS the model's dense-layer forward) |
+| Settlement | 30 claims settled exactly once, **8,238,750 MACs** total (30 × 274,625) |
+| Claim decrees | 30 folded as 0xC1; **three epoch completions** driven by claim decrees — pi_E ACCEPT at epochs 0, 1, 2, 3 |
+| Verifier pool receipt | `has=true, tier1_ok=1, tier2_ran=1, tier2_ok=1, macs_spent=274625, pass=true` (the receipt ChatGPT found missing in the Dec-2026 run — one audit per epoch lifecycle; the pool holds one claim per audit because the node proves exactly one GEMM per tick) |
+| **E+2 voice activation** | `[useful] self voice = stake law: 50000 -> 100000` — bonds deposited at epoch 1 activated at epoch 3 (the stake law's lag), and the consensus voice followed the cluster cap (100,000) |
+
+Honest gaps of this run (stated, not blurred): solo node (no multi-host
+adversarial traffic); the pool audit ran at pool size 1 by the one-GEMM-per-tick
+mechanics; the MSSC finality of the epoch headers was single-node (no fleet
+vote spread); the readout layer W2 was NOT submitted (the proven GEMM is the
+first dense layer's forward, not the full inference).
 
 ## Honest reading of "independent"
 

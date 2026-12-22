@@ -1,0 +1,918 @@
+{
+ "experiment": "hsma_inference_settlement_v1",
+ "timestamp_utc": "2026-12-22T18:02:02Z",
+ "node": "http://localhost:32233",
+ "software_commit": "92a2c3a61db5",
+ "honesty": {
+  "node_verified_is": "node SELF-verification of its own proof (NOT independent)",
+  "independent_check_is": "pure-python mod-p elementwise recompute over the byte-exact /claim_inputs preimage (verifier-held arrays)",
+  "floats_used_only_for": "LOCAL model-training accuracy context; never as a substitute for field verification",
+  "model_registration": "NOT claimed - /register_model is synthetic dev bytes; this experiment binds the model by publishing the quantized-weight sha256 + training law instead",
+  "scope": "ONE solo node on one machine; fleet-level adversarial traffic out of scope"
+ },
+ "model": {
+  "dataset": "sklearn.datasets.load_digits (public; 1797 8x8 digit images, integer pixels 0..16)",
+  "architecture": "dense 65->65 (bias folded as feature 65) -> relu -> dense 65->10",
+  "training_law": "numpy SGD, softmax cross-entropy, 80 epochs, batch 32, lr 0.01 x0.99/epoch, weight seed 42, split random_state 7, RAW integer-valued pixel inputs 0..16 + bias 1",
+  "submitted_layer": "field \"a\" = int8 symmetric max-abs quantized first layer W1q (negatives encoded as p - v). The node computes C = a x b, so the weights take the FIRST operand",
+  "submitted_activations": "field \"b\" = [64 raw integer pixels, bias 1] of the FIRST 65 test images (indices 0..64 of the test split), transposed feature-major (X^T)",
+  "w1q_sha256": "31a6175cdf3debe772531648e5dcb5a454b2353acc91546d62c2e3aa6b2cd121",
+  "w1q_maxabs": 0.34827857774818033,
+  "weights_field_a_sha256": "6a36e57361c7606c88bd5b1ea0c8af2cbbe3fd97f22378e53cbc5b868f83af57",
+  "activations_field_b_sha256": "f11790a90f3b4b9236b58684668cd77ad6ebd4c5894536f81a6a2d851aeaf13a",
+  "float_test_acc_full": 0.9622222222222222,
+  "quantized_forward_test_acc": 0.9622222222222222,
+  "context_only": "the accuracy numbers are LOCAL model context; the PoUW verification below is exact field arithmetic"
+ },
+ "workload": {
+  "n": 65,
+  "claims": 30,
+  "macs_per_claim": 274625,
+  "macs_total_submitted": 8238750,
+  "encoding": "canonical 32-byte LE Pallas F_p",
+  "field_modulus_hex": "0x40000000000000000000000000000000224698fc0994a8dd8c46eb2100000001",
+  "input_commitment": "b15aa142b37f8fb4c3bb23cd567b620ecd1743dbb2008ebddfdd23267bf3b625"
+ },
+ "api_auth": {
+  "method": "GET /api_key (self-serve)",
+  "key": "REDACTED (policy: never stored or logged)"
+ },
+ "contract_regression_check": {
+  "commitment_field_carries_commitment": true,
+  "no_verification_field": true,
+  "server_field_swap_detected": false,
+  "law": "DEF-424/DEF-425 fixed the swap + whitespace ingestion; the live node under test serves the corrected contract"
+ },
+ "per_claim": [
+  {
+   "claim": 1,
+   "work_id": 1,
+   "n": 65,
+   "submission_s": 2.98,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.043,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 2,
+   "work_id": 2,
+   "n": 65,
+   "submission_s": 3.747,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.044,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 3,
+   "work_id": 3,
+   "n": 65,
+   "submission_s": 3.618,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.044,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 4,
+   "work_id": 4,
+   "n": 65,
+   "submission_s": 3.601,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.044,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 5,
+   "work_id": 5,
+   "n": 65,
+   "submission_s": 3.593,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.044,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 6,
+   "work_id": 6,
+   "n": 65,
+   "submission_s": 3.587,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.044,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 7,
+   "work_id": 7,
+   "n": 65,
+   "submission_s": 3.58,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.046,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 8,
+   "work_id": 8,
+   "n": 65,
+   "submission_s": 3.594,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.044,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 9,
+   "work_id": 9,
+   "n": 65,
+   "submission_s": 6.295,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.044,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 10,
+   "work_id": 10,
+   "n": 65,
+   "submission_s": 3.78,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.049,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 11,
+   "work_id": 11,
+   "n": 65,
+   "submission_s": 3.614,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.044,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 12,
+   "work_id": 12,
+   "n": 65,
+   "submission_s": 3.621,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.044,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 13,
+   "work_id": 13,
+   "n": 65,
+   "submission_s": 3.615,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.046,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 14,
+   "work_id": 14,
+   "n": 65,
+   "submission_s": 3.701,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.043,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 15,
+   "work_id": 15,
+   "n": 65,
+   "submission_s": 3.602,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.044,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 16,
+   "work_id": 16,
+   "n": 65,
+   "submission_s": 3.604,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.044,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 17,
+   "work_id": 17,
+   "n": 65,
+   "submission_s": 3.668,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.044,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 18,
+   "work_id": 18,
+   "n": 65,
+   "submission_s": 6.347,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.044,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 19,
+   "work_id": 19,
+   "n": 65,
+   "submission_s": 3.75,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.044,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 20,
+   "work_id": 20,
+   "n": 65,
+   "submission_s": 3.629,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.044,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 21,
+   "work_id": 21,
+   "n": 65,
+   "submission_s": 3.641,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.044,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 22,
+   "work_id": 22,
+   "n": 65,
+   "submission_s": 3.628,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.044,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 23,
+   "work_id": 23,
+   "n": 65,
+   "submission_s": 3.659,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.044,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 24,
+   "work_id": 24,
+   "n": 65,
+   "submission_s": 3.615,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.044,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 25,
+   "work_id": 25,
+   "n": 65,
+   "submission_s": 3.644,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.045,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 26,
+   "work_id": 26,
+   "n": 65,
+   "submission_s": 3.726,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.057,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 27,
+   "work_id": 27,
+   "n": 65,
+   "submission_s": 6.324,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.044,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 28,
+   "work_id": 28,
+   "n": 65,
+   "submission_s": 3.766,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.044,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 29,
+   "work_id": 29,
+   "n": 65,
+   "submission_s": 3.599,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.044,
+   "model_linkage_ok": true,
+   "macs": 274625
+  },
+  {
+   "claim": 30,
+   "work_id": 30,
+   "n": 65,
+   "submission_s": 3.633,
+   "node_done": true,
+   "node_process_ms_hint": null,
+   "preimage_byte_exact": true,
+   "contract_fields_ok": true,
+   "tier": "anchor-only (verify cost 9.8s at 256)",
+   "commitment_match": true,
+   "server_field_swap_detected": false,
+   "independent_elements_ok": 4225,
+   "independent_total": 4225,
+   "independent_gemm_s": 0.044,
+   "model_linkage_ok": true,
+   "macs": 274625
+  }
+ ],
+ "independent_verification": {
+  "law": "C_ref[i][j] = (sum_k B[i][k]*A[k][j]) mod p, pure Python ints",
+  "elements_matched": 126750,
+  "elements_total": 126750
+ },
+ "model_linkage": {
+  "law": "decoded field C (signed canonical) == trained layer's integer pre-activations W1q @ X65.T",
+  "claims_linked": 30
+ },
+ "settlement": {
+  "law": "usefulwork.hpp: settle once per work_id, 64<n<=256, MACs = n^3",
+  "claims_settled": 30,
+  "macs_settled_total": 8238750,
+  "settle_lines": [
+   [
+    1,
+    274625,
+    274625,
+    1
+   ],
+   [
+    2,
+    274625,
+    549250,
+    2
+   ],
+   [
+    3,
+    274625,
+    823875,
+    3
+   ],
+   [
+    4,
+    274625,
+    1098500,
+    4
+   ],
+   [
+    5,
+    274625,
+    1373125,
+    5
+   ],
+   [
+    6,
+    274625,
+    1647750,
+    6
+   ],
+   [
+    7,
+    274625,
+    1922375,
+    7
+   ],
+   [
+    8,
+    274625,
+    2197000,
+    8
+   ],
+   [
+    9,
+    274625,
+    2471625,
+    9
+   ],
+   [
+    10,
+    274625,
+    274625,
+    1
+   ],
+   [
+    11,
+    274625,
+    549250,
+    2
+   ],
+   [
+    12,
+    274625,
+    823875,
+    3
+   ],
+   [
+    13,
+    274625,
+    1098500,
+    4
+   ],
+   [
+    14,
+    274625,
+    1373125,
+    5
+   ],
+   [
+    15,
+    274625,
+    1647750,
+    6
+   ],
+   [
+    16,
+    274625,
+    1922375,
+    7
+   ],
+   [
+    17,
+    274625,
+    2197000,
+    8
+   ],
+   [
+    18,
+    274625,
+    2471625,
+    9
+   ],
+   [
+    19,
+    274625,
+    274625,
+    1
+   ],
+   [
+    20,
+    274625,
+    549250,
+    2
+   ],
+   [
+    21,
+    274625,
+    823875,
+    3
+   ],
+   [
+    22,
+    274625,
+    1098500,
+    4
+   ],
+   [
+    23,
+    274625,
+    1373125,
+    5
+   ],
+   [
+    24,
+    274625,
+    1647750,
+    6
+   ],
+   [
+    25,
+    274625,
+    1922375,
+    7
+   ],
+   [
+    26,
+    274625,
+    2197000,
+    8
+   ],
+   [
+    27,
+    274625,
+    2471625,
+    9
+   ],
+   [
+    28,
+    274625,
+    274625,
+    1
+   ],
+   [
+    29,
+    274625,
+    549250,
+    2
+   ],
+   [
+    30,
+    274625,
+    823875,
+    3
+   ]
+  ]
+ },
+ "verifier_pool_receipt": {
+  "route": "epoch-verifier 6.17 v2 s2",
+  "epoch": 4,
+  "rotations": 4,
+  "pool_size": 1,
+  "selected_work_id": 27,
+  "identity_ok": true,
+  "recompute_ran": true,
+  "recompute_ok": true,
+  "pass": true,
+  "has_receipt": true,
+  "claim_identity": "1ff7a59f8001df66f1cbe199295b5bff58d4184793c687f456f06963d1c6922d",
+  "pool": {
+   "has": true,
+   "size": 1,
+   "tier1_ok": 1,
+   "tier1_bad": 0,
+   "structure_bad": 0,
+   "unknown_work": 0,
+   "tier2_ran": 1,
+   "tier2_ok": 1,
+   "tier2_bad": 0,
+   "tier2_skipped_budget": 0,
+   "macs_spent": 274625,
+   "pass": true
+  },
+  "note": "sample rotates with the epoch beacon; recompute runs at the MEASURED rung (n<=256, the 6.16 receipt); the pool receipt is aggregate (tier-1 for ALL claims)"
+ },
+ "consensus_effect": {
+  "claim_decrees_folded": 30,
+  "pi_e_verdicts": [
+   [
+    0,
+    "ACCEPT"
+   ],
+   [
+    1,
+    "ACCEPT"
+   ],
+   [
+    2,
+    "ACCEPT"
+   ],
+   [
+    3,
+    "ACCEPT"
+   ]
+  ],
+  "verifier_rotations": [
+   [
+    0,
+    1,
+    1
+   ],
+   [
+    0,
+    1,
+    9
+   ],
+   [
+    0,
+    1,
+    18
+   ],
+   [
+    0,
+    1,
+    27
+   ]
+  ],
+  "pool_aggregates_log": [
+   [
+    1,
+    1,
+    0,
+    1,
+    0,
+    0,
+    274625
+   ],
+   [
+    1,
+    1,
+    0,
+    1,
+    0,
+    0,
+    274625
+   ],
+   [
+    1,
+    1,
+    0,
+    1,
+    0,
+    0,
+    274625
+   ],
+   [
+    1,
+    1,
+    0,
+    1,
+    0,
+    0,
+    274625
+   ]
+  ],
+  "voice_transitions": [
+   [
+    60,
+    50000,
+    50040
+   ],
+   [
+    50000,
+    100000,
+    100040
+   ]
+  ],
+  "voice_law": "bonds activate at E+2 (econ/stake.hpp tick_epoch at the epoch boundary); apply_stake_voice re-applies on later settles"
+ },
+ "fleet_end": {
+  "peers": 0,
+  "uptime_s": 309,
+  "hb_consensus": 428,
+  "pouw_weight": 262144,
+  "pouw_verify": "ACCEPT"
+ },
+ "timings": {
+  "model_build_s": 0.18,
+  "submit_verify_total_s": 296.57,
+  "experiment_total_s": 297.75
+ }
+}
