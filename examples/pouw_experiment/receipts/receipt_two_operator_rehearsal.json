@@ -1,0 +1,56 @@
+{
+ "receipt": "two_operator_rehearsal_v2",
+ "timestamp_utc": "2026-12-23T05:55:38Z",
+ "software_commit": "ff04ae665d48",
+ "topology": {
+  "honest_label": "SAME-HOST TOPOLOGY REHEARSAL \u2014 two separate node processes, two separate working directories, two separate API keys, distinct network endpoints (127.0.0.1 and 127.0.0.2 loopback addresses), ONE kernel and ONE trust domain. This is NOT the two-machine result (docs/TWO_MACHINE_TEST.md \u00a76); the real two-host run is the next milestone.",
+  "operator_a_node": "127.0.0.2:32233 (explorer; p2p 31233) \u2014 process 1, dir /home/z/hsma-a",
+  "operator_b_node": "127.0.0.1:32234 (explorer; p2p 31234, --seed 127.0.0.2:31233) \u2014 process 2, dir /home/z/hsma-b",
+  "b_node_peered_to_a": true,
+  "b_api_key": "B minted its OWN self-serve key on A's node (GET /api_key) \u2014 never A's secret; keys in memory only, receipts key-pattern scanned",
+  "logs_preserved": [
+   "node_a.log (A's node)",
+   "node_b.log (B's node)",
+   "b_verify.log (B's verdict)"
+  ]
+ },
+ "operators": {
+  "A_submitted": {
+   "work_id": 1,
+   "n": 65,
+   "input_commitment": "fe951fcd6c853e66fdb544b41c98a8df6eb1006324d258158d2d73f08b0076f4",
+   "content_identity": "e7a77e03689cde12a520ef3c9ec36ecdabe681c6f6f20abdddeb4eae4c21399a",
+   "claim_identity": "42052cfb1fd4dc7f475552eb75fcaef20a0275cddc3592da468900a8da22a862",
+   "result_sha256": "945c4dd7561339adbeb596ddc0355ac339a834f8940434b9c323b1df1e23e091",
+   "node_self_verified": true,
+   "evidence_key_scanned": true
+  },
+  "B_checks": {
+   "B1": "PASS",
+   "B2a": "PASS",
+   "B2b": "PASS",
+   "B2c": "PASS",
+   "B3": "PASS",
+   "B3b": "PASS",
+   "B4": "PASS",
+   "B4b": "PASS",
+   "B4c": "PASS"
+  },
+  "B_verdict": "INDEPENDENTLY VERIFIED"
+ },
+ "what_passed": [
+  "B1 preimage byte-exact vs the evidence input commitment (fetched with B's own key from A's node)",
+  "B2 pure-Python mod-p recompute of A x B == the served result, byte-exact, verifier-held arrays \u2014 ZERO trust in A's self-verification",
+  "B3/B3b claim identity AND DEF-426 content identity re-derived from the preimage match the evidence",
+  "B4/B4b/B4c cross-operator duplicate resubmit REJECTED HTTP 409; the 409's content identity matches B's own mirror and names A's work as the first (only) credit holder \u2014 duplicate credit is not transferable across operators (DEF-426 live)",
+  "B5 fleet visibility via B's OWN peered node, reported honestly (the claim-decree pool is per-node \u2014 the documented open gap)"
+ ],
+ "what_this_does_NOT_prove": [
+  "two separate PHYSICAL machines (one host, one kernel)",
+  "multi-operator consensus security (B's node voting on A's epoch headers)",
+  "cross-node settlement dedup (T3 \u2014 designed in docs/ECONOMIC_USEFULNESS_DESIGN.md \u00a75, not built)",
+  "adversarial network traffic / Byzantine operator behavior"
+ ],
+ "law_refs": "ic = sha256(le(A)||le(B)) (explorer.hpp ingestion); cid = sha256('HSMA/POUW/WORK-CONTENT/v1'||le32(n)||ic) (usefulwork.hpp:92, DEF-426); claim_id = sha256(le64(id)||le64(n)||ic||result[:32)) (epoch_node.cpp fold site)",
+ "api_key": "REDACTED (policy: never stored or logged)"
+}

@@ -1,0 +1,153 @@
+{
+ "probe": "hsma_trivial_mutation_v1",
+ "timestamp_utc": "2026-12-23T05:41:42Z",
+ "node": "http://127.0.0.1:32233",
+ "software_commit": "ff04ae665d48",
+ "question": "the Dec-2026 audit Part B: can trivial input changes manufacture useful-work rewards? (unique computation vs useful AI computation)",
+ "law_refs": "cid = sha256('HSMA/POUW/WORK-CONTENT/v1'||le32(n)||ic) (usefulwork.hpp:92, DEF-426); credit law n^3 MACs (usefulwork.hpp:114-131 composed settle_claim)",
+ "method": {
+  "base": "deterministic pseudo-random 65x65 A/B (xorshift seed 1337, canonical 32-byte LE Pallas F_p)",
+  "mutation": "flip EXACTLY ONE 32-byte field element of field b per claim (1 of 4225 elements = 0.0237% of one operand); fresh work id each; 10 claims = one epoch fold at k=10"
+ },
+ "claims": [
+  {
+   "label": "base",
+   "http_status": 200,
+   "work_id": 3,
+   "input_commitment": "2dddfc52d335cc16bab534526d6ca492de1b1ae39185fd266edc1a3febec54f3",
+   "content_identity": "bebde2269fade7b34ea780f1e00b1af4df23f4d8ea1bc3d907da28aadf9e0616",
+   "accepted": true,
+   "elements_changed": 0,
+   "macs_settled": 274625
+  },
+  {
+   "label": "mutation_1",
+   "http_status": 200,
+   "work_id": 4,
+   "input_commitment": "1a4303754d8962ece5838fc9a499f0a83bffba8d8ae61e6ee7a767a29b2d357f",
+   "content_identity": "90c58527e6228e2873b40cfbacac1aef87f580b0b6a3b62372fb586881935577",
+   "accepted": true,
+   "elements_changed": 1,
+   "element_index": 0,
+   "macs_settled": 274625
+  },
+  {
+   "label": "mutation_2",
+   "http_status": 200,
+   "work_id": 5,
+   "input_commitment": "dbd1f44a61c6abd8b39ef63eae7e782382d93661ca2d41cb4e859606096fe36b",
+   "content_identity": "2a1b7ccfd1ecf8b06e30dc178b31e2b27b8c278ef448f76b3c56444929519011",
+   "accepted": true,
+   "elements_changed": 1,
+   "element_index": 7,
+   "macs_settled": 274625
+  },
+  {
+   "label": "mutation_3",
+   "http_status": 200,
+   "work_id": 6,
+   "input_commitment": "154f03b5f64c4928c2ae7276d61bd4accfbaf2db85ac21634b406c6ed8b3fa9a",
+   "content_identity": "2e0ebe01be6e6480f4af398c34023dc1da4e188714dc0eda6a99c58af4ae9ac4",
+   "accepted": true,
+   "elements_changed": 1,
+   "element_index": 14,
+   "macs_settled": 274625
+  },
+  {
+   "label": "mutation_4",
+   "http_status": 200,
+   "work_id": 7,
+   "input_commitment": "fe7a85765f747a04b26b7cf124ba45eef3ddcb016769fc68afaf821fde2bf2c5",
+   "content_identity": "20c0f0935536584de9d310b81e905c3dddb52ba70bf497105d4193e7249adb22",
+   "accepted": true,
+   "elements_changed": 1,
+   "element_index": 21,
+   "macs_settled": 274625
+  },
+  {
+   "label": "mutation_5",
+   "http_status": 200,
+   "work_id": 8,
+   "input_commitment": "9347463c6a5e49107bd029472a1d4c9fc87d8078a3e98cab3960c5bb51535c2c",
+   "content_identity": "809c3d825029e6291c9de2812f96980c59e3125b906ccee043a22ff3ac42a9a5",
+   "accepted": true,
+   "elements_changed": 1,
+   "element_index": 28,
+   "macs_settled": 274625
+  },
+  {
+   "label": "mutation_6",
+   "http_status": 200,
+   "work_id": 9,
+   "input_commitment": "24480ad5c6def9d6782eaae55ad4ba8f5371d2e93f05fd46eaef5f853085dba9",
+   "content_identity": "a6ac66eecd371ef9b526b680c747252de8087eda2a9848b9315ddf6e11ba1ae3",
+   "accepted": true,
+   "elements_changed": 1,
+   "element_index": 35,
+   "macs_settled": 274625
+  },
+  {
+   "label": "mutation_7",
+   "http_status": 200,
+   "work_id": 10,
+   "input_commitment": "71f26bea3f7256ffbffa4d39ccac7f5a6e484dec80881caaf13386e3d0735be9",
+   "content_identity": "55971c65efa0ebfb4e003567d3dabb87f5920ebb0f7a59631d7f44f35afc7fbe",
+   "accepted": true,
+   "elements_changed": 1,
+   "element_index": 42,
+   "macs_settled": 274625
+  },
+  {
+   "label": "mutation_8",
+   "http_status": 200,
+   "work_id": 11,
+   "input_commitment": "bf0b02c022a70039b4295bcc906956bb820bfae9f74be8d35b51a9e1e2f2f87c",
+   "content_identity": "38ffd2a36d743e13a6e83425b91ba593e9ba2e6b73d9fecd26fe5bc691ca50b0",
+   "accepted": true,
+   "elements_changed": 1,
+   "element_index": 49,
+   "macs_settled": 274625
+  },
+  {
+   "label": "mutation_9",
+   "http_status": 200,
+   "work_id": 12,
+   "input_commitment": "097b32ee7c124bec0c62904ae650c804c29c1b79150b62a93ce6120a1b940c78",
+   "content_identity": "6b05f14a8fc687f520ddb88dd62a9b3100d17e63d905ea46927c0582c223dedc",
+   "accepted": true,
+   "elements_changed": 1,
+   "element_index": 56,
+   "macs_settled": 274625
+  }
+ ],
+ "duplicate_control": {
+  "http_status": 409,
+  "rejected": true,
+  "content_identity": "bebde2269fade7b34ea780f1e00b1af4df23f4d8ea1bc3d907da28aadf9e0616",
+  "verdict": "base bytes verbatim REJECTED 409 (the DEF-426 law is active \u2014 the mutations above are NOT duplicates; that is the finding)"
+ },
+ "pool_receipt": {
+  "has": true,
+  "size": 1,
+  "tier1_ok": 1,
+  "content_dupes": 0,
+  "pass": true
+ },
+ "result": {
+  "base_macs_settled": 274625,
+  "mutations_accepted": 9,
+  "mutations_full_credit": 9,
+  "mutation_macs_settled_total": 2471625,
+  "mutation_share_of_epoch_credit_pct": 90.0,
+  "farming_confirmed": true
+ },
+ "verdict": "FARMING CONFIRMED: 9 claims differing from the base by 0.0237% of one operand each earned full n^3 credit \u2014 unique computation != useful AI computation, empirically. The content law (DEF-426) is working exactly as designed; the gap is the ECONOMIC usefulness rule (what the network promises to reward), owned in docs/ECONOMIC_USEFULNESS_DESIGN.md \u2014 not a dedup or SHA-256 defect.",
+ "honesty": {
+  "scope": "ONE solo test node; the credit earned here is testnet weight, not money \u2014 the probe demonstrates the RULE, not a realized payout",
+  "node_verified_is": "node SELF-verification (NOT independent); the settlement figures come from the node log's own [useful] lines",
+  "api_key": "REDACTED (policy: never stored or logged)"
+ },
+ "timing": {
+  "submit_total_s": 65.2
+ }
+}

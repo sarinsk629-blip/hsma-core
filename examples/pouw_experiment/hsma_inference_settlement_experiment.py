@@ -30,7 +30,7 @@ What makes this experiment MORE than the Dec-2026 run (receipts/receipt_*.json):
      re-apply the stake voice over the epoch-1 bonds -> the node log records the
      voice transition ("[useful] self voice = stake law: X -> Y").
 
-THE SIX VERDICT GATES (post-audit, FAIL-CLOSED - the printed PASS now REQUIRES
+THE SEVEN VERDICT GATES (post-audit, FAIL-CLOSED - the printed PASS now REQUIRES
 all of them; this closes the audit's critique that the old PASS condition was
 weaker than its printed message):
   G1 every submitted claim independently matches (mod-p recompute) AND links
@@ -42,7 +42,10 @@ weaker than its printed message):
   G5 every recorded epoch proof ([pi_E]) is ACCEPT and every claim folded;
   G6 the E+2 voice transitions observed MATCH the stake law (roster -> min_bond
      at the genesis bond's E+2; min_bond -> cluster_cap at the first settle
-     bond's E+2) - derived, not eyeballed.
+     bond's E+2) - derived, not eyeballed;
+  G7 the duplicate-content resubmit (claim 1's exact bytes under a fresh work
+     id) is REJECTED HTTP 409 with the canonical content identity matching the
+     script's independent mirror (DEF-426 live).
 
 HONESTY BOUNDARY (do not skip):
   - The node's "verified": true is the node's SELF-verification of a proof it
@@ -562,7 +565,7 @@ def main():
         f.write(out)
     print(f"   receipt -> {args.receipt} ({len(out)} bytes, key-pattern scanned)")
 
-    print("== [6/6] verdict — the SIX audit gates (FAIL-CLOSED: PASS requires ALL) ==")
+    print("== [6/6] verdict — the SEVEN audit gates (FAIL-CLOSED: PASS requires ALL) ==")
     expected_macs = (n ** 3) * args.claims
     # G1: every claim: node DONE + byte-exact preimage + the corrected contract
     #     fields + 100% independent mod-p match + model linkage for its batch

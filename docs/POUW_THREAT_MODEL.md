@@ -60,6 +60,28 @@ credit to N identities. The stake law caps per-member voice
 damage per member but does not dedup the work. Status: OPEN pending the fleet
 aggregation layer (§5).
 
+### T5 — trivial-mutation farming (the audit's post-DEF-426 review, point 3)
+
+The audit's follow-up review sharpened the question from "can the SAME
+computation settle twice" (T1/T2, owned by DEF-426) to "does every DIFFERENT
+computation DESERVE credit": random matrices, matrices with one element
+changed, model-unrelated workloads, and repeatedly-modified inputs all have a
+fresh canonical identity and all satisfy the shape/verification rules.
+
+Measured, not assumed: `examples/pouw_experiment/trivial_mutation_probe.py`
+submitted 1 base workload plus 9 mutations, each differing by EXACTLY ONE
+32-byte element of one operand (0.0237% of field b) — all 10 claims settled
+FULL credit (9 × 274,625 mutation MACs = 90% of the epoch's settled credit),
+while the base bytes verbatim were rejected 409 by the same node. Receipt:
+`examples/pouw_experiment/receipts/receipt_trivial_mutation_probe.json`.
+
+Verdict: `unique computation != useful AI computation`. The content law is
+correct and complete for what it claims (identity dedup); the gap is the
+economic usefulness rule. Status: OPEN by design — owned in
+`docs/ECONOMIC_USEFULNESS_DESIGN.md` (stages P1 registered-model binding, P2
+input provenance, P3 authenticated demand). NO reward rule was changed to
+chase this: the audit's instruction is to design the promise first.
+
 ### Attacks OUT of this document's scope (already owned elsewhere)
 
 - Proof forgery / shape inflation / truncation: `pouw.hpp` shape_ok, the
@@ -138,6 +160,13 @@ replayed against the running node and must return 409 — verdict gate G7.
 
 ## 4. Residual exposure (the honest gaps, stated not blurred)
 
+0. **Unique-but-useless computation (T5) — OPEN, designed, not implemented.**
+   The probe receipt proves single-element mutations earn full credit today.
+   This is the dominant ECONOMIC gap and it is deliberately not "fixed" by
+   this commit: the fix is the usefulness rule (registered models, input
+   provenance, demand authentication), designed in
+   `docs/ECONOMIC_USEFULNESS_DESIGN.md` per the audit's Part B, to be
+   implemented stage by stage with its own conformance pins and receipts.
 1. **Restart window (T2 residual).** The content registry is process-lifetime.
    A node restart wipes it; the claim-decree history in the accumulator is the
    tamper-evident record of what settled, but the pre-DEF-426-style re-credit
@@ -191,4 +220,6 @@ replayed against the running node and must return 409 — verdict gate G7.
 | `/verifier` receipt carries `content_dupes` | `include/hsma/explorer.hpp:841, 858` |
 | Conformance (fail-closed) | `conformance/test_step74_duplicate_work.cpp` |
 | Live duplicate probe (experiment gate G7) | `examples/pouw_experiment/hsma_inference_settlement_experiment.py` [3b/6] |
+| Trivial-mutation farming probe (T5 evidence) | `examples/pouw_experiment/trivial_mutation_probe.py` + its receipt |
+| Economic usefulness design (T5's owned path) | `docs/ECONOMIC_USEFULNESS_DESIGN.md` |
 | Stake law (caps, E+2) | `include/hsma/econ/stake.hpp` |

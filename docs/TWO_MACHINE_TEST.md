@@ -107,3 +107,25 @@ surface but is NOT the two-machine result — it shares the network namespace an
 the trust domain. Record which topology produced any receipt. A real two-host
 run (two VPSes, B's key minted on B's machine, B's node peered to A's) is the
 first entry in the audit's "independent operators" column.
+
+Rehearsal v2 record (2026-12-23, commit ff04ae665d48, receipt
+`examples/pouw_experiment/receipts/receipt_two_operator_rehearsal.json`): the
+strongest rehearsal this host can produce, and STILL a rehearsal —
+
+- two separate `epoch_node` processes, separate working directories, separate
+  logs (`node_a.log`, `node_b.log`, `b_verify.log`);
+- B minted its OWN self-serve API key on A's node (never A's secret);
+- A's node reached at a DISTINCT network endpoint (127.0.0.2 — not merely
+  localhost), so B's HTTP path crossed a network boundary;
+- B ran its OWN node PEERED to A's (`--seed 127.0.0.2:31233`,
+  "[peer] connected to seed") — the B5 fleet-visibility check ran live and
+  reported honestly (per-node decree pool; cross-node aggregation is the open
+  gap);
+- B1, B2a/b/c, B3, B3b, B4, B4b, B4c, B5: ALL PASS — verdict
+  INDEPENDENTLY VERIFIED, including the cross-operator duplicate resubmit
+  rejected 409 with B's own content-identity mirror.
+
+Still missing for the REAL two-machine entry: a second physical host, B's key
+minted on that host, adversarial traffic between the hosts, and both logs
+preserved from THAT topology. Do not upgrade this receipt's wording until
+those exist.

@@ -11,6 +11,7 @@ scripts are pure observers/clients of the node's documented HTTP surface.
 |---|---|---|
 | `hsma_pouw_experiment.py` | 64×64 (fleet band) | External data accepted → GemmProofV2 → self-verified → preimage retrievable → independent elementwise match |
 | `hsma_settlement_experiment.py` | 65×65 (claim band, smallest rung) | Everything above **plus**: claim folds into the accumulator as a 0xC1 claim-decree and its measured MACs (65³ = 274,625) settle exactly once |
+| `trivial_mutation_probe.py` | 65×65 × 10 claims (1 base + 9 single-element mutations = one epoch fold) | **The audit's Part B test, answered empirically**: 9 claims each differing from the base by EXACTLY ONE field element (0.0237% of one operand) earn FULL credit — measuring the honest gap `unique computation != useful AI computation` (the DEF-426 content law is working as designed; the gap is the ECONOMIC usefulness rule, owned in `docs/ECONOMIC_USEFULNESS_DESIGN.md`). Also re-proves the 409 duplicate rejection on the base bytes verbatim (control) |
 | `hsma_inference_settlement_experiment.py` | 65×65 × 30 claims (settlement band, 3 settlement-bearing epochs) | **GENUINE INFERENCE + DEF-426 duplicate-work resistance**: a dense net TRAINED in-run on the real scikit-learn `digits` dataset submits its int8-quantized first layer (field `a`, FIXED) × a **DISTINCT batch of 65 real test images per claim** (field `b` — 30 different inference batches, 30 different input commitments; the legitimate-repeated-inference pattern); every output element independently re-computed mod p AND linked back to the model's integer pre-activations; all claims settled exactly once with the exact MAC total; per-epoch pool receipts captured (explicitly passing); the **E+2 voice activation** observed per the stake law; and a **live DEF-426 probe**: re-submitting claim 1's exact bytes under a fresh work id is REJECTED 409 with the content identity matching the script's independent mirror. The verdict is FAIL-CLOSED over SEVEN gates (G1..G7) — the printed PASS requires every one of them |
 
 The node computes C = a × b (first × second operand — the law `test_step47`
@@ -183,14 +184,41 @@ content law, and the first whose PASS is FAIL-CLOSED over seven gates
 | E+2 voice | `(60 -> 50000)` at the genesis bond's activation, `(50000 -> 100000)` at the settle bond's activation — DERIVED from the stake law and matched (G6) |
 | **DEF-426 duplicate probe** | re-submitting claim 1's exact bytes under a fresh work id → **HTTP 409** with the canonical content identity matching the script's independent Python mirror and `first_work_id` == claim 1 (G7) — the Dec-2026 audit's exact exploit, now rejected LIVE |
 
-Two-operator rehearsal (same host — a topology rehearsal, NOT the two-machine
-result, per docs/TWO_MACHINE_TEST.md section 6): `operator_a_submit.py`
-submitted one genuine n=65 claim and exported the evidence file;
-`operator_b_verify.py` — with ZERO trust in A's self-verification — passed B1
-(preimage→ic byte-exact), B2 (pure-Python mod-p recompute byte-exact vs
-/result), B3 (claim identity + content identity re-derived), B4 (cross-operator
-duplicate resubmit → 409, cid mirror match, first_work_id match): verdict
-INDEPENDENTLY VERIFIED. The real two-host run is the next milestone.
+Two-operator rehearsal v2 (same host — a topology rehearsal, NOT the two-machine
+result, per docs/TWO_MACHINE_TEST.md section 6; receipt
+`receipts/receipt_two_operator_rehearsal.json`, captured 2026-12-23 at commit
+ff04ae665d48): STRENGTHENED topology — two separate node PROCESSES in separate
+working directories, B minted its OWN self-serve API key on A's node, A
+reachable at a distinct network endpoint (127.0.0.2, not merely localhost), and
+B ran its OWN node PEERED to A's (`--seed 127.0.0.2:31233` — "[peer] connected
+to seed") so the B5 fleet-visibility check ran for real. `operator_a_submit.py`
+submitted one genuine n=65 claim (work 1) and exported the key-free evidence
+file; `operator_b_verify.py` — with ZERO trust in A's self-verification —
+passed B1 (preimage→ic byte-exact), B2a/b/c (pure-Python mod-p recompute
+byte-exact vs /result), B3/B3b (claim identity + content identity re-derived),
+B4/B4b/B4c (cross-operator duplicate resubmit → 409, cid mirror match,
+first_work_id match), B5 (own peered node's pool state reported honestly):
+verdict INDEPENDENTLY VERIFIED. What this does NOT prove (stated, not blurred):
+two physical machines, multi-operator consensus, cross-node dedup, adversarial
+traffic. The real two-host run is the next milestone.
+
+## Actual results — the TRIVIAL-MUTATION PROBE (2026-12-23, one host, commit ff04ae665d48)
+
+`receipts/receipt_trivial_mutation_probe.json` — the Dec-2026 audit's Part B
+question ("Test whether trivial input changes can manufacture rewards")
+answered EMPIRICALLY on a live node. The probe submitted 1 base workload plus
+9 mutations, each flipping EXACTLY ONE 32-byte field element of field `b`
+(1 of 4,225 elements = 0.0237% of one operand), fresh work ids, 10 claims =
+one epoch fold:
+
+| Evidence | Result |
+|---|---|
+| Base claim | settled FULL credit (274,625 MACs) |
+| 9 single-element mutations | **9/9 accepted, 9/9 settled FULL credit** — 2,471,625 MACs, **90.0% of the epoch's settled credit** for 0.0237%-changed inputs |
+| Control: base bytes verbatim | **HTTP 409** — the DEF-426 content law is ACTIVE; the mutations are NOT duplicates, which IS the finding |
+| Pool receipt | `has=true, size=1, tier1_ok=1, content_dupes=0, pass=true` |
+| Verdict | **FARMING CONFIRMED**: `unique computation != useful AI computation`, measured. The content law (DEF-426) is working exactly as designed — every mutation IS a distinct canonical identity; the gap is the ECONOMIC usefulness rule, owned in `docs/ECONOMIC_USEFULNESS_DESIGN.md` (P1 registered-model binding, P2 input provenance, P3 authenticated demand). No reward rule was changed to chase this — the audit's instruction is to design the promise first |
+| Threat-model entry | T5 (`docs/POUW_THREAT_MODEL.md` §1) — OPEN by design, designed not implemented |
 
 ## Honest reading of "independent"
 
