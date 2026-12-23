@@ -431,6 +431,14 @@ add_executable(test_step74 conformance/test_step74_duplicate_work.cpp)
 target_include_directories(test_step74 PRIVATE include generated)
 add_test(NAME step74_conformance COMMAND test_step74)
 set_tests_properties(step74_conformance PROPERTIES TIMEOUT 120)
+# DEF-427 (P1/P2 demand law): registered models + dataset provenance — the
+# regression for the Dec-2026 trivial-mutation farming probe (9 single-element
+# mutations earned 90% of an epoch's credit): mutations, random GEMM and
+# re-provenanced duplicates now settle ZERO with the reason named.
+add_executable(test_step75 conformance/test_step75_demand_policy.cpp)
+target_include_directories(test_step75 PRIVATE include generated)
+add_test(NAME step75_conformance COMMAND test_step75)
+set_tests_properties(step75_conformance PROPERTIES TIMEOUT 120)
 add_test(NAME step40_conformance COMMAND test_step40)
 add_test(NAME step41_conformance COMMAND test_step41)
 add_test(NAME step42_conformance COMMAND test_step42)

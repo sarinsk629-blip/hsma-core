@@ -40,8 +40,8 @@ tell a farmed mutation from a demanded inference; only a demand rule can.
 | Milestone | Definition | Status |
 |---|---|---|
 | M1 | A node accepts external matrix workloads, verifies their computation, folds claims and records settlement while resisting exact duplicate submissions during its process lifetime | **Done** (DEF-426, commit ff04ae6; conformance test_step74; live probe G7) |
-| M2 | Independent machines can verify each other, and the network can prevent duplicate economic credit across nodes | **In progress** — same-host rehearsal passed; real two-host run pending; cross-node dedup DESIGNED here (§5), not built |
-| M3 | Real customers have a reason to submit AI workloads, and the network can reward useful computation sustainably | **Not started** — this document is the design precondition (§3, §4) |
+| M2 | Independent machines can verify each other, and the network can prevent duplicate economic credit across nodes | **In progress** — same-host rehearsal v2 passed (B1–B5); real two-host run pending; cross-node dedup DESIGNED here (§5), not built |
+| M3 | Real customers have a reason to submit AI workloads, and the network can reward useful computation sustainably | **P1/P2 IMPLEMENTED at the work layer** (DEF-427, `include/hsma/usefuldemand.hpp`, `--demand-policy strict`); P3 not started — this document's §3/§4 define the semantics |
 
 Guardrail (audit's instruction, adopted verbatim): no token, no financial
 reward, no fleet-level security claim until M2's accounting rule is built and
@@ -64,54 +64,47 @@ Today's settled promise, as the code actually behaves:
 The design goal is NOT to weaken verification. It is to narrow the promise in
 stages, each stage independently testable:
 
-> **P0 (today):** reward any verified, never-before-settled content.
-> **P1 (proposed):** reward verified content that binds to a REGISTERED MODEL
-> commitment (§3) — arbitrary GEMM earns zero.
-> **P2 (proposed):** reward verified content that binds to a registered model
-> AND a provenanced input batch (§4) — model-linked but demand-free batches
-> (e.g. random images inside a committed dataset) earn a bounded share or
-> nothing, per policy.
-> **P3 (design space):** reward content that binds to an AUTHENTICATED
-> REQUEST from outside the network (a customer, a task queue, an oracle).
+> **P0 (today, `--demand-policy open` — the default):** reward any verified, never-before-settled content.
+> **P1+P2 (IMPLEMENTED, `--demand-policy strict`):** reward verified content that binds to a REGISTERED MODEL (P1) AND a PROVENANCED input batch (P2) — arbitrary GEMM and provenance-less mutations earn ZERO, loudly.
+> **P3 (design space):** reward content that binds to an AUTHENTICATED REQUEST from outside the network (a customer, a task queue, an oracle).
 
-Each stage is a LOUD protocol change: designed in a document like this one,
-pinned by conformance tests, receipted by a live experiment, and never shipped
-silently. That is the DEF-426 discipline.
+P1+P2 shipped as ONE loud node flag (`--demand-policy strict|open`, default open) so the staged rollout is observable and reversible: the boot log announces the policy, the `/api` state and every submit receipt carry it, and the settlement log names WHICH reason paid zero. Nothing was changed silently. The conformance pins live in `conformance/test_step75_demand_policy.cpp`; the live proof is `examples/pouw_experiment/p12_demand_experiment.py` + its receipt (FARMING CLOSED, all 5 gates PASS).
 
-## 3. P1 — registered model commitment (what "useful AI work" minimally means)
+## 3. P1 — registered model commitment (what "useful AI work" minimally means) — IMPLEMENTED
 
-The existing `/register_model` endpoint is synthetic dev bytes — the Dec-2026
-receipt honestly recorded "model_registration: NOT claimed". P1 makes it real
-in five properties:
+The five properties, as shipped (`include/hsma/usefuldemand.hpp`, DEF-427):
 
-1. **Model identity.** `model_id = SHA256("HSMA/POUW/MODEL/v1" || le32(arch) ||
-   model_bytes)` — domain-separated like the content law; arch encodes layer
-   shapes so two models differing only in weights cannot collide.
-2. **Registration requires stake.** A model is registered by a BONDED member
-   (the stake law already exists: `include/hsma/econ/stake.hpp`). The registrar
-   stakes a bond on the model's honesty; junk registrations are slashable
-   policy, not free rides. This is the Sybil bound for model spam.
-3. **Workload binding.** A claim carries `model_id` alongside `ic`. The
-   content identity EXTENDS (a v2 law, deployed behind the existing v1 domain
-   tag so old receipts stay interpretable):
-   `cid_v2 = SHA256("HSMA/POUW/WORK-CONTENT/v2" || le32(n) || ic || model_id)`.
-   Claims without a registered model_id settle 0 under P1. NOTE: this changes
-   the claim-decree payload — it is consensus-adjacent and MUST follow the
-   fleet-upgrade path in `POUW_THREAT_MODEL.md` §5, not a silent patch.
-4. **The model must actually compute the claim.** The GEMM must BE a layer of
-   the registered model applied to the input batch: for the trained dense-net
-   pattern, `a` = quantized weights of the registered model, `b` = input
-   activations. Verification already re-computes C = A x B; the NEW part is
-   binding A to the registered weights (the verifier fetches the model
-   commitment from the registry and checks `ic(a) == registry weights hash`
-   for the declared layer). This is checkable at the pool audit with no new
-   cryptography — it is a hash equality against a registry entry.
-5. **What it kills.** Random-matrix farming dies immediately: no registered
-   model, no credit. One-element-mutation farming does NOT die at P1 (the
-   mutation rides the same registered weights) — that is P2's problem, and the
-   probe is the regression that proves whatever P2 ships actually works.
+1. **Model identity.** `model_cid = SHA256("HSMA/POUW/MODEL/v1" || le32(n) || a_bytes)` — domain-separated, content-addressed: the weights bytes ARE the identity. Registration is IDEMPOTENT on content (the same weights re-registered return the same cid). Pure sha256 + LE — the pure-Python mirror is one line and `test_step75` S1 pins hardcoded cross-language fixtures.
+2. **Registration stake — DEFERRED (P1.5, the honest scope).** The stake-bond
+   requirement is NOT implemented this stage: the explorer API has no
+   member-identity layer to bond against, so registration is Sybil-open. What
+   a registration PROVES: the weights bytes are bound to the cid and were
+   known to the registrar. What it does NOT prove: the model is real, trained,
+   demanded, or that the registrar is accountable. Stated here AND in the
+   registration response's `honest_scope` field — the audit's "define what it
+   proves and what it does not prove", enforced in the API surface itself.
+3. **Workload binding.** A claim carries `model_cid` (64-hex, distinct from
+   the Phase-6.20 u64 `model_id` mcommit path, which is untouched). The
+   content identity EXTENDS as designed:
+   `cid_v2 = SHA256("HSMA/POUW/WORK-CONTENT/v2" || le32(n) || ic || model_cid)`.
+   Claims without a registered model_cid settle 0 under strict. NOTE: the
+   decree payload is UNCHANGED — the binding lives at the work layer (submit
+   gate + settlement classification), exactly the layer DEF-426 used, so the
+   claim-decree/epoch-commitment/agreement-gate changes stay with the 5.1-5.4
+   fleet path pending independent review.
+4. **The model must actually compute the claim.** The GEMM must BE the
+   registered layer applied to the input batch: field 'a' = the registered
+   weights (hash equality above), field 'b' = the input activations, C = a x b
+   as the node already proves. The check runs at the SUBMIT gate (fail-closed
+   400, no work id consumed) AND is RE-DERIVED at the settlement site from the
+   verifier-held bytes — the paperwork is never trusted on its own.
+5. **What it kills.** Random-matrix farming and model-unrelated workloads
+   settle 0 (USEFULNESS_UNBOUND) under strict — measured live (the p12
+   receipt's F3). One-element mutations do NOT die at P1 (they ride the same
+   registered weights) — that is P2, and the p12 receipt's F2 is the live
+   proof the P2 law kills them.
 
-## 4. P2 — workload provenance (binding the INPUT side to demand)
+## 4. P2 — workload provenance (binding the INPUT side to demand) — IMPLEMENTED
 
 The audit listed four farming shapes: random matrices (dead at P1), matrices
 with one element changed, artificial workloads unrelated to a real model
@@ -127,17 +120,31 @@ Design options considered, and the honest verdict on each:
   metrics measure the ATTACKER's cost, not the NETWORK's utility. The audit's
   framing is correct — the distinction that matters is WHO asked, not HOW
   DIFFERENT the bytes are.
-- **Option B — dataset commitment (ADOPT for P2).** A registered model
-  registers with a committed INPUT SOURCE: a dataset hash (e.g. the digits
-  test split), a stream definition, or a task feed. A claim's input batch must
-  carry provenance: (dataset_id, batch_index/offset, batch_commitment). The
-  verifier checks batch_commitment against dataset_id's committed content at
-  the given index — pure hashing, no new crypto. Legitimate repeated inference
-  (same model, next batch of real inputs) is untouched BY CONSTRUCTION — it is
-  exactly the 30-claim experiment's pattern with the batch indices declared.
-  Manufacturing new inputs now requires manufacturing new DATASET content
-  outside the committed source — which is either real data (demand) or
-  registered as its own (probably worthless) model.
+- **Option B — dataset commitment (ADOPTED + IMPLEMENTED for P2).** The registry law
+  (`dataset_cid = SHA256("HSMA/POUW/DATASET/v1" || le32(n) || le64(count) ||
+  concat(batch_cid))`, `batch_cid = SHA256("HSMA/POUW/BATCH/v1" || b_bytes)`)
+  REQUIRES distinct batch commitments — duplicate batches would let identical
+  input bytes buy fresh provenance at multiple indices (the index-replay
+  hole; rejected 400 at registration, pinned in test_step75). A claim's input
+  batch carries provenance: (dataset_cid, batch_index); the check is hash
+  equality at the stated index — submit gate AND settlement re-derivation.
+  Legitimate repeated inference (same model, next batch of real inputs) is
+  untouched BY CONSTRUCTION — it is exactly the experiment's pattern with the
+  batch indices declared. Manufacturing new inputs now requires manufacturing
+  new DATASET content outside the committed source — which is either real
+  data (demand) or registered as its own (equally worthless) model. What a
+  dataset commitment does NOT prove: that the list is valuable demand (a
+  Sybil can register a garbage dataset — P3's problem), that the batch was
+  requested by anyone.
+- **Option B.1 — the identity law (the subtle one, shipped).**
+  `cid_v2 = SHA256("HSMA/POUW/WORK-CONTENT/v2" || le32(n) || ic || model_cid)`
+  — the dataset_cid is DELIBERATELY EXCLUDED. The dataset is the provenance
+  EVIDENCE, not the identity: the same (n, A, B, model) bytes are ONE
+  computation no matter which dataset claims them, so re-provenancing
+  identical bytes through a second dataset cannot mint a fresh identity.
+  This exact attack was probed LIVE (a second dataset with the same batches
+  at rotated indices, then claim-1's bytes through it → 409 with the same v2
+  identity — the p12 receipt's re-provenancing probe).
 - **Option C — authenticated requester (P3, design space).** A signature from
   a key held OUTSIDE the producing node — a customer, an operator's scheduler,
   a task oracle — on (model_id, dataset_id, batch window). Strongest, but
@@ -145,15 +152,15 @@ Design options considered, and the honest verdict on each:
   design further until M2/M3 reality exists; noted here so the decree payload
   upgrade (§5) leaves room for it.
 
-Reward policy under P2 (explicit, so the operator can decide):
+Reward policy under P2 (as shipped — the strict policy is the strict reading;
+the constants stay with the operator via the policy flag, not hardcoded):
 - Same model + committed dataset + new batch window → full credit (the
-  legitimate case; the 30-claim experiment is the standing proof).
-- Same model + same batch window re-submitted → 0 (the content law already
-  does this; provenance makes it derivable from the decree payload itself).
+  legitimate case; the p12 receipt settles 10/10 such claims live).
+- Same model + same batch window re-submitted → 0 (the content laws — v1 for
+  raw bytes, v2 for model-bound bytes — already do this).
 - Same model + batch windows OUTSIDE any committed dataset → 0 under strict
-  policy, or a diminished-credit tier (e.g. 1/8 weight) if the operator wants
-  an exploration allowance. THE OPERATOR DECIDES; this document deliberately
-  does not pick the constant.
+  (shipped, measured: the p12 receipt's F2). A diminished-credit exploration
+  tier remains an OPERATOR DECISION this design deliberately does not pick.
 
 ## 5. The cross-node accounting rule (M2's dedup, extending POUW_THREAT_MODEL §5)
 
@@ -192,23 +199,35 @@ parallel after 5.1, since both need the decree payload extended anyway.
 
 ## 6. What this document deliberately does NOT do
 
-- It does not change any rule. Every stage above is a future, loud,
-  test-pinned change.
+- The P1/P2 stages ARE implemented now (DEF-427) — but as a LOUD, flag-gated,
+  test-pinned, receipt-proven work-layer change with the exact discipline this
+  document prescribed. What remains unimplemented: the stake-bond registration
+  requirement (P1.5 — needs the member-identity layer), P3 authenticated
+  demand, and the 5.1-5.4 cross-node fleet path (needs independent protocol
+  review per the audit's instruction).
 - It does not pick P2's diminished-credit constant, P3's requester format, or
   any token/economics parameter. Those need M2 evidence first.
-- It does not claim the network resists farming today. It does not: the probe
-  receipt shows it does not. What today's network DOES resist — with tests and
-  live receipts — is exact-duplicate farming, cross-epoch replay (process
-  lifetime), and paperwork-only re-credits. The gap between that and "useful"
-  is now measured, documented, and owned here.
+- It does not claim fleet-level security or cross-node dedup. What the network
+  resists TODAY — with tests and live receipts — under the open policy:
+  exact-duplicate farming, cross-epoch replay (process lifetime), paperwork-only
+  re-credits; and ADDITIONALLY under the strict policy: mutation farming,
+  random-GEMM farming, provenance forgery (400 at the door), and
+  re-provenancing identity replay (409, dataset excluded from the identity).
+  What it still does NOT resist: Sybil model/dataset registration (a garbage
+  dataset proves nothing about demand — P3), cross-node double-count, restart
+  windows. Measured, documented, owned — not blurred.
 
 ## 7. Evidence index
 
 | What | Where |
 |---|---|
-| The farming probe (audit's Part B test) | `examples/pouw_experiment/trivial_mutation_probe.py` |
+| The farming probe (audit's Part B test, OPEN policy) | `examples/pouw_experiment/trivial_mutation_probe.py` |
 | Its live receipt (9 mutations × 0.0237% → full credit) | `examples/pouw_experiment/receipts/receipt_trivial_mutation_probe.json` |
+| The P1/P2 live experiment (strict policy) | `examples/pouw_experiment/p12_demand_experiment.py` |
+| Its live receipt (FARMING CLOSED — 5/5 gates PASS) | `examples/pouw_experiment/receipts/receipt_p12_demand_policy.json` |
+| The P1/P2 law + identities (Python-mirrorable) | `include/hsma/usefuldemand.hpp` |
+| Conformance (fail-closed, cross-language fixtures) | `conformance/test_step75_demand_policy.cpp` |
 | Exact-duplicate resistance (the working part) | `conformance/test_step74_duplicate_work.cpp`, DEF-426 |
-| Threat model (T1-T4, residual exposure) | `docs/POUW_THREAT_MODEL.md` |
+| Threat model (T1-T5, residual exposure) | `docs/POUW_THREAT_MODEL.md` |
 | Two-operator test procedure | `docs/TWO_MACHINE_TEST.md` |
-| Node-local registry scope (the audit's point 2, in-code) | `include/hsma/explorer.hpp:150-154` |
+| Node-local registry scope (the audit's point 2, in-code) | `include/hsma/explorer.hpp` (the DEF-426/427 registry block) |

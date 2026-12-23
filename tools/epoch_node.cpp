@@ -25,6 +25,7 @@
 #include <hsma/m2envelope.hpp>
 #include <hsma/committee_cfg.hpp>   // P8 (DEF-420): the ONE config law
 #include <hsma/usefulwork.hpp>      // P8 (DEF-422): the settlement law
+#include <hsma/usefuldemand.hpp>    // P10-followup (DEF-427): the P1/P2 demand law
 #include <hsma/threshold/m2.hpp>
 #include <hsma/threshold/beacon.hpp>
 #include <hsma/threshold/dkg.hpp>
@@ -888,8 +889,26 @@ int main(int argc, char* argv[]) {
             }
             g_k_entries = (unsigned)v;
             ++i;
+        } else if (std::strcmp(argv[i], "--demand-policy") == 0 && i + 1 < argc) {
+            // DEF-427 (P1/P2): the demand policy — "open" (default, the DEF-426
+            // composed law unchanged) or "strict" (credit ONLY for model-bound
+            // + provenanced claims; everything else settles 0 with the reason
+            // logged). A LOUD node flag: the boot log announces it, the /api
+            // and /verifier receipts carry it, and docs/ECONOMIC_USEFULNESS_DESIGN.md
+            // owns the staged rollout. NOT a silent rule change.
+            const std::string pol = argv[i + 1];
+            if (pol != "open" && pol != "strict") {
+                std::printf("--demand-policy must be open|strict (got %s)\n", argv[i + 1]);
+                return 1;
+            }
+            explorer::g_demand_policy = pol;
+            ++i;
         }
     }
+    std::printf("[demand] policy: %s (%s)\n", explorer::g_demand_policy.c_str(),
+        explorer::g_demand_policy == "strict"
+            ? "P1/P2 STRICT: only model-bound + dataset-provenanced claims earn credit — DEF-427"
+            : "OPEN: the DEF-426 composed law unchanged — set --demand-policy strict for the P1/P2 demand law");
     if (argc > 1 && argv[1][0] != '-') my_port = (unsigned)atoi(argv[1]);
     if (g_k_entries != K_ENTRIES)
         std::printf("[fold] production k wired: %u entries/epoch (DEF-400)\n", g_k_entries);
@@ -1481,22 +1500,98 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                 // DELIBERATELY not touched by
                                 // reset_epoch_ceremony() — clearing it there
                                 // would reopen the cross-epoch replay hole.
-                                const std::uint64_t uw = usefulwork::settle_claim(
-                                    g_useful_settled, explorer::g_content_settled,
-                                    w.id, w.ic, gvok, gn,
-                                    gA.size(), gB.size(), gC.size());
+                                // DEF-427: the POLICY GATE — strict mode runs
+                                // the P1/P2 demand law (credit ONLY for
+                                // model-bound + dataset-provenanced claims,
+                                // the class RE-DERIVED from the verifier-held
+                                // bytes and the registries — the submission's
+                                // paperwork is never trusted on its own);
+                                // open mode runs the DEF-426 composed law
+                                // unchanged. The policy is a LOUD boot flag.
+                                const bool demand_strict = (explorer::g_demand_policy == "strict");
+                                std::uint64_t uw = 0;
+                                if (demand_strict) {
+                                    const std::size_t mel = gA.size() * 32;
+                                    std::vector<std::uint8_t> a_le(mel), b_le(mel);
+                                    for (std::size_t k = 0; k < gA.size(); ++k)
+                                        fp::fe_to_le_bytes(gA[k], reinterpret_cast<std::byte*>(a_le.data() + k * 32));
+                                    for (std::size_t k = 0; k < gB.size(); ++k)
+                                        fp::fe_to_le_bytes(gB[k], reinterpret_cast<std::byte*>(b_le.data() + k * 32));
+                                    bool bound = false, prov = false;
+                                    usefulwork::ContentId mc{};
+                                    if (w.demand_declared) {
+                                        std::lock_guard<std::mutex> lk(explorer::g_demand_mutex);
+                                        bound = usefuldemand::model_binding_ok(
+                                            explorer::g_demand_models, w.demand_model_cid,
+                                            gn, a_le.data(), a_le.size());
+                                        if (bound) {
+                                            mc = w.demand_model_cid;
+                                            prov = usefuldemand::provenance_ok(
+                                                explorer::g_demand_datasets, w.demand_dataset_cid,
+                                                w.demand_batch_index, b_le.data(), b_le.size());
+                                        }
+                                    }
+                                    const auto cid2 = usefuldemand::content_identity_v2(gn, w.ic, mc);
+                                    auto out = usefuldemand::settle_demand_claim(
+                                        g_useful_settled, explorer::g_content_settled_v2,
+                                        w.id, cid2, bound, prov, gvok, gn,
+                                        gA.size(), gB.size(), gC.size());
+                                    uw = out.macs;
+                                    switch (out.reason) {
+                                        case usefuldemand::SettleReason::SETTLED:
+                                            ++explorer::g_demand_settled_prov; break;
+                                        case usefuldemand::SettleReason::USEFULNESS_UNBOUND:
+                                            ++explorer::g_demand_zero_unbound; break;
+                                        case usefuldemand::SettleReason::USEFULNESS_UNPROVENANCED:
+                                            ++explorer::g_demand_zero_unprov; break;
+                                        case usefuldemand::SettleReason::DUPLICATE_CONTENT_V2:
+                                            ++explorer::g_demand_zero_dupv2; break;
+                                        default: break;
+                                    }
+                                    if (out.reason != usefuldemand::SettleReason::SETTLED && gvok) {
+                                        // the log names WHICH reason — never silently zero
+                                        if (out.reason == usefuldemand::SettleReason::DUPLICATE_CONTENT_V2) {
+                                            auto it2 = explorer::g_content_settled_v2.find(cid2);
+                                            std::printf("[useful] claim work_id %llu: DUPLICATE CONTENT V2 "
+                                                "(model-bound identity already settled by work_id %llu) — settled 0 MACs (DEF-427)\n",
+                                                (unsigned long long)w.id,
+                                                it2 == explorer::g_content_settled_v2.end() ? 0ull
+                                                    : (unsigned long long)it2->second);
+                                        } else {
+                                            std::printf("[useful] claim work_id %llu: %s — settled 0 MACs "
+                                                "(DEF-427 strict demand policy; docs/ECONOMIC_USEFULNESS_DESIGN.md)\n",
+                                                (unsigned long long)w.id,
+                                                usefuldemand::settle_reason_name(out.reason));
+                                        }
+                                    }
+                                } else {
+                                    uw = usefulwork::settle_claim(
+                                        g_useful_settled, explorer::g_content_settled,
+                                        w.id, w.ic, gvok, gn,
+                                        gA.size(), gB.size(), gC.size());
+                                }
                                 if (uw > 0) {
                                     g_useful_weight += uw;
                                     ++g_useful_claims;
                                     (void)g_stake_reg.deposit(g_self_member, uw,
                                         current_epoch, 1);
                                     apply_stake_voice(g_self_member);
-                                    std::printf("[useful] claim work_id %llu settled %llu MACs "
-                                        "(epoch total %llu, %u claims)\n",
-                                        (unsigned long long)w.id, (unsigned long long)uw,
-                                        (unsigned long long)g_useful_weight,
-                                        (unsigned)g_useful_claims);
-                                } else if (gvok && usefulwork::content_identity(gn, w.ic) != usefulwork::ContentId{}) {
+                                    if (demand_strict) {
+                                        char mh[65];
+                                        usefuldemand::cid_to_hex(w.demand_model_cid, mh);
+                                        std::printf("[useful] claim work_id %llu settled %llu MACs "
+                                            "(epoch total %llu, %u claims) [demand: provenanced, model %.8s]\n",
+                                            (unsigned long long)w.id, (unsigned long long)uw,
+                                            (unsigned long long)g_useful_weight,
+                                            (unsigned)g_useful_claims, mh);
+                                    } else {
+                                        std::printf("[useful] claim work_id %llu settled %llu MACs "
+                                            "(epoch total %llu, %u claims)\n",
+                                            (unsigned long long)w.id, (unsigned long long)uw,
+                                            (unsigned long long)g_useful_weight,
+                                            (unsigned)g_useful_claims);
+                                    }
+                                } else if (!demand_strict && gvok && usefulwork::content_identity(gn, w.ic) != usefulwork::ContentId{}) {
                                     // DEF-426: a VERIFIED claim that earned
                                     // nothing is either a replayed work id or a
                                     // duplicate content identity — say WHICH,

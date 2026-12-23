@@ -77,10 +77,18 @@ while the base bytes verbatim were rejected 409 by the same node. Receipt:
 
 Verdict: `unique computation != useful AI computation`. The content law is
 correct and complete for what it claims (identity dedup); the gap is the
-economic usefulness rule. Status: OPEN by design — owned in
-`docs/ECONOMIC_USEFULNESS_DESIGN.md` (stages P1 registered-model binding, P2
-input provenance, P3 authenticated demand). NO reward rule was changed to
-chase this: the audit's instruction is to design the promise first.
+economic usefulness rule. Status: **MITIGATED under the strict demand policy**
+(DEF-427, `include/hsma/usefuldemand.hpp`, `--demand-policy strict` — P1
+registered-model binding + P2 dataset provenance, designed in
+`docs/ECONOMIC_USEFULNESS_DESIGN.md` §3/§4 and MEASURED CLOSED by
+`examples/pouw_experiment/p12_demand_experiment.py` + its receipt: the same
+farming shapes that earned 90% of an epoch's credit under the open policy
+settle ZERO with the reason named, while 10/10 legitimate provenanced claims
+settle full). Residual under strict: registration is Sybil-open (a garbage
+model/dataset proves nothing about demand — the P1.5 identity/bond step and
+P3 authenticated demand are the owned path), and the registry scope is still
+node-local (T3). Under the DEFAULT open policy the attack REMAINS OPEN — the
+policy is a loud, documented flag, not a silent rule change.
 
 ### Attacks OUT of this document's scope (already owned elsewhere)
 
@@ -160,13 +168,13 @@ replayed against the running node and must return 409 — verdict gate G7.
 
 ## 4. Residual exposure (the honest gaps, stated not blurred)
 
-0. **Unique-but-useless computation (T5) — OPEN, designed, not implemented.**
-   The probe receipt proves single-element mutations earn full credit today.
-   This is the dominant ECONOMIC gap and it is deliberately not "fixed" by
-   this commit: the fix is the usefulness rule (registered models, input
-   provenance, demand authentication), designed in
-   `docs/ECONOMIC_USEFULNESS_DESIGN.md` per the audit's Part B, to be
-   implemented stage by stage with its own conformance pins and receipts.
+0. **Unique-but-useless computation (T5) — MITIGATED under the strict demand
+   policy (DEF-427), OPEN under the default open policy.** The p12 receipt
+   proves the strict law closes the measured farming shapes (mutations,
+   random GEMM, re-provenancing) while the legitimate pattern pays full.
+   Residual: Sybil registration (P1.5/P3) and the node-local registry scope
+   (T3). Designed + implemented at the work layer; the decree-payload and
+   epoch-commitment changes stay deferred (§5, independent review).
 1. **Restart window (T2 residual).** The content registry is process-lifetime.
    A node restart wipes it; the claim-decree history in the accumulator is the
    tamper-evident record of what settled, but the pre-DEF-426-style re-credit
@@ -220,6 +228,8 @@ replayed against the running node and must return 409 — verdict gate G7.
 | `/verifier` receipt carries `content_dupes` | `include/hsma/explorer.hpp:841, 858` |
 | Conformance (fail-closed) | `conformance/test_step74_duplicate_work.cpp` |
 | Live duplicate probe (experiment gate G7) | `examples/pouw_experiment/hsma_inference_settlement_experiment.py` [3b/6] |
-| Trivial-mutation farming probe (T5 evidence) | `examples/pouw_experiment/trivial_mutation_probe.py` + its receipt |
+| Trivial-mutation farming probe (T5 evidence, open policy) | `examples/pouw_experiment/trivial_mutation_probe.py` + its receipt |
+| P1/P2 demand law (T5's mitigation) | `include/hsma/usefuldemand.hpp` (DEF-427) |
+| P1/P2 live receipt (T5 closed under strict) | `examples/pouw_experiment/receipts/receipt_p12_demand_policy.json` |
 | Economic usefulness design (T5's owned path) | `docs/ECONOMIC_USEFULNESS_DESIGN.md` |
 | Stake law (caps, E+2) | `include/hsma/econ/stake.hpp` |

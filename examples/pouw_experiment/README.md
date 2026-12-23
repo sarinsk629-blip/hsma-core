@@ -11,7 +11,8 @@ scripts are pure observers/clients of the node's documented HTTP surface.
 |---|---|---|
 | `hsma_pouw_experiment.py` | 64×64 (fleet band) | External data accepted → GemmProofV2 → self-verified → preimage retrievable → independent elementwise match |
 | `hsma_settlement_experiment.py` | 65×65 (claim band, smallest rung) | Everything above **plus**: claim folds into the accumulator as a 0xC1 claim-decree and its measured MACs (65³ = 274,625) settle exactly once |
-| `trivial_mutation_probe.py` | 65×65 × 10 claims (1 base + 9 single-element mutations = one epoch fold) | **The audit's Part B test, answered empirically**: 9 claims each differing from the base by EXACTLY ONE field element (0.0237% of one operand) earn FULL credit — measuring the honest gap `unique computation != useful AI computation` (the DEF-426 content law is working as designed; the gap is the ECONOMIC usefulness rule, owned in `docs/ECONOMIC_USEFULNESS_DESIGN.md`). Also re-proves the 409 duplicate rejection on the base bytes verbatim (control) |
+| `trivial_mutation_probe.py` | 65×65 × 10 claims (1 base + 9 single-element mutations = one epoch fold) | **The audit's Part B test, answered empirically (OPEN policy)**: 9 claims each differing from the base by EXACTLY ONE field element (0.0237% of one operand) earn FULL credit — measuring the honest gap `unique computation != useful AI computation` (the DEF-426 content law is working as designed; the gap is the ECONOMIC usefulness rule, owned in `docs/ECONOMIC_USEFULNESS_DESIGN.md`). Also re-proves the 409 duplicate rejection on the base bytes verbatim (control) |
+| `p12_demand_experiment.py` | 65×65 × 13 claims (3 farming shapes + 10 legitimate = two epoch folds), node at `--demand-policy strict` | **The P1/P2 demand law, proven LIVE (DEF-427)**: the training law is IMPORTED from the 30-claim experiment (one law, not a copy); the model + a 10-batch REAL-digits dataset registered with node==Python-mirror cids; the farming shapes submitted FIRST (no hiding in a later epoch): a forged-provenance mutation → 400 (no work id), a provenance-less mutation → settles 0 USEFULNESS_UNPROVENANCED, a random unbound GEMM → settles 0 USEFULNESS_UNBOUND; then 10 legitimate provenanced claims (same trained weights × 10 DISTINCT real-image batches) → **10/10 FULL credit**; the duplicate AND the re-provenancing attack (same bytes through a second dataset at rotated indices) → 409 with the same v2 identity — the dataset is the EVIDENCE, not the identity. Verdict **FARMING CLOSED**, 5 fail-closed gates |
 | `hsma_inference_settlement_experiment.py` | 65×65 × 30 claims (settlement band, 3 settlement-bearing epochs) | **GENUINE INFERENCE + DEF-426 duplicate-work resistance**: a dense net TRAINED in-run on the real scikit-learn `digits` dataset submits its int8-quantized first layer (field `a`, FIXED) × a **DISTINCT batch of 65 real test images per claim** (field `b` — 30 different inference batches, 30 different input commitments; the legitimate-repeated-inference pattern); every output element independently re-computed mod p AND linked back to the model's integer pre-activations; all claims settled exactly once with the exact MAC total; per-epoch pool receipts captured (explicitly passing); the **E+2 voice activation** observed per the stake law; and a **live DEF-426 probe**: re-submitting claim 1's exact bytes under a fresh work id is REJECTED 409 with the content identity matching the script's independent mirror. The verdict is FAIL-CLOSED over SEVEN gates (G1..G7) — the printed PASS requires every one of them |
 
 The node computes C = a × b (first × second operand — the law `test_step47`
@@ -219,6 +220,33 @@ one epoch fold:
 | Pool receipt | `has=true, size=1, tier1_ok=1, content_dupes=0, pass=true` |
 | Verdict | **FARMING CONFIRMED**: `unique computation != useful AI computation`, measured. The content law (DEF-426) is working exactly as designed — every mutation IS a distinct canonical identity; the gap is the ECONOMIC usefulness rule, owned in `docs/ECONOMIC_USEFULNESS_DESIGN.md` (P1 registered-model binding, P2 input provenance, P3 authenticated demand). No reward rule was changed to chase this — the audit's instruction is to design the promise first |
 | Threat-model entry | T5 (`docs/POUW_THREAT_MODEL.md` §1) — OPEN by design, designed not implemented |
+
+## Actual results — the P12 DEMAND-POLICY run (2026-12-23, one host, `--demand-policy strict`)
+
+`receipts/receipt_p12_demand_policy.json` — the P1/P2 law (DEF-427) proven live
+on one node. The farming shapes fold FIRST (they are the epoch's first claims —
+nothing hides in a later epoch):
+
+| Evidence | Result |
+|---|---|
+| Policy | `strict` — announced at boot, carried by /api and every submit receipt |
+| Model registration (P1) | `model_cid` matches the pure-Python mirror exactly (sha256('HSMA/POUW/MODEL/v1'||le32(65)||a_bytes)); training law IMPORTED from the 30-claim experiment |
+| Dataset registration (P2) | 10 batches of REAL digits test images; `dataset_cid` matches the mirror; a duplicate-batch registration attempt is a hard 400 (the index-replay hole, pinned in test_step75) |
+| F1 forged provenance | one-element mutation claiming batch_index 0 → **400, no work id consumed** |
+| F2 mutation without provenance | model-bound only → **settled 0, `USEFULNESS_UNPROVENANCED`** named in the log |
+| F3 random unbound GEMM | **settled 0, `USEFULNESS_UNBOUND`** named in the log |
+| 10 legitimate claims | same trained weights × 10 DISTINCT real batches, each with model_cid+dataset_cid+batch_index → **10/10 settled FULL credit (2,746,250 MACs)** |
+| Duplicate probe | claim 1's exact bytes again → **409**, content_identity_v2 == the Python mirror |
+| Re-provenancing probe | same bytes through a SECOND dataset (rotated indices) → **409 with the SAME v2 identity** — the dataset is the evidence, not the identity |
+| /verifier demand counters | `settled_provenanced: 10, zero_unbound: 1, zero_unprovenanced: 1, policy: strict` |
+| Verdict | **FARMING CLOSED — 5/5 gates PASS**: the P10 receipt's "FARMING CONFIRMED" is answered by design, implemented, and measured |
+
+What this does NOT prove (stated, not blurred): the registered model is real or
+demanded (registration is Sybil-open — the P1.5 identity/bond step), that the
+dataset is valuable demand (P3), cross-node dedup (T3 — the 5.1-5.4 fleet path,
+pending the independent protocol review), or two-machine operation.
+
+## Honest reading of "independent"
 
 ## Honest reading of "independent"
 

@@ -1,0 +1,197 @@
+{
+ "experiment": "hsma_p12_demand_policy_v1",
+ "timestamp_utc": "2026-12-23T17:10:05Z",
+ "node": "http://127.0.0.1:32233",
+ "software_commit": "014464f0b556",
+ "policy": "strict (--demand-policy strict; P1 registered models + P2 dataset provenance, DEF-427)",
+ "model": {
+  "training_law": "IMPORTED from hsma_inference_settlement_experiment.py (the 30-claim experiment's exact law \u2014 one law, not a copy)",
+  "float_test_acc_full": 0.9622222222222222,
+  "quantized_forward_test_acc": 0.9622222222222222,
+  "context_only": "LOCAL model context; the PoUW verification is exact field arithmetic",
+  "model_cid": "d28dab1bbf098d258ad6c5663adb3d0b1545a6d286b8652f56705c060ef14198",
+  "model_cid_mirror_match": true
+ },
+ "dataset": {
+  "dataset_cid": "e9ee64e66b70ef4082c4651fc93a679a1f30e247c1966bfaa8af2d7b26b40794",
+  "dataset_cid_mirror_match": true,
+  "batches": 10,
+  "batch_stride": 7,
+  "content": "DISTINCT batches of REAL scikit-learn digits test images"
+ },
+ "farming_shapes": [
+  {
+   "shape": "one-element mutation WITH forged provenance",
+   "http_status": 400,
+   "verdict": "REJECTED 400, no work id consumed"
+  },
+  {
+   "shape": "one-element mutation, model-bound, NO provenance",
+   "http_status": 200,
+   "work_id": 1,
+   "expect_settle": 0
+  },
+  {
+   "shape": "random unbound GEMM (no registered model)",
+   "http_status": 200,
+   "work_id": 2,
+   "expect_settle": 0
+  }
+ ],
+ "zero_credit_events_from_log": [
+  {
+   "work_id": 1,
+   "reason": "USEFULNESS_UNPROVENANCED (strict P2: field 'b' has no dataset provenance)"
+  },
+  {
+   "work_id": 2,
+   "reason": "USEFULNESS_UNBOUND (strict P1: field 'a' is not a registered model)"
+  }
+ ],
+ "legitimate_claims": [
+  {
+   "batch_index": 0,
+   "work_id": 3,
+   "demand_class": "provenanced",
+   "eligible": true,
+   "macs_settled": 274625
+  },
+  {
+   "batch_index": 1,
+   "work_id": 4,
+   "demand_class": "provenanced",
+   "eligible": true,
+   "macs_settled": 274625
+  },
+  {
+   "batch_index": 2,
+   "work_id": 5,
+   "demand_class": "provenanced",
+   "eligible": true,
+   "macs_settled": 274625
+  },
+  {
+   "batch_index": 3,
+   "work_id": 6,
+   "demand_class": "provenanced",
+   "eligible": true,
+   "macs_settled": 274625
+  },
+  {
+   "batch_index": 4,
+   "work_id": 7,
+   "demand_class": "provenanced",
+   "eligible": true,
+   "macs_settled": 274625
+  },
+  {
+   "batch_index": 5,
+   "work_id": 8,
+   "demand_class": "provenanced",
+   "eligible": true,
+   "macs_settled": 274625
+  },
+  {
+   "batch_index": 6,
+   "work_id": 9,
+   "demand_class": "provenanced",
+   "eligible": true,
+   "macs_settled": 274625
+  },
+  {
+   "batch_index": 7,
+   "work_id": 10,
+   "demand_class": "provenanced",
+   "eligible": true,
+   "macs_settled": 274625
+  },
+  {
+   "batch_index": 8,
+   "work_id": 11,
+   "demand_class": "provenanced",
+   "eligible": true,
+   "macs_settled": 274625
+  },
+  {
+   "batch_index": 9,
+   "work_id": 12,
+   "demand_class": "provenanced",
+   "eligible": true,
+   "macs_settled": 274625
+  }
+ ],
+ "identity_probes": {
+  "duplicate": {
+   "http_status": 409,
+   "error": "duplicate_work: model-bound content already settled (v2 identity)",
+   "content_identity_v2": "2ce00f95f75fa1336b2ec952864563eac1813b2ff026e959619d01838a24c286",
+   "v2_matches_mirror": true
+  },
+  "re_provenancing": {
+   "second_dataset_cid": "4ed21d47dd3053c24d0a38ba3d5ccdea7771afa16281b1ac9013bd5234fde13e",
+   "http_status": 409,
+   "error": "duplicate_work: model-bound content already settled (v2 identity)",
+   "content_identity_v2": "2ce00f95f75fa1336b2ec952864563eac1813b2ff026e959619d01838a24c286",
+   "v2_matches_mirror": true
+  }
+ },
+ "pool_receipt": {
+  "pool": {
+   "has": true,
+   "size": 1,
+   "tier1_ok": 1,
+   "tier1_bad": 0,
+   "structure_bad": 0,
+   "unknown_work": 0,
+   "tier2_ran": 1,
+   "tier2_ok": 1,
+   "tier2_bad": 0,
+   "tier2_skipped_budget": 0,
+   "macs_spent": 274625,
+   "content_dupes": 0,
+   "pass": true
+  },
+  "demand": {
+   "policy": "strict",
+   "settled_provenanced": 10,
+   "zero_unbound": 1,
+   "zero_unprovenanced": 1,
+   "zero_duplicate_v2": 0,
+   "models_registered": 1,
+   "datasets_registered": 2,
+   "law": "DEF-427 (P1/P2; docs/ECONOMIC_USEFULNESS_DESIGN.md)"
+  }
+ },
+ "gates": [
+  {
+   "gate": "G1 every legitimate provenanced claim settled FULL credit",
+   "pass": true
+  },
+  {
+   "gate": "G2 every farming shape settled 0 with the reason NAMED in the log",
+   "pass": true
+  },
+  {
+   "gate": "G3 forged provenance was a hard 400 (no work id consumed)",
+   "pass": true
+  },
+  {
+   "gate": "G4 duplicate + re-provenancing were 409 with the v2 identity matching the mirror",
+   "pass": true
+  },
+  {
+   "gate": "G5 the pool receipt passes and the /verifier demand counters match the law",
+   "pass": true
+  }
+ ],
+ "verdict": "FARMING CLOSED: on the strict demand policy the audit's farming shapes (one-element mutations, random GEMM, re-provenanced duplicates) settle ZERO with the reason named, while the legitimate pattern (same trained model x committed real-data batches) still earns full credit \u2014 the P10 receipt's 'FARMING CONFIRMED' is answered by design, implemented, and measured.",
+ "honest_scope": {
+  "what_this_proves": "the P1/P2 law works on a live node: model binding, dataset provenance, the strict settlement classification, and the identity (dataset excluded) all hold end to end",
+  "what_this_does_NOT_prove": "the registered model is REAL/demanded (registration is Sybil-open \u2014 the P1.5 identity/bond step), that the dataset is valuable demand (P3), cross-node dedup (T3, the 5.1-5.4 fleet path), or two-machine operation",
+  "scope": "ONE solo node; the policy is a LOUD boot flag recorded in every receipt",
+  "api_key": "REDACTED (policy: never stored or logged)"
+ },
+ "timing": {
+  "total_s": 122.9
+ }
+}

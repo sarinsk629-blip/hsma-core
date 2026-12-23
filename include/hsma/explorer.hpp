@@ -33,6 +33,7 @@
 #include <hsma/pouw.hpp>
 #include <hsma/sha256.hpp>
 #include <hsma/usefulwork.hpp>   // DEF-426: the canonical content identity + settlement law
+#include <hsma/usefuldemand.hpp> // DEF-427: the P1/P2 demand law (registered models + dataset provenance)
 #include <hsma/pouw/gemm_backend.hpp>
 #include <hsma/pouw/model_commit.hpp>
 // P6.1: the Pasta field parameters (for fp::fe operations in GEMM submission)
@@ -111,6 +112,15 @@ struct WorkItem {
     // checked at submission; every receipt downstream carries the binding).
     std::uint64_t model_id = 0;
     bool commitment_checked = false;     // worker re-verified at pickup
+    // DEF-427 (P1/P2 demand law): the declared demand paperwork. The
+    // SUBMISSION admission checked these against the registries (fail-closed
+    // 400s); the settlement site RE-DERIVES the class from the verifier-held
+    // bytes and the registries — the paperwork is never trusted on its own.
+    bool demand_declared = false;        // any demand field present
+    usefulwork::ContentId demand_model_cid{};    // zero = not declared
+    usefulwork::ContentId demand_dataset_cid{};  // zero = not declared
+    std::uint64_t demand_batch_index = 0;
+    usefuldemand::DemandClass demand_class = usefuldemand::DemandClass::UNBOUND;
 };
 
 // Phase 6.17 v2 s1.1 (CA-R345): the faucet write-back. A faucet-minted work
@@ -175,6 +185,23 @@ inline pouw::mcommit::Registry g_model_registry;
 inline std::map<std::uint64_t, std::pair<std::uint64_t, std::uint64_t>> g_model_openings; // id -> (digest, r)
 inline std::mutex g_model_mutex;
 
+// DEF-427 (P1/P2 demand law): the content-addressed registries. Process-
+// persistent BY DESIGN under the same discipline as g_content_settled —
+// reset_epoch_ceremony() deliberately does NOT touch them (registered models
+// and datasets are identity state, not epoch state). Honest scope: node-local
+// (the same registry-scope honesty as DEF-426's content map).
+inline std::map<usefulwork::ContentId, usefuldemand::RegisteredModel> g_demand_models;
+inline std::map<usefulwork::ContentId, usefuldemand::RegisteredDataset> g_demand_datasets;
+inline std::map<usefulwork::ContentId, std::uint64_t> g_content_settled_v2;  // cid_v2 -> first work_id
+inline std::string g_demand_policy = "open";   // "open" (DEF-426 law unchanged) | "strict" (P1/P2: provenanced-only credit)
+inline std::mutex g_demand_mutex;
+// boot-lifetime demand counters (the /verifier receipt carries them; a 0-credit
+// usefulness event is REPORTED, never silent — the DEF-426 discipline)
+inline std::uint64_t g_demand_zero_unbound = 0;
+inline std::uint64_t g_demand_zero_unprov = 0;
+inline std::uint64_t g_demand_zero_dupv2 = 0;
+inline std::uint64_t g_demand_settled_prov = 0;
+
 // ---- Phase 6.3: API authentication ----
 inline std::map<std::string, bool> g_valid_keys;  // key -> active
 inline std::map<std::string, std::uint64_t> g_rate_limit;  // key -> request count
@@ -238,13 +265,16 @@ inline std::string build_json(const NodeState& ns) noexcept {
         "  \"pouw_weight\": %llu,\n"
         "  \"pouw_verify\": \"%s\",\n"
         "  \"uptime_s\": %llu,\n"
-        "  \"hb_consensus\": %llu\n"
+        "  \"hb_consensus\": %llu,\n"
+        "  \"demand_policy\": \"%s\",\n"
+        "  \"demand_law\": \"DEF-427 (P1 registered models + P2 dataset provenance; docs/ECONOMIC_USEFULNESS_DESIGN.md)\"\n"
         "}",
         ns.version.c_str(), ns.epoch, ns.decree_count, ns.k_entries,
         ns.state_root_hex.c_str(), ns.pi_e_status.c_str(), ns.pi_e_size,
         ns.total_rows, ns.total_vars, ns.peer_count, ns.port,
         ns.pouw_inner, (unsigned long long)ns.pouw_weight, ns.pouw_verify.c_str(),
-        (unsigned long long)ns.uptime_s, (unsigned long long)ns.hb_consensus);
+        (unsigned long long)ns.uptime_s, (unsigned long long)ns.hb_consensus,
+        g_demand_policy.c_str());
     return std::string(buf);
 }
 
@@ -628,6 +658,83 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                     }
                 }
             }
+            // DEF-427 (P1/P2 demand law): the demand-paperwork admission.
+            // Optional members: "model_cid" (64-hex, P1), "dataset_cid"
+            // (64-hex, P2), "batch_index" (u64, P2). Fail-closed: declared
+            // paperwork that does not check out is a 400 with the reason —
+            // NO work id is consumed (the mcommit gate's discipline). The
+            // checks are pure hash equality over the submitted bytes vs the
+            // registries; the settlement site RE-DERIVES everything from the
+            // verifier-held bytes (the paperwork is never trusted on its own).
+            usefulwork::ContentId demand_model{}, demand_dataset{};
+            std::uint64_t demand_index = 0;
+            bool demand_bound = false, demand_prov = false, demand_declared = false;
+            usefuldemand::DemandClass demand_class = usefuldemand::DemandClass::UNBOUND;
+            {
+                const auto mcp = json_member_str(post_body, "\"model_cid\"");
+                const auto dcp = json_member_str(post_body, "\"dataset_cid\"");
+                const auto bip = json_member_pos(post_body, "\"batch_index\"");
+                demand_declared = (mcp != std::string::npos || dcp != std::string::npos
+                                   || bip != std::string::npos);
+                const char* demand_err = nullptr;
+                auto hex64 = [&](std::size_t p, usefulwork::ContentId& out) -> bool {
+                    if (p == std::string::npos) return false;
+                    if (p + 64 > post_body.size()) return false;
+                    return usefuldemand::cid_from_hex(post_body.c_str() + p, out);
+                };
+                if (demand_declared && !has_in) {
+                    demand_err = "demand paperwork requires ingested a/b (the binding rides the submitted bytes)";
+                } else if (mcp != std::string::npos) {
+                    if (!hex64(mcp, demand_model)) {
+                        demand_err = "model_cid must be 64 hex chars";
+                    } else {
+                        // P1 binding check over the CANONICAL LE bytes (the
+                        // same canonicalization bind_inputs used at ingestion)
+                        std::vector<std::uint8_t> a_le(Ain.size() * 32);
+                        for (std::size_t k = 0; k < Ain.size(); ++k)
+                            fp::fe_to_le_bytes(Ain[k], reinterpret_cast<std::byte*>(a_le.data() + k * 32));
+                        std::lock_guard<std::mutex> lk(g_demand_mutex);
+                        if (!usefuldemand::model_binding_ok(g_demand_models, demand_model, n, a_le.data(), a_le.size()))
+                            demand_err = "model binding REJECTED: sha256(a) does not match the registered model (unknown model_cid or wrong weights)";
+                        else
+                            demand_bound = true;
+                    }
+                }
+                if (!demand_err && dcp != std::string::npos) {
+                    if (mcp == std::string::npos) {
+                        demand_err = "dataset_cid without model_cid: provenance requires the P1 binding first";
+                    } else if (!hex64(dcp, demand_dataset)) {
+                        demand_err = "dataset_cid must be 64 hex chars";
+                    } else if (bip == std::string::npos) {
+                        demand_err = "dataset_cid without batch_index: provenance needs the batch index";
+                    } else {
+                        demand_index = std::strtoull(post_body.c_str() + bip, nullptr, 10);
+                        std::vector<std::uint8_t> b_le(Bin.size() * 32);
+                        for (std::size_t k = 0; k < Bin.size(); ++k)
+                            fp::fe_to_le_bytes(Bin[k], reinterpret_cast<std::byte*>(b_le.data() + k * 32));
+                        std::lock_guard<std::mutex> lk(g_demand_mutex);
+                        if (!usefuldemand::provenance_ok(g_demand_datasets, demand_dataset, demand_index, b_le.data(), b_le.size()))
+                            demand_err = "provenance REJECTED: sha256(b) does not match the registered dataset batch at that index (unknown dataset_cid, out-of-range index, or wrong batch)";
+                        else
+                            demand_prov = true;
+                    }
+                } else if (!demand_err && bip != std::string::npos) {
+                    demand_err = "batch_index without dataset_cid: malformed demand paperwork";
+                }
+                if (demand_err) {
+                    const std::string eb = std::string("{\"error\":\"") + demand_err
+                        + "\",\"law\":\"DEF-427 demand admission (fail-closed, no work id consumed)\","
+                        + "\"ref\":\"docs/ECONOMIC_USEFULNESS_DESIGN.md\"}";
+                    const std::string er = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "
+                        + std::to_string(eb.size()) + "\r\nConnection: close\r\n\r\n" + eb;
+                    send(fd, er.c_str(), er.size(), 0);
+                    close(fd);
+                    return;
+                }
+                demand_class = demand_prov ? usefuldemand::DemandClass::PROVENANCED
+                            : (demand_bound ? usefuldemand::DemandClass::MODEL_BOUND
+                                            : usefuldemand::DemandClass::UNBOUND);
+            }
             std::uint64_t wid = g_next_work_id.fetch_add(1);
             // DEF-426: the duplicate-work GATE — ingested content is checked
             // against the canonical content registry (already SETTLED) and
@@ -642,25 +749,50 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                 const auto gate_cid = usefulwork::content_identity(n, ic);
                 const char* dup = nullptr;
                 std::uint64_t dup_wid = 0;
+                usefulwork::ContentId gate_cid_v2{};
                 {
                     std::lock_guard<std::mutex> lk(g_work_mutex);
+                    // DEF-427: a bound claim ALWAYS carries its v2 identity —
+                    // whichever dup law fires names it (the identity exists for
+                    // the submission, not merely for the settled registry)
+                    if (demand_bound)
+                        gate_cid_v2 = usefuldemand::content_identity_v2(n, ic, demand_model);
                     auto sit = g_content_settled.find(gate_cid);
                     if (sit != g_content_settled.end()) {
                         dup = "duplicate_work: content already settled";
                         dup_wid = sit->second;
-                    } else if (const WorkItem* infl = inflight_duplicate(n, ic)) {
-                        dup = "duplicate_inflight: identical content already queued";
-                        dup_wid = infl->id;
+                    } else if (demand_bound) {
+                        // DEF-427: the model-bound identity settles once too —
+                        // the same (n,A,B,MODEL) bytes are ONE computation no
+                        // matter which dataset claims them (dataset_cid is
+                        // deliberately NOT in the identity).
+                        auto s2 = g_content_settled_v2.find(gate_cid_v2);
+                        if (s2 != g_content_settled_v2.end()) {
+                            dup = "duplicate_work: model-bound content already settled (v2 identity)";
+                            dup_wid = s2->second;
+                        }
+                    }
+                    if (!dup) {
+                        if (const WorkItem* infl = inflight_duplicate(n, ic)) {
+                            dup = "duplicate_inflight: identical content already queued";
+                            dup_wid = infl->id;
+                        }
                     }
                 }
                 if (dup) {
                     char ch[65] = {};
                     for (int k = 0; k < 32; ++k) std::snprintf(ch + k*2, 3, "%02x", gate_cid[k]);
-                    const std::string eb = std::string("{\"error\":\"") + dup
+                    std::string eb = std::string("{\"error\":\"") + dup
                         + "\",\"content_identity\":\"" + ch
                         + "\",\"first_work_id\":" + std::to_string(dup_wid)
-                        + ",\"content_law\":\"sha256('HSMA/POUW/WORK-CONTENT/v1'||le32(n)||ic)\""
-                        + ",\"note\":\"the same (n,A,B) is ONE computation; re-fetch /result for the same answer, submit different inputs for new credit (DEF-426)\"}";
+                        + ",\"content_law\":\"sha256('HSMA/POUW/WORK-CONTENT/v1'||le32(n)||ic)\"";
+                    if (demand_bound) {
+                        char v2h[65];
+                        usefuldemand::cid_to_hex(gate_cid_v2, v2h);
+                        eb += std::string(",\"content_identity_v2\":\"") + v2h + "\""
+                            + ",\"content_law_v2\":\"sha256('HSMA/POUW/WORK-CONTENT/v2'||le32(n)||ic||model_cid)\"";
+                    }
+                    eb += ",\"note\":\"the same (n,A,B) is ONE computation; re-fetch /result for the same answer, submit different inputs for new credit (DEF-426/DEF-427)\"}";
                     const std::string er = "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nContent-Length: "
                         + std::to_string(eb.size()) + "\r\nConnection: close\r\n\r\n" + eb;
                     send(fd, er.c_str(), er.size(), 0);
@@ -675,6 +807,13 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                 has_in, std::move(Ain), std::move(Bin), tag_a, tag_b});
                 if (has_in) g_work_queue.back().ic = ic;
                 if (bind_model != 0) g_work_queue.back().model_id = bind_model;
+                // DEF-427: the demand paperwork rides the work record; the
+                // settlement site re-derives the class from the bytes.
+                g_work_queue.back().demand_declared = demand_declared;
+                g_work_queue.back().demand_model_cid = demand_model;
+                g_work_queue.back().demand_dataset_cid = demand_dataset;
+                g_work_queue.back().demand_batch_index = demand_index;
+                g_work_queue.back().demand_class = demand_class;
             }
             char wbuf[128];
             snprintf(wbuf, sizeof(wbuf),
@@ -710,6 +849,24 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                     [&]{ char h[65] = {}; for (int k = 0; k < 32; ++k) std::snprintf(h + k*2, 3, "%02x", ic[k]); return std::string(h); }().c_str(),
                     cpu_band ? ",\"backend\":\"cpu-fold-band (HSMA_TESTNET_CPU_FOLD; testnet receipt only)\"" : "");
                 body = tb;
+                // DEF-427: the demand classification rides the receipt — a 0-credit
+                // usefulness outcome must be OBSERVABLE at submission, not
+                // discovered at settlement.
+                {
+                    std::string ds = std::string(",\"demand_class\":\"")
+                        + usefuldemand::demand_class_name(demand_class) + "\"";
+                    const bool eligible = (g_demand_policy != "strict"
+                                           || demand_class == usefuldemand::DemandClass::PROVENANCED);
+                    ds += std::string(",\"useful_work_eligible\":") + (eligible ? "true" : "false")
+                        + std::string(",\"demand_policy\":\"") + g_demand_policy + "\"";
+                    if (demand_bound) {
+                        char v2h[65];
+                        usefuldemand::cid_to_hex(usefuldemand::content_identity_v2(n, ic, demand_model), v2h);
+                        ds += std::string(",\"content_identity_v2\":\"") + v2h + "\"";
+                    }
+                    ds += ",\"demand_law\":\"DEF-427 (P1/P2; docs/ECONOMIC_USEFULNESS_DESIGN.md)\"}";
+                    body = body.substr(0, body.size() - 1) + ds;
+                }
             }
             content_type = "application/json";
     } else if (method == "POST" && path == "/register_model") {
@@ -717,6 +874,74 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
         // a commitment and forgot it (the owned defect). Now: the commitment
         // lands in the live Registry, the opening (digest, r) is kept for the
         // dev-model admission path, and duplicates are REJECTED by the class.
+        // DEF-427 (P1): when the body carries {"n":..., "weights":a_hex}
+        // instead, the CONTENT-ADDRESSED registry is used:
+        //   model_cid = SHA256("HSMA/POUW/MODEL/v1" || le32(n) || a_bytes)
+        // Registration is IDEMPOTENT on content (the same weights ARE the
+        // same model — re-registration returns the same cid). Honest scope:
+        // registration is Sybil-open (anyone can register anything) — the
+        // commitment proves the weights bytes exist and are bound to the cid,
+        // NOT that the model is real or demanded (design doc §3).
+        const auto wpos = json_member_str(post_body, "\"weights\"");
+        const auto wnp = json_member_pos(post_body, "\"n\"");
+        if (wpos != std::string::npos) {
+            if (wnp == std::string::npos) {
+                body = "{\"error\":\"weights registration needs n (the layer shape binds the identity)\"}";
+                content_type = "application/json";
+            } else {
+                const unsigned wn = (unsigned)std::atoi(post_body.c_str() + wnp);
+                if (wn == 0 || wn > 256) {
+                    body = "{\"error\":\"n out of range: 1 <= n <= 256\"}";
+                    content_type = "application/json";
+                } else {
+                    auto hexbytes = [](const std::string& t, std::size_t start) -> std::vector<std::uint8_t> {
+                        std::vector<std::uint8_t> out;
+                        std::size_t i = start;
+                        auto hx = [](char c) -> int {
+                            if (c >= '0' && c <= '9') return c - '0';
+                            if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+                            if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+                            return -1; };
+                        while (i + 1 < t.size() && t[i] != '"') {
+                            const int hi = hx(t[i]), lo = hx(t[i + 1]);
+                            if (hi < 0 || lo < 0) { out.clear(); return out; }
+                            out.push_back((std::uint8_t)((hi << 4) | lo));
+                            i += 2;
+                        }
+                        return out;
+                    };
+                    auto wraw = hexbytes(post_body, wpos);
+                    const std::size_t need = (std::size_t)wn * wn * 32;
+                    if (wraw.size() != need) {
+                        body = "{\"error\":\"weights must be hex of n*n canonical 32-byte field elements\"}";
+                        content_type = "application/json";
+                    } else {
+                        const auto mcid = usefuldemand::model_identity(wn, wraw.data(), wraw.size());
+                        std::array<std::uint8_t, 32> whash{};
+                        digest::sha256(wraw.data(), wraw.size(), whash.data());
+                        bool fresh = false;
+                        {   std::lock_guard<std::mutex> lk(g_demand_mutex);
+                            fresh = g_demand_models.find(mcid) == g_demand_models.end();
+                            if (fresh) g_demand_models[mcid] = usefuldemand::RegisteredModel{wn, whash};
+                        }
+                        char mh[65], nh[65];
+                        usefuldemand::cid_to_hex(mcid, mh);
+                        for (int k = 0; k < 32; ++k) std::snprintf(nh + k*2, 3, "%02x", whash[k]);
+                        char rbuf[1024];
+                        std::snprintf(rbuf, sizeof(rbuf),
+                            "{\"model_cid\":\"%s\",\"weights_sha256\":\"%s\",\"n\":%u,"
+                            "\"registered\":true,\"fresh\":%s,"
+                            "\"law\":\"sha256('HSMA/POUW/MODEL/v1'||le32(n)||a_bytes) (DEF-427 P1)\","
+                            "\"honest_scope\":\"proves the weights bytes are bound to this cid; does NOT prove the model is real, trained, demanded, or that the registrar is accountable (Sybil-open until the P1.5 identity/bond step)\"}",
+                            mh, nh, wn, fresh ? "true" : "false");
+                        body = rbuf;
+                        content_type = "application/json";
+                    }
+                }
+            }
+        } else if (json_member_pos(post_body, "\"model_id\"") != std::string::npos) {
+        // (the legacy u64 dev path — kept for the Phase 6.20 admission
+        // route; the DEF-425-tolerant model_id lookup is unchanged)
         const auto idp = json_member_pos(post_body, "\"model_id\"");   // DEF-425: tolerant
         if (idp == std::string::npos) {
             body = "{\"error\":\"missing model_id\"}";
@@ -745,6 +970,135 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
             body = tmp;
             content_type = "application/json";
         }
+        } else {
+            body = "{\"error\":\"register with {\\\"model_id\\\":N} (the Phase-6.20 dev path) or {\\\"n\\\":N,\\\"weights\\\":a_hex} (the DEF-427 content-addressed P1 path)\"}";
+            content_type = "application/json";
+        }
+    } else if (method == "POST" && path == "/register_dataset") {
+        // DEF-427 (P2): the dataset commitment registry.
+        //   dataset_cid = SHA256("HSMA/POUW/DATASET/v1" || le32(n) || le64(count) || concat(batch_cid))
+        //   batch_cid  = SHA256("HSMA/POUW/BATCH/v1" || b_bytes)
+        // Registration law (fail-closed 400s): count >= 1, every batch n*n
+        // canonical field elements, and every batch commitment DISTINCT —
+        // duplicate batches would let identical input bytes buy fresh
+        // provenance at multiple indices (the index-replay hole).
+        // Honest scope: proves the inputs are bound to a committed list; does
+        // NOT prove the list is valuable demand (a Sybil can register a
+        // garbage dataset — P3's problem, design doc §4).
+        const auto dnp = json_member_pos(post_body, "\"n\"");
+        const auto bpos = json_member_pos(post_body, "\"batches\"");   // an ARRAY — position scan, not the string-value helper
+        if (dnp == std::string::npos || bpos == std::string::npos) {
+            body = "{\"error\":\"register with {\\\"n\\\":N,\\\"batches\\\":[b_hex,...]} (n*n canonical 32-byte field elements per batch)\"}";
+            content_type = "application/json";
+        } else {
+            const unsigned dn = (unsigned)std::atoi(post_body.c_str() + dnp);
+            if (dn == 0 || dn > 256) {
+                body = "{\"error\":\"n out of range: 1 <= n <= 256\"}";
+                content_type = "application/json";
+            } else {
+                // a tolerant scan for the hex items of the "batches" array
+                std::vector<std::vector<std::uint8_t>> raw_batches;
+                {
+                    std::size_t i = bpos;
+                    const std::size_t need = (std::size_t)dn * dn * 32;
+                    const std::size_t hexlen = need * 2;
+                    while (i + 1 < post_body.size()) {
+                        if (post_body[i] == '"') {
+                            // candidate string: scan for the closing quote
+                            std::size_t j = i + 1;
+                            bool clean = true;
+                            while (j < post_body.size() && post_body[j] != '"') {
+                                if (post_body[j] == '\\') { clean = false; break; }
+                                ++j;
+                            }
+                            if (!clean || j >= post_body.size()) break;
+                            if (j - i - 1 == hexlen) {
+                                std::vector<std::uint8_t> out;
+                                auto hx = [](char c) -> int {
+                                    if (c >= '0' && c <= '9') return c - '0';
+                                    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+                                    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+                                    return -1; };
+                                bool okb = true;
+                                for (std::size_t k = 0; k < need && okb; ++k) {
+                                    const int hi = hx(post_body[i + 1 + 2*k]);
+                                    const int lo = hx(post_body[i + 2 + 2*k]);
+                                    if (hi < 0 || lo < 0) okb = false;
+                                    else out.push_back((std::uint8_t)((hi << 4) | lo));
+                                }
+                                if (okb) raw_batches.push_back(std::move(out));
+                            }
+                            i = j + 1;
+                        } else {
+                            ++i;
+                        }
+                    }
+                }
+                const char* derr = nullptr;
+                if (raw_batches.empty()) derr = "batches must be a non-empty array of n*n canonical 32-byte-element hex strings";
+                if (!derr && raw_batches.size() > 4096) derr = "too many batches (cap 4096 per dataset)";
+                std::vector<usefulwork::ContentId> bcids;
+                if (!derr) {
+                    for (const auto& rb : raw_batches) {
+                        usefulwork::ContentId bc{};
+                        auto bch = usefuldemand::batch_commitment(rb.data(), rb.size());
+                        bc = bch;
+                        bcids.push_back(bc);
+                    }
+                    if (!usefuldemand::dataset_law_ok(bcids))
+                        derr = "dataset registration REJECTED: duplicate batch commitments (the index-replay hole — each batch must be distinct)";
+                }
+                if (derr) {
+                    // fail-closed: a malformed registration is a real 400 (an
+                    // error body with a 200 would be a lying receipt)
+                    const std::string eb = std::string("{\"error\":\"") + derr
+                        + "\",\"law\":\"DEF-427 P2 dataset registration (fail-closed)\"}";
+                    const std::string er = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "
+                        + std::to_string(eb.size()) + "\r\nConnection: close\r\n\r\n" + eb;
+                    send(fd, er.c_str(), er.size(), 0);
+                    close(fd);
+                    return;
+                } else {
+                    const auto dcid = usefuldemand::dataset_identity(dn, bcids);
+                    bool fresh = false;
+                    {   std::lock_guard<std::mutex> lk(g_demand_mutex);
+                        fresh = g_demand_datasets.find(dcid) == g_demand_datasets.end();
+                        if (fresh) g_demand_datasets[dcid] = usefuldemand::RegisteredDataset{dn, bcids};
+                    }
+                    char dh[65];
+                    usefuldemand::cid_to_hex(dcid, dh);
+                    char dbuf[1024];
+                    std::snprintf(dbuf, sizeof(dbuf),
+                        "{\"dataset_cid\":\"%s\",\"n\":%u,\"batches\":%zu,"
+                        "\"registered\":true,\"fresh\":%s,"
+                        "\"law\":\"sha256('HSMA/POUW/DATASET/v1'||le32(n)||le64(count)||concat(batch_cid)) (DEF-427 P2)\","
+                        "\"honest_scope\":\"proves inputs are bound to a committed distinct-batch list; does NOT prove the list is valuable demand (P3)\","
+                        "\"usage\":\"submit_gemm with model_cid+dataset_cid+batch_index\"}",
+                        dh, dn, bcids.size(), fresh ? "true" : "false");
+                    body = dbuf;
+                    content_type = "application/json";
+                }
+            }
+        }
+    } else if (method == "GET" && path == "/datasets") {
+        // DEF-427: the public dataset directory (the /models discovery analog).
+        std::string js;
+        {   std::lock_guard<std::mutex> lk(g_demand_mutex);
+            js = "{\"registry_size\":" + std::to_string(g_demand_datasets.size()) + ",\"datasets\":[";
+            bool first = true;
+            for (const auto& [dcid, ds] : g_demand_datasets) {
+                if (!first) js += ",";
+                first = false;
+                char dh[65];
+                usefuldemand::cid_to_hex(dcid, dh);
+                js += std::string("{\"dataset_cid\":\"") + dh + "\",\"n\":" + std::to_string(ds.n)
+                    + ",\"batches\":" + std::to_string(ds.batches.size()) + "}";
+                if (js.size() > 16384) { js += ",\"...\":\"truncated\""; break; }
+            }
+        }
+        js += "]}";
+        body = js;
+        content_type = "application/json";
     } else if (method == "GET" && path == "/models") {
         // Phase 6.20: the public model directory — the discovery layer.
         std::string js;
@@ -858,6 +1212,23 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
             (unsigned long long)ns.pool_content_dupes,
             ns.pool_pass ? "true" : "false");
         body = vb;
+        // DEF-427: the demand-policy receipt — a 0-credit usefulness event is
+        // REPORTED, never silent (the DEF-426 discipline at the economics layer).
+        {
+            char ds[640];
+            std::snprintf(ds, sizeof(ds),
+                ",\"demand\":{\"policy\":\"%s\",\"settled_provenanced\":%llu,"
+                "\"zero_unbound\":%llu,\"zero_unprovenanced\":%llu,\"zero_duplicate_v2\":%llu,"
+                "\"models_registered\":%zu,\"datasets_registered\":%zu,"
+                "\"law\":\"DEF-427 (P1/P2; docs/ECONOMIC_USEFULNESS_DESIGN.md)\"}}",
+                g_demand_policy.c_str(),
+                (unsigned long long)g_demand_settled_prov,
+                (unsigned long long)g_demand_zero_unbound,
+                (unsigned long long)g_demand_zero_unprov,
+                (unsigned long long)g_demand_zero_dupv2,
+                g_demand_models.size(), g_demand_datasets.size());
+            body = body.substr(0, body.size() - 1) + ds;
+        }
         content_type = "application/json";
     } else if (method == "GET" && path.rfind("/result/", 0) == 0) {
         // Phase 6.2: result lookup
