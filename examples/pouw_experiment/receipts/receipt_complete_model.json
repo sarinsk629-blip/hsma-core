@@ -1,0 +1,358 @@
+{
+ "experiment": "hsma_p12_complete_model_v1",
+ "timestamp_utc": "2026-12-24T08:43:04Z",
+ "node": "http://localhost:32233",
+ "software_commit": "679b8fd32e50",
+ "policy": "strict (--demand-policy strict; DEF-427 P1/P2 demand law)",
+ "model": {
+  "training_law": "IMPORTED from hsma_inference_settlement_experiment.py build_model_full \u2014 ONE training law, BOTH layers (not a copy)",
+  "architecture": "dense 65->65 (bias folded as feature 65) -> relu -> dense readout 65->10, readout zero-padded into the 65x65 claim shape",
+  "float_test_acc_full": 0.9622222222222222,
+  "int8_hidden_forward_acc": 0.9622222222222222,
+  "int8_FULL_model_test_acc": 0.9622222222222222,
+  "context_only": "LOCAL model context; the PoUW verification is exact field arithmetic",
+  "model_cid_hidden": "d28dab1bbf098d258ad6c5663adb3d0b1545a6d286b8652f56705c060ef14198",
+  "model_cid_readout": "f46eeccdd13d4de8dd8a5966bd5be057018d53f5975f04fda9c272dc89fcd209",
+  "model_cid_mirror_match": [
+   true,
+   true
+  ]
+ },
+ "datasets": {
+  "D1_real_batches": {
+   "dataset_cid": "e9ee64e66b70ef4082c4651fc93a679a1f30e247c1966bfaa8af2d7b26b40794",
+   "mirror": true,
+   "content": "REAL scikit-learn digits test windows"
+  },
+  "D2_derived_activations": {
+   "dataset_cid": "46d4ff5884c17546697e564899a7bc43045c4012260e2435bce933c499f2f957",
+   "mirror": true,
+   "content": "relu(layer-1 NODE-VERIFIED outputs), byte-exact; registered so the P2 law binds the layer-2 input identity"
+  }
+ },
+ "layer1_claims": [
+  {
+   "idx": 0,
+   "work_id": 1,
+   "verified": true,
+   "mirror": "4225/4225",
+   "linkage": true,
+   "chain_exact": true,
+   "macs_settled": 274625
+  },
+  {
+   "idx": 1,
+   "work_id": 2,
+   "verified": true,
+   "mirror": "4225/4225",
+   "linkage": true,
+   "chain_exact": true,
+   "macs_settled": 274625
+  },
+  {
+   "idx": 2,
+   "work_id": 3,
+   "verified": true,
+   "mirror": "4225/4225",
+   "linkage": true,
+   "chain_exact": true,
+   "macs_settled": 274625
+  },
+  {
+   "idx": 3,
+   "work_id": 4,
+   "verified": true,
+   "mirror": "4225/4225",
+   "linkage": true,
+   "chain_exact": true,
+   "macs_settled": 274625
+  },
+  {
+   "idx": 4,
+   "work_id": 5,
+   "verified": true,
+   "mirror": "4225/4225",
+   "linkage": true,
+   "chain_exact": true,
+   "macs_settled": 274625
+  },
+  {
+   "idx": 5,
+   "work_id": 6,
+   "verified": true,
+   "mirror": "4225/4225",
+   "linkage": true,
+   "chain_exact": true,
+   "macs_settled": 274625
+  },
+  {
+   "idx": 6,
+   "work_id": 7,
+   "verified": true,
+   "mirror": "4225/4225",
+   "linkage": true,
+   "chain_exact": true,
+   "macs_settled": 274625
+  },
+  {
+   "idx": 7,
+   "work_id": 8,
+   "verified": true,
+   "mirror": "4225/4225",
+   "linkage": true,
+   "chain_exact": true,
+   "macs_settled": 274625
+  },
+  {
+   "idx": 8,
+   "work_id": 9,
+   "verified": true,
+   "mirror": "4225/4225",
+   "linkage": true,
+   "chain_exact": true,
+   "macs_settled": 274625
+  },
+  {
+   "idx": 9,
+   "work_id": 10,
+   "verified": true,
+   "mirror": "4225/4225",
+   "linkage": true,
+   "chain_exact": true,
+   "macs_settled": 274625
+  }
+ ],
+ "layer2_claims": [
+  {
+   "idx": 0,
+   "work_id": 11,
+   "verified": true,
+   "mirror": "4225/4225",
+   "macs_settled": 274625
+  },
+  {
+   "idx": 1,
+   "work_id": 12,
+   "verified": true,
+   "mirror": "4225/4225",
+   "macs_settled": 274625
+  },
+  {
+   "idx": 2,
+   "work_id": 13,
+   "verified": true,
+   "mirror": "4225/4225",
+   "macs_settled": 274625
+  },
+  {
+   "idx": 3,
+   "work_id": 14,
+   "verified": true,
+   "mirror": "4225/4225",
+   "macs_settled": 274625
+  },
+  {
+   "idx": 4,
+   "work_id": 15,
+   "verified": true,
+   "mirror": "4225/4225",
+   "macs_settled": 274625
+  },
+  {
+   "idx": 5,
+   "work_id": 16,
+   "verified": true,
+   "mirror": "4225/4225",
+   "macs_settled": 274625
+  },
+  {
+   "idx": 6,
+   "work_id": 17,
+   "verified": true,
+   "mirror": "4225/4225",
+   "macs_settled": 274625
+  },
+  {
+   "idx": 7,
+   "work_id": 18,
+   "verified": true,
+   "mirror": "4225/4225",
+   "macs_settled": 274625
+  },
+  {
+   "idx": 8,
+   "work_id": 19,
+   "verified": true,
+   "mirror": "4225/4225",
+   "macs_settled": 274625
+  },
+  {
+   "idx": 9,
+   "work_id": 20,
+   "verified": true,
+   "mirror": "4225/4225",
+   "macs_settled": 274625
+  }
+ ],
+ "logits_report": [
+  {
+   "idx": 0,
+   "verified": true,
+   "mirror": "4225/4225",
+   "logits_exact": true,
+   "label_match": "63/65"
+  },
+  {
+   "idx": 1,
+   "verified": true,
+   "mirror": "4225/4225",
+   "logits_exact": true,
+   "label_match": "63/65"
+  },
+  {
+   "idx": 2,
+   "verified": true,
+   "mirror": "4225/4225",
+   "logits_exact": true,
+   "label_match": "63/65"
+  },
+  {
+   "idx": 3,
+   "verified": true,
+   "mirror": "4225/4225",
+   "logits_exact": true,
+   "label_match": "64/65"
+  },
+  {
+   "idx": 4,
+   "verified": true,
+   "mirror": "4225/4225",
+   "logits_exact": true,
+   "label_match": "64/65"
+  },
+  {
+   "idx": 5,
+   "verified": true,
+   "mirror": "4225/4225",
+   "logits_exact": true,
+   "label_match": "64/65"
+  },
+  {
+   "idx": 6,
+   "verified": true,
+   "mirror": "4225/4225",
+   "logits_exact": true,
+   "label_match": "63/65"
+  },
+  {
+   "idx": 7,
+   "verified": true,
+   "mirror": "4225/4225",
+   "logits_exact": true,
+   "label_match": "63/65"
+  },
+  {
+   "idx": 8,
+   "verified": true,
+   "mirror": "4225/4225",
+   "logits_exact": true,
+   "label_match": "63/65"
+  },
+  {
+   "idx": 9,
+   "verified": true,
+   "mirror": "4225/4225",
+   "logits_exact": true,
+   "label_match": "62/65"
+  }
+ ],
+ "mac_accounting": {
+  "settled_shape_macs_per_claim": 274625,
+  "layer1_settled_total": 2746250,
+  "layer2_settled_total": 2746250,
+  "layer2_semantic_macs_per_claim": 42250,
+  "note": "the settlement law pays the claimed SHAPE n^3; the readout's SEMANTIC work is 10x65x65 = 42,250 MACs (55 structural zero rows). Both numbers are recorded \u2014 a variable-shape claim type is the next protocol step."
+ },
+ "probes": {
+  "chain_tamper": {
+   "http_status": 400,
+   "verdict": "REJECTED 400, no work id consumed"
+  },
+  "duplicate": {
+   "http_status": 409,
+   "error": "duplicate_work: model-bound content already settled (v2 identity)",
+   "v2_matches_mirror": true
+  },
+  "wrong_model_paperwork": {
+   "http_status": 400,
+   "verdict": "REJECTED 400 (fail-closed)"
+  }
+ },
+ "pool_receipt": {
+  "pool": {
+   "has": true,
+   "size": 1,
+   "tier1_ok": 1,
+   "tier1_bad": 0,
+   "structure_bad": 0,
+   "unknown_work": 0,
+   "tier2_ran": 1,
+   "tier2_ok": 1,
+   "tier2_bad": 0,
+   "tier2_skipped_budget": 0,
+   "macs_spent": 274625,
+   "content_dupes": 0,
+   "pass": true
+  },
+  "demand": {
+   "policy": "strict",
+   "settled_provenanced": 20,
+   "zero_unbound": 0,
+   "zero_unprovenanced": 0,
+   "zero_duplicate_v2": 0,
+   "models_registered": 2,
+   "datasets_registered": 2,
+   "law": "DEF-427 (P1/P2; docs/ECONOMIC_USEFULNESS_DESIGN.md)"
+  }
+ },
+ "gates": [
+  {
+   "gate": "G1 layer-1 claims verified 4225/4225 + pre-activation linkage",
+   "pass": true
+  },
+  {
+   "gate": "G2 layer-2 claims verified 4225/4225",
+   "pass": true
+  },
+  {
+   "gate": "G3 every layer-2 input == relu(node-verified layer-1 output)",
+   "pass": true
+  },
+  {
+   "gate": "G4 logits elementwise-exact vs the integer oracle",
+   "pass": true
+  },
+  {
+   "gate": "G5 tampered layer-2 input was a hard 400 (P2 law)",
+   "pass": true
+  },
+  {
+   "gate": "G6 duplicate 409 with v2 mirror match",
+   "pass": true
+  },
+  {
+   "gate": "G7 pool receipt passes; demand counters match (settled_provenanced == 2x claims)",
+   "pass": true
+  }
+ ],
+ "verdict": "COMPLETE MODEL THROUGH PoUW: both layers' GEMMs node-verified with 4225/4225 mirror matches, the chain input derived EXACTLY from the node-verified layer-1 output, logits elementwise-exact vs the integer oracle, and the chain-input tamper rejected by the P2 law \u2014 the 'readout layer not submitted' gap is CLOSED.",
+ "honest_scope": {
+  "what_this_proves": "the model's FULL two-layer forward pass rides the claim path with every linear leg node-verified and the layer-2 input bound by the P2 provenance law (tamper = 400)",
+  "what_this_does_NOT_prove": "node-side CHAIN enforcement (b2 == relu(C1) is pinned client-side; enforcing it IN the node is the next protocol milestone, gated on independent review \u2014 docs/PROTOCOL_REVIEW_PACKET.md); softmax/attention legs (they exist as components + conformance, not on the external claim path); the model is demanded by anyone (P3); cross-node dedup (5.1-5.4); two machines",
+  "scope": "ONE solo node, strict policy; quantized accuracy is LOCAL model context",
+  "api_key": "REDACTED (policy: never stored or logged)"
+ },
+ "timing": {
+  "total_s": 189.1
+ }
+}

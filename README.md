@@ -5,11 +5,11 @@
 ### *Not a blockchain. Not a DAG. A new category of distributed ledger.*
 
 [![HSMA Gate](https://github.com/sarinsk629-blip/hsma-core/actions/workflows/gate.yml/badge.svg)](https://github.com/sarinsk629-blip/hsma-core/actions/workflows/gate.yml)
-[![Gate](https://img.shields.io/badge/gate-70%2F70_GREEN-brightgreen?style=for-the-badge)](https://github.com/sarinsk629-blip/hsma-core)
-[![Decisions](https://img.shields.io/badge/decisions-288-blue?style=for-the-badge)](docs/DECISIONS.md)
+[![Gate](https://img.shields.io/badge/gate-73%2F73_GREEN-brightgreen?style=for-the-badge)](https://github.com/sarinsk629-blip/hsma-core)
+[![Decisions](https://img.shields.io/badge/decisions-76-blue?style=for-the-badge)](docs/DECISIONS.md)
 [![Defects Owned](https://img.shields.io/badge/defects_owned-125-red?style=for-the-badge)](docs/DECISIONS.md)
-[![Laws](https://img.shields.io/badge/laws-329-orange?style=for-the-badge)](docs/DECISIONS.md)
-[![Headers](https://img.shields.io/badge/headers-41-blueviolet?style=for-the-badge)]
+[![Laws](https://img.shields.io/badge/laws-349-orange?style=for-the-badge)](docs/DECISIONS.md)
+[![Headers](https://img.shields.io/badge/headers-70-blueviolet?style=for-the-badge)]
 [![π_E](https://img.shields.io/badge/π_E-5,488B_tau_free_measured-brightgreen?style=for-the-badge)]
 [![License](https://img.shields.io/badge/license-MIT-green?style=for-the-badge)]
 
@@ -45,7 +45,7 @@ and entire epochs compress into a 5,488-byte recursive proof —
     cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
     cmake --build build --parallel 1
     
-    ./scripts/gate.sh                → GATE GREEN (70/70)
+    ./scripts/gate.sh                → GATE GREEN (73/73)
 
     # Start your node and join the network:
     ./build/epoch_node 31234 --seed 3.237.91.235:31233
@@ -65,9 +65,9 @@ cd hsma-core
 ```
 
 ```
-→ 43 golden headers generated (determinism-proven: two-run byte-identical)
-→ 77 conformance programs (70 ctest-registered — the gate runs everything it builds) — GATE GREEN
-→ GATE GREEN
+→ golden headers generated (determinism-proven: two-run byte-identical)
+→ 75 conformance programs (73 ctest-registered — the gate runs everything it builds) — GATE GREEN
+→ diag5 canonical-at-rest · diag6 ALL-OK
 ```
 
 > No external dependencies. No libraries. No trust required.
@@ -79,11 +79,12 @@ cd hsma-core
 | Milestone | Commit | Command | Expected |
 |-----------|--------|---------|----------|
 | **P7** | `9c26cd6` | `git checkout 9c26cd6 && ./scripts/gate.sh` | genuinely clean-first build of 76 programs, diag5 canonical-at-rest, diag6 ALL-OK, **69/69 ctest** — every conformance program the build makes is RUN |
-| **P8** | `main` HEAD | `./scripts/gate.sh` | **the four-pillar integration conformance (test_step72)** — one process, one epoch, every seam fail-closed: ceremony gates, configured-t threshold, order lock, content-bound fold, pi_E binding, **external-work settlement -> consensus voice**, MSSC finality; 77 programs, **70/70 ctest**; the committee law is ONE law and the 224/112 capstone boots |
+| **P8** | `7522f02` | `git checkout 7522f02 && ./scripts/gate.sh` | **the four-pillar integration conformance (test_step72)** — one process, one epoch, every seam fail-closed: ceremony gates, configured-t threshold, order lock, content-bound fold, pi_E binding, **external-work settlement -> consensus voice**, MSSC finality; 77 programs, **70/70 ctest**; the committee law is ONE law and the 224/112 capstone boots |
+| **P11** | `679b8fd` | `git checkout 679b8fd && ./scripts/gate.sh` | **the demand-law conformance (test_step75)** — the P1/P2 identities pinned against hardcoded pure-Python mirror fixtures, the registration laws, the strict settlement matrix, the demand admission over the REAL serve_request; **73/73 ctest** |
 | P6 | `b102628` | `git checkout b102628 && ./scripts/gate.sh` | 47/47 ctest (step70 among them); 69 programs built, 21 not yet ctest-registered (fixed in P7) |
 | P5 | `ba42658` | `git checkout ba42658 && ./scripts/gate.sh` | 46/46 ctest |
 
-Known limitations at P8: external PoUW settlement is now wired and machine-checked (verified external claims settle measured MACs, ride the header under the tail law, and move the stake-law consensus voice ONLY under cross-node digest agreement) — but the fleet-scale adversarial loop with real independent submitters (GAP-10's soak + fleet run), GAP-09's human audit, GAP-11's label sweep, and the interactive production DKG remain open. The deterministic-share committee derivation is testnet-honest scope.
+Known limitations at P12 (owned, stated, not hidden): the cross-node content registry (T3 double-count) and the restart window stay OPEN until the 5.1-5.4 fleet path lands WITH independent protocol review (docs/PROTOCOL_REVIEW_PACKET.md is the reviewer's entry point); registration is honestly Sybil-open until the P1.5 identity/bond step; authenticated external demand (P3) is design space; the fleet-scale adversarial loop with real independent submitters (GAP-10's soak + fleet run), GAP-09's human audit, GAP-11's label sweep, the interactive production DKG, and the two-PHYSICAL-machine operator run remain open — the strongest result so far is the two-process two-operator rehearsal on one host. The deterministic-share committee derivation is testnet-honest scope.
 
 ---
 
@@ -98,15 +99,18 @@ Known limitations at P8: external PoUW settlement is now wired and machine-check
 **Consensus weight derives from verified matrix multiplications** — not wasted energy, not capital.
 
 ```
-128³ GEMM = 2,097,152 MACs
-verifies in ~1,216 bytes
-O(log N) verifier work
+claim band 64 < n ≤ 256 (external submit; n=65 claim = 274,625 MACs)
+O(log N) verifier work — sum-check, no re-execution
+DUP-PROOF: content identity settles once (DEF-426)
+DEMAND LAW: registered model + dataset provenance (DEF-427)
 ```
 
 - Whole-GEMM sum-check reduction (Theorem-proven)
 - Aggregate verify: **3.0× speedup** (= N, scales to 224×)
 - External submission mode with Pedersen binding
 - The grinding cost: ~2²⁵³
+- **THE ARITHMETIC IS EXACT FIELD ARITHMETIC (F_p), NOT FLOATING POINT** — AI layers ride int8-quantized weights over integer inputs, so the field computation IS the model's true integer forward pass (the receipts link every output element to the model's pre-activations). This is deliberately NOT an FP16/FP32 GPU benchmark and must not be read as one; the measured economics live in `examples/pouw_experiment/` (benchmark receipt)
+- **THE COMPLETE TWO-LAYER MODEL RIDES THE CLAIM PATH** (P12): layer-1 GEMM proven → ReLU derived exactly from the verified output → layer-2 (readout) GEMM proven → logits validated against the integer oracle — the "readout layer not submitted" gap of the first inference experiment is CLOSED (receipt_complete_model.json)
 - The liveness layer is SIGNED (DEF-410): uptime receipts verify with ONE pairing against the claimed member's roster key, and the ledger credit is bounded by the RECEIVER's clock — a signature proves who attests, never how often
 
 </td>
@@ -508,6 +512,7 @@ hsma-core/
 | **P10 production** | **Duplicate-work resistance (DEF-426, the content law)** — the Dec-2026 audit's central exploit owned: the canonical workload identity `SHA256("HSMA/POUW/WORK-CONTENT/v1"‖le32(n)‖ic)` settles ONCE across work ids, epochs and mint paths (process-persistent; the epoch reset no longer reopens the replay hole), enforced at the submit gate (409), the settlement law (0 credit, logged) and the pool audit (`content_dupes` reported); legitimate repeated inference (same model, new inputs) is untouched and now IS the experiment (30 distinct real-image batches); test_step74 pins it fail-closed; threat model + two-machine operator test: `docs/POUW_THREAT_MODEL.md`, `docs/TWO_MACHINE_TEST.md` | ✅ |
 | **P10-followup** | **The audit's Part B question answered EMPIRICALLY + the usefulness rule designed** — the trivial-mutation probe (9 claims × 0.0237%-changed inputs) earned **90.0% of an epoch's credit** on a live node while the 409 control held: `unique computation != useful AI computation`, MEASURED (`receipt_trivial_mutation_probe.json`, threat-model entry T5); the economic usefulness rule DESIGNED, not implemented (`docs/ECONOMIC_USEFULNESS_DESIGN.md`: P1 registered-model binding → P2 dataset provenance → P3 authenticated demand; similarity metrics rejected with reasons; cross-node dedup sequenced 5.1 cid-in-decree → 5.2 boot rebuild → 5.3 header commitment → 5.4 network once-only — no token/reward until then, per the audit's guardrail); two-operator rehearsal v2 on the strengthened topology (B's own key, distinct endpoint, B's node PEERED to A's, B1–B5 all PASS, `receipt_two_operator_rehearsal.json`) — honestly still a rehearsal, the two-host run remains the milestone; the review's six-vs-seven gates doc bug fixed; gate GREEN 72/72 | ✅ |
 | **P11 production** | **The P1/P2 demand law IMPLEMENTED (DEF-427) — the audit's priority 1**: registered-model binding + dataset provenance at the WORK layer (decree payload untouched — the reviewer's independent-review caution honored); the identities are content-addressed and Python-mirror-pinned (`model_cid`, `dataset_cid`, `cid_v2` — the dataset EXCLUDED from the identity: re-provenancing identical bytes cannot mint a fresh identity, probed live); `--demand-policy strict|open` — a LOUD flag (boot log + /api + every receipt), default open (the DEF-426 law unchanged); strict pays n³ ONLY for model-bound + provenanced claims and every 0 names its reason (USEFULNESS_UNBOUND / USEFULNESS_UNPROVENANCED / DUPLICATE_CONTENT_V2); forged paperwork is a hard 400 with no work id consumed; the settlement site RE-DERIVES the class from verifier-held bytes; registration is honestly Sybil-open (the `honest_scope` field states what the commitments do NOT prove — the audit's "define it" instruction in the API itself); test_step75 pins it fail-closed incl. hardcoded Python-mirror fixtures; the live receipt `receipt_p12_demand_policy.json`: **FARMING CLOSED, 5/5 gates** — mutations/unbound/re-provenancing settle 0 while 10/10 legitimate provenanced claims settle full; P1.5 (registration stake), P3 (authenticated demand), 5.1-5.4 (cross-node) stay the owned deferred path | ✅ |
+| **P12 production** | **The COMPLETE MODEL through PoUW + the MEASURED economics — the reviewer's "prove one complete small model first" directive**: the two-layer net's FULL forward pass rides the claim path — layer-1 GEMM proven (provenanced, strict policy) → ReLU derived EXACTLY from the verified field output → layer-2 readout GEMM proven (the first inference experiment's "readout layer not submitted" gap CLOSED) → logits validated elementwise against the pure-Python integer oracle AND against the labels; a tampered layer-2 input is rejected by the P2 provenance law (400) and the duplicate probes hold (409, v2 mirror); `receipt_complete_model.json` — PLUS the first measured ECONOMICS table (`receipt_pouw_benchmark.json`: client encode / node verify latency / pure-Python auditor cost / claim bytes / settle latency at n=65 and n=96/128 on the CPU band, honestly labeled field-arithmetic-not-FP) — PLUS `docs/POUW_COMPARATIVE_ANALYSIS.md` (Bittensor/Golem/Render/zkML positioned honestly: what is shared, what is distinctive, what is NOT novel) and `docs/PROTOCOL_REVIEW_PACKET.md` (the independent reviewer's packet for the deferred 5.1-5.4 fleet path: the decree payload, the epoch commitments, the agreement gates, the planned diffs, the review questions) | ✅ |
 | **Next** | The 6.18 headline (block-sharded 10,000³ on the GPU fleet — scale, not design), node wiring for attention/model-admission workloads, the P1-13 epoch-scale fold instantiation, the P3 224-node fleet soak, THEN the two-host two-operator run, the P1.5 registration-stake step and the 5.1 cid-in-decree fleet path of `docs/ECONOMIC_USEFULNESS_DESIGN.md` (with the independent protocol review the audit requires) | 🔜 |
 
 ---

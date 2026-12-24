@@ -174,7 +174,10 @@ replayed against the running node and must return 409 — verdict gate G7.
    random GEMM, re-provenancing) while the legitimate pattern pays full.
    Residual: Sybil registration (P1.5/P3) and the node-local registry scope
    (T3). Designed + implemented at the work layer; the decree-payload and
-   epoch-commitment changes stay deferred (§5, independent review).
+   epoch-commitment changes stay deferred (§5, independent review). The P12
+   complete-model receipt extends the evidence to a TWO-LAYER chain: the
+   layer-2 input (relu of the verified layer-1 output) is bound by the same
+   P2 law — a tampered chain input is a hard 400 with no work id consumed.
 1. **Restart window (T2 residual).** The content registry is process-lifetime.
    A node restart wipes it; the claim-decree history in the accumulator is the
    tamper-evident record of what settled, but the pre-DEF-426-style re-credit
@@ -197,6 +200,19 @@ replayed against the running node and must return 409 — verdict gate G7.
    runs only when the MAC budget allows (measured rung); the pool audit's
    identity tier still covers every claim, but recompute-based independence at
    the anchor band is the operator's own job until the GPU fleet cross-verifies.
+5. **Layer-chain enforcement is CLIENT-pinned (P12 boundary, not a new hole).**
+   The complete-model receipt derives the layer-2 input from the NODE-VERIFIED
+   layer-1 output and registers it as a derived dataset, so the P2 law binds
+   the input identity — but the chain EQUALITY (b2 == relu(verified C1)) is
+   asserted by the experiment client, not enforced inside the node. A claim
+   whose input happens to equal the committed derived batch is accepted by the
+   CURRENT law even if the submitter never ran layer 1. Enforcing the chain at
+   the node ("this claim's input was the verified output of THAT prior claim")
+   touches the decree-payload law — it is review packet item 3-adjacent and is
+   deliberately deferred to the 5.x path with independent protocol review
+   (docs/PROTOCOL_REVIEW_PACKET.md). Stated here so no receipt can be read as
+   more than it is: every linear leg is proven, the chain is bound by the
+   provenance law, and the chain equality is pinned, not enforced.
 
 ## 5. The fleet upgrade path (design, not yet code)
 

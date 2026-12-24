@@ -130,11 +130,13 @@ def independent_gemm_modp(Bm, Am, n):
     return C
 
 # ---------------------------------------------------------------- the model law
-def build_model(seed_w=42, epochs=80, lr=0.01, batch=32):
+def build_model_full(seed_w=42, epochs=80, lr=0.01, batch=32):
     """Train a small dense net on the REAL digits dataset (RAW integer-valued
     pixel inputs 0..16 + bias 1 — the SAME inputs the field matrix carries, so
     the submitted GEMM is the model's true forward pass); return the trained
-    first layer (65x65), its int8 quantization, and the split.
+    first layer (65x65), its int8 quantization, the split, AND the trained
+    readout layer W2 (P12 complete-model experiment: BOTH layers must ride the
+    SAME training law — one law, not a copy).
     LOCAL CONTEXT ONLY - the float training never substitutes for field checks."""
     digits = load_digits()
     X = digits.data.astype(np.float64)          # 1797 x 64, integer pixels 0..16
@@ -172,6 +174,14 @@ def build_model(seed_w=42, epochs=80, lr=0.01, batch=32):
     W1q = np.clip(np.round(W1 / maxabs * 127), -127, 127).astype(np.int64)
     _, _, logits_q = fwd(W1q.astype(np.float64), W2, Xte65)
     acc_quant = float((logits_q.argmax(1) == yte).mean())
+    return W1q, maxabs, acc_float, acc_quant, Xte65, yte, W2
+
+def build_model(seed_w=42, epochs=80, lr=0.01, batch=32):
+    """The 30-claim experiment's EXACT signature (unchanged for every existing
+    importer — p12_demand_experiment.py et al.): the same ONE training law,
+    minus the readout layer."""
+    W1q, maxabs, acc_float, acc_quant, Xte65, yte, _W2 = build_model_full(
+        seed_w=seed_w, epochs=epochs, lr=lr, batch=batch)
     return W1q, maxabs, acc_float, acc_quant, Xte65, yte
 
 # ---------------------------------------------------------------- the node client

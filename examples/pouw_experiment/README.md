@@ -246,7 +246,47 @@ demanded (registration is Sybil-open — the P1.5 identity/bond step), that the
 dataset is valuable demand (P3), cross-node dedup (T3 — the 5.1-5.4 fleet path,
 pending the independent protocol review), or two-machine operation.
 
-## Honest reading of "independent"
+## Actual results — the COMPLETE-MODEL run (2026-12-24, one host, `--demand-policy strict`)
+
+`receipt_complete_model.json` — the external review's directive ("prove one
+complete small model first... prove the whole computation, not just isolated
+matrix multiplications") executed on the live claim path. The first inference
+experiment said honestly "readout layer not submitted"; THIS run closes that:
+
+| Evidence | Result |
+|---|---|
+| Model | the SAME trained net as the 30-claim run (ONE training law, imported via `build_model_full` — determinism re-verified: float/quant acc match the recorded receipt bit-for-bit), now with BOTH layers riding the law: hidden W1q + readout W2q (int8, zero-padded into the 65x65 claim shape) |
+| Layer-1 claims | 10/10 node-verified with 4225/4225 pure-Python mirror matches AND pre-activation linkage (every output element == the model's integer pre-activation) |
+| The chain | layer-2's input A = relu(C1) derived from the NODE-VERIFIED result matrix (not the client prediction — the two are asserted equal per element); registered as derived dataset D2 so the P2 law binds the layer-2 input identity |
+| Layer-2 claims | 10/10 node-verified with 4225/4225 mirror matches; logits rows elementwise-exact vs the integer oracle |
+| Tamper probe | ONE byte of the layer-2 input flipped, claiming D2 → **400, no work id consumed** — the P2 provenance law IS the chain-input enforcement today |
+| Duplicate probe | L1[0] exact bytes again → **409**, v2 == mirror |
+| Wrong-model probe | the readout GEMM submitted under the HIDDEN model's paperwork → **400 (fail-closed)** |
+| MAC accounting | settled shape = 274,625/claim; the readout's SEMANTIC work = 42,250 MACs (55 structural zero rows) — BOTH recorded; variable-shape claims are the next protocol step |
+| Verdict | **COMPLETE MODEL THROUGH PoUW — 7/7 gates PASS** (the receipt's honest_scope names what it does NOT prove: node-side chain enforcement is the review-gated protocol step — `docs/PROTOCOL_REVIEW_PACKET.md`) |
+
+## Actual results — the MEASURED ECONOMICS (2026-12-24, one host, CPU band)
+
+`receipt_pouw_benchmark.json` — the review's economics table, measured not
+estimated, at claim sizes n = 65 / 96 / 128 (n³ = 274,625 / 884,736 / 2,097,152
+MACs per claim), open policy (this measures the MACHINERY, not demand):
+
+| Metric | What the receipt records |
+|---|---|
+| submit encode | client-side field-encoding time for both operands |
+| wire bytes | the actual POST body (both n×n matrices, hex) |
+| verify latency | submit → DONE (the sum-check verification as the caller experiences it, incl. queue/fold pacing) |
+| verifier MAC rate | n³ / verify latency (MACs cleared per second) |
+| auditor cost | ONE pure-Python independent mod-p GEMM recompute per size (single thread) + its MAC rate — the independent auditor's price |
+| result payload | the verified C matrix size on /result |
+
+THE HONESTY LINE (the review's own distinction, adopted verbatim): this is
+EXACT FIELD ARITHMETIC (F_p) on CPU — NOT an FP16/FP32 GPU benchmark, and it
+must not be read as one. These numbers answer "what does VERIFICATION cost
+relative to COMPUTE", not "how fast is inference vs a GPU cloud". The
+sum-check proof's transport size at claim scale is not yet exposed on the API
+(it rides the epoch fold; its accounting lands with the P1-13 fold
+instantiation) — the receipt says so instead of guessing.
 
 ## Honest reading of "independent"
 

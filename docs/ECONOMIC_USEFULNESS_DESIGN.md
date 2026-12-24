@@ -162,6 +162,20 @@ the constants stay with the operator via the policy flag, not hardcoded):
   (shipped, measured: the p12 receipt's F2). A diminished-credit exploration
   tier remains an OPERATOR DECISION this design deliberately does not pick.
 
+**The derived-dataset pattern (P12, measured live).** The complete-model run
+(`complete_model_experiment.py`, `receipt_complete_model.json`) registers a
+SECOND dataset whose batches are not raw data but DERIVED activations: the
+elementwise ReLU of the layer-1 claim's NODE-VERIFIED output matrix. The P2
+law binds it unchanged — the dataset commitment proves the layer-2 claim's
+input equals the committed derived batch, which is exactly the chain-input
+identity the multi-layer story needs. What it proves: a tampered or invented
+layer-2 input is a hard 400 (probed live — one flipped byte, no work id
+consumed) and the wrong-model paperwork fails closed (400). What it does NOT
+prove: that the submitter actually RAN layer 1 — the chain equality
+(b2 == relu(verified C1)) is pinned client-side in the receipt; node-side
+chain enforcement is the 5.x protocol step, review-gated
+(docs/PROTOCOL_REVIEW_PACKET.md), and recorded as threat-model residual #5.
+
 ## 5. The cross-node accounting rule (M2's dedup, extending POUW_THREAT_MODEL §5)
 
 The audit's central remaining weakness: `g_content_settled` is node-local.
@@ -225,9 +239,13 @@ parallel after 5.1, since both need the decree payload extended anyway.
 | Its live receipt (9 mutations × 0.0237% → full credit) | `examples/pouw_experiment/receipts/receipt_trivial_mutation_probe.json` |
 | The P1/P2 live experiment (strict policy) | `examples/pouw_experiment/p12_demand_experiment.py` |
 | Its live receipt (FARMING CLOSED — 5/5 gates PASS) | `examples/pouw_experiment/receipts/receipt_p12_demand_policy.json` |
+| The COMPLETE-MODEL run (P12: both layers proven, derived-dataset chain, tamper/dup/wrong-model probes) | `examples/pouw_experiment/complete_model_experiment.py` + `receipts/receipt_complete_model.json` |
+| The measured verification economics (n = 65/96/128; field arithmetic, not FP) | `examples/pouw_experiment/pouw_benchmark.py` + `receipts/receipt_pouw_benchmark.json` |
 | The P1/P2 law + identities (Python-mirrorable) | `include/hsma/usefuldemand.hpp` |
 | Conformance (fail-closed, cross-language fixtures) | `conformance/test_step75_demand_policy.cpp` |
 | Exact-duplicate resistance (the working part) | `conformance/test_step74_duplicate_work.cpp`, DEF-426 |
-| Threat model (T1-T5, residual exposure) | `docs/POUW_THREAT_MODEL.md` |
+| Threat model (T1-T5, residual exposure incl. client-pinned chain enforcement) | `docs/POUW_THREAT_MODEL.md` |
+| The independent protocol reviewer's packet (5.1-5.4, Q1-Q4) | `docs/PROTOCOL_REVIEW_PACKET.md` |
+| Honest landscape positioning (Bittensor/Golem/Render/Flux/zkML) | `docs/POUW_COMPARATIVE_ANALYSIS.md` |
 | Two-operator test procedure | `docs/TWO_MACHINE_TEST.md` |
 | Node-local registry scope (the audit's point 2, in-code) | `include/hsma/explorer.hpp` (the DEF-426/427 registry block) |
