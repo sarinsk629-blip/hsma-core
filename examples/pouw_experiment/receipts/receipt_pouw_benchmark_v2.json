@@ -1,0 +1,347 @@
+{
+ "experiment": "hsma_p13_pouw_benchmark_v2",
+ "timestamp_utc": "2026-12-28T14:08:35Z",
+ "node": "http://localhost:33233",
+ "software_commit": "0a4a5ff923c7",
+ "backend": "solo node, CPU receipt band (HSMA_TESTNET_CPU_FOLD=1), open policy",
+ "milestone": "P13 (CA-R403): proof-generation cost, proof size and verification cost measured SEPARATELY",
+ "honesty": {
+  "arithmetic": "EXACT FIELD ARITHMETIC (F_p) on CPU \u2014 NOT an FP16/FP32 GPU benchmark; the numbers answer what VERIFICATION costs relative to COMPUTE, not inference speed vs a GPU cloud",
+  "proof_wire_size": "the STRUCTURAL size is measured (proof_struct_bytes); the claim proof's WIRE serialization still rides the epoch fold (P1-13) \u2014 the transport accounting is stated as not-yet-exposed, not guessed (CA-R400/CA-R403)",
+  "verify_latency_includes": "queue + fold pacing at k=10 claims/epoch on one solo node; the INTERNAL breakdown excludes it",
+  "honest_finding": "at these CPU-band sizes the dominant verification cost is the dominant_cost field per size \u2014 the proof path has not yet demonstrated an economic advantage over plain recomputation at SMALL scales; that question is owned, not avoided"
+ },
+ "summary_by_n": {
+  "65": {
+   "macs_per_claim": 274625,
+   "claims": 3,
+   "verified": 3,
+   "median_verify_latency_s": 1.244,
+   "median_verifier_mac_rate": 220795,
+   "wire_bytes_median": 540822,
+   "result_matrix_bytes": 135200,
+   "auditor_cpu_s": 0.05,
+   "auditor_mac_rate": 5581938,
+   "auditor_match_modp": true,
+   "proof_economics": {
+    "gemm_recompute_ms_median": 21.876,
+    "prove_ms_median": 352.528,
+    "verify_crypto_ms_median": 351.532,
+    "proof_struct_bytes": 512,
+    "proof_rounds": 7,
+    "dominant_cost": "proof_generation"
+   }
+  },
+  "96": {
+   "macs_per_claim": 884736,
+   "claims": 3,
+   "verified": 3,
+   "median_verify_latency_s": 2.122,
+   "median_verifier_mac_rate": 416953,
+   "wire_bytes_median": 1179670,
+   "result_matrix_bytes": 294912,
+   "auditor_cpu_s": 0.15,
+   "auditor_mac_rate": 5742228,
+   "auditor_match_modp": true,
+   "proof_economics": {
+    "gemm_recompute_ms_median": 70.615,
+    "prove_ms_median": 769.91,
+    "verify_crypto_ms_median": 772.878,
+    "proof_struct_bytes": 512,
+    "proof_rounds": 7,
+    "dominant_cost": "proof_generation"
+   }
+  },
+  "128": {
+   "macs_per_claim": 2097152,
+   "claims": 3,
+   "verified": 3,
+   "median_verify_latency_s": 3.394,
+   "median_verifier_mac_rate": 617942,
+   "wire_bytes_median": 2097175,
+   "result_matrix_bytes": 524288,
+   "auditor_cpu_s": 0.36,
+   "auditor_mac_rate": 5806355,
+   "auditor_match_modp": true,
+   "proof_economics": {
+    "gemm_recompute_ms_median": 166.087,
+    "prove_ms_median": 1352.225,
+    "verify_crypto_ms_median": 1375.708,
+    "proof_struct_bytes": 512,
+    "proof_rounds": 7,
+    "dominant_cost": "proof_generation"
+   }
+  }
+ },
+ "per_claim": [
+  {
+   "n": 65,
+   "claim": 0,
+   "work_id": 1,
+   "verified": true,
+   "submit_encode_s": 0.0018,
+   "wire_bytes": 540822,
+   "submit_rtt_s": 0.0099,
+   "verify_latency_s": 1.039,
+   "result_matrix_bytes": 135200,
+   "proof": {
+    "bound_to_claim": true,
+    "gemm_recompute_ms": 22.678,
+    "prove_ms": 355.209,
+    "verify_ms": 353.823,
+    "proof_struct_bytes": 512,
+    "proof_rounds": 7,
+    "decomposition_ok": true,
+    "proof_work_total_ms": 731.71
+   },
+   "auditor_cpu_s": 0.05,
+   "auditor_match_modp": true,
+   "verifier_mac_rate": 264289,
+   "auditor_mac_rate": 5581938
+  },
+  {
+   "n": 65,
+   "claim": 1,
+   "work_id": 2,
+   "verified": true,
+   "submit_encode_s": 0.0018,
+   "wire_bytes": 540822,
+   "submit_rtt_s": 0.0093,
+   "verify_latency_s": 1.244,
+   "result_matrix_bytes": 135200,
+   "proof": {
+    "bound_to_claim": true,
+    "gemm_recompute_ms": 21.876,
+    "prove_ms": 352.528,
+    "verify_ms": 351.532,
+    "proof_struct_bytes": 512,
+    "proof_rounds": 7,
+    "decomposition_ok": true,
+    "proof_work_total_ms": 725.936
+   },
+   "auditor_cpu_s": null,
+   "auditor_match_modp": null,
+   "verifier_mac_rate": 220795,
+   "auditor_mac_rate": null
+  },
+  {
+   "n": 65,
+   "claim": 2,
+   "work_id": 3,
+   "verified": true,
+   "submit_encode_s": 0.0018,
+   "wire_bytes": 540822,
+   "submit_rtt_s": 0.0094,
+   "verify_latency_s": 1.246,
+   "result_matrix_bytes": 135200,
+   "proof": {
+    "bound_to_claim": true,
+    "gemm_recompute_ms": 21.756,
+    "prove_ms": 350.031,
+    "verify_ms": 350.852,
+    "proof_struct_bytes": 512,
+    "proof_rounds": 7,
+    "decomposition_ok": true,
+    "proof_work_total_ms": 722.639
+   },
+   "auditor_cpu_s": null,
+   "auditor_match_modp": null,
+   "verifier_mac_rate": 220352,
+   "auditor_mac_rate": null
+  },
+  {
+   "n": 96,
+   "claim": 0,
+   "work_id": 4,
+   "verified": true,
+   "submit_encode_s": 0.0041,
+   "wire_bytes": 1179670,
+   "submit_rtt_s": 0.0225,
+   "verify_latency_s": 2.125,
+   "result_matrix_bytes": 294912,
+   "proof": {
+    "bound_to_claim": true,
+    "gemm_recompute_ms": 70.933,
+    "prove_ms": 769.91,
+    "verify_ms": 772.053,
+    "proof_struct_bytes": 512,
+    "proof_rounds": 7,
+    "decomposition_ok": true,
+    "proof_work_total_ms": 1612.896
+   },
+   "auditor_cpu_s": 0.15,
+   "auditor_match_modp": true,
+   "verifier_mac_rate": 416279,
+   "auditor_mac_rate": 5742228
+  },
+  {
+   "n": 96,
+   "claim": 1,
+   "work_id": 5,
+   "verified": true,
+   "submit_encode_s": 0.0046,
+   "wire_bytes": 1179670,
+   "submit_rtt_s": 0.019,
+   "verify_latency_s": 1.979,
+   "result_matrix_bytes": 294912,
+   "proof": {
+    "bound_to_claim": true,
+    "gemm_recompute_ms": 70.615,
+    "prove_ms": 783.662,
+    "verify_ms": 772.878,
+    "proof_struct_bytes": 512,
+    "proof_rounds": 7,
+    "decomposition_ok": true,
+    "proof_work_total_ms": 1627.155
+   },
+   "auditor_cpu_s": null,
+   "auditor_match_modp": null,
+   "verifier_mac_rate": 447040,
+   "auditor_mac_rate": null
+  },
+  {
+   "n": 96,
+   "claim": 2,
+   "work_id": 6,
+   "verified": true,
+   "submit_encode_s": 0.0038,
+   "wire_bytes": 1179670,
+   "submit_rtt_s": 0.019,
+   "verify_latency_s": 2.122,
+   "result_matrix_bytes": 294912,
+   "proof": {
+    "bound_to_claim": true,
+    "gemm_recompute_ms": 70.518,
+    "prove_ms": 763.867,
+    "verify_ms": 774.664,
+    "proof_struct_bytes": 512,
+    "proof_rounds": 7,
+    "decomposition_ok": true,
+    "proof_work_total_ms": 1609.049
+   },
+   "auditor_cpu_s": null,
+   "auditor_match_modp": null,
+   "verifier_mac_rate": 416953,
+   "auditor_mac_rate": null
+  },
+  {
+   "n": 128,
+   "claim": 0,
+   "work_id": 7,
+   "verified": true,
+   "submit_encode_s": 0.0075,
+   "wire_bytes": 2097175,
+   "submit_rtt_s": 0.0343,
+   "verify_latency_s": 3.394,
+   "result_matrix_bytes": 524288,
+   "proof": {
+    "bound_to_claim": true,
+    "gemm_recompute_ms": 166.087,
+    "prove_ms": 1352.225,
+    "verify_ms": 1375.708,
+    "proof_struct_bytes": 512,
+    "proof_rounds": 7,
+    "decomposition_ok": true,
+    "proof_work_total_ms": 2894.02
+   },
+   "auditor_cpu_s": 0.36,
+   "auditor_match_modp": true,
+   "verifier_mac_rate": 617942,
+   "auditor_mac_rate": 5806355
+  },
+  {
+   "n": 128,
+   "claim": 1,
+   "work_id": 8,
+   "verified": true,
+   "submit_encode_s": 0.007,
+   "wire_bytes": 2097175,
+   "submit_rtt_s": 0.0326,
+   "verify_latency_s": 3.061,
+   "result_matrix_bytes": 524288,
+   "proof": {
+    "bound_to_claim": true,
+    "gemm_recompute_ms": 165.534,
+    "prove_ms": 1354.415,
+    "verify_ms": 1409.365,
+    "proof_struct_bytes": 512,
+    "proof_rounds": 7,
+    "decomposition_ok": true,
+    "proof_work_total_ms": 2929.314
+   },
+   "auditor_cpu_s": null,
+   "auditor_match_modp": null,
+   "verifier_mac_rate": 685070,
+   "auditor_mac_rate": null
+  },
+  {
+   "n": 128,
+   "claim": 2,
+   "work_id": 9,
+   "verified": true,
+   "submit_encode_s": 0.0066,
+   "wire_bytes": 2097175,
+   "submit_rtt_s": 0.0339,
+   "verify_latency_s": 4.12,
+   "result_matrix_bytes": 524288,
+   "proof": {
+    "bound_to_claim": true,
+    "gemm_recompute_ms": 166.853,
+    "prove_ms": 1345.927,
+    "verify_ms": 1365.338,
+    "proof_struct_bytes": 512,
+    "proof_rounds": 7,
+    "decomposition_ok": true,
+    "proof_work_total_ms": 2878.118
+   },
+   "auditor_cpu_s": null,
+   "auditor_match_modp": null,
+   "verifier_mac_rate": 508968,
+   "auditor_mac_rate": null
+  }
+ ],
+ "node_log": {
+  "settled_macs_total_run": 9769539
+ },
+ "gates": [
+  {
+   "gate": "G1 every claim node-verified",
+   "pass": true
+  },
+  {
+   "gate": "G2 auditor recompute matches at every size",
+   "pass": true
+  },
+  {
+   "gate": "G3 proof_metrics bound to each claim (work_id match)",
+   "pass": true
+  },
+  {
+   "gate": "G4 the internal decomposition is non-empty (each component > 0)",
+   "pass": true
+  }
+ ],
+ "verdict": "MEASURED SEPARATELY: the verifier's GEMM recompute, the sum-check generation and the crypto verification are now distinct numbers per size, bound to each claim \u2014 the economics table the review asked for.",
+ "api_key": "REDACTED (policy: never stored or logged)",
+ "provenance": {
+  "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
+  "git_commit": "0a4a5ff923c7",
+  "git_commit_full": "0a4a5ff923c73acc3ac7347a3bdc471c9fd2b6f5",
+  "git_dirty": false,
+  "git_dirty_files": [],
+  "git_dirty_allowed": false,
+  "build_type": "MinSizeRel",
+  "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
+  "node_binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node",
+  "node_binary_sha256": "e16dac38b3011b43cdfd44e172d47e9ae62a9ff2d6c58449bbb5625d8014c5b6",
+  "node_cmd": "HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy open",
+  "experiment_cmd": "pouw_benchmark_v2.py --repo /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core --node http://localhost:33233 --node-bin /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy open --receipt receipts/receipt_pouw_benchmark_v2.json",
+  "host": {
+   "arch": "x86_64",
+   "cpus": 2,
+   "kernel": "5.10.134-013.15.kangaroo.al8.x86_64",
+   "python": "3.12.16"
+  },
+  "generated_at_utc": "2026-12-28T14:08:35Z"
+ }
+}

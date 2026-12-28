@@ -1,0 +1,147 @@
+{
+ "experiment": "hsma_p14_worker_verifier_split",
+ "timestamp_utc": "2026-12-28T14:03:37Z",
+ "node": "http://localhost:33233",
+ "software_commit": "0a4a5ff923c7",
+ "policy": "strict; --verify-mode external-proof; shape law exact",
+ "milestone": "P14 (CA-R405): the worker/verifier split \u2014 the computing role (a separate process, a different binary) computes C and proves; the verifying role NEVER performs the n^3 recompute, it verifies the worker's proof (the FULL v2 chain) and settles on it",
+ "roles": {
+  "worker": {
+   "binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/claim_worker",
+   "pid": 14961,
+   "gemm_us": 17200,
+   "prove_us": 341354,
+   "proof_wire_bytes": 2429,
+   "self_checked": "the worker verifies its own proof before delivery"
+  },
+  "verifier": {
+   "verify_mode": "external-proof",
+   "proof_metrics": {
+    "work_id": 1,
+    "n": 65,
+    "gemm_ms": 0.0,
+    "prove_ms": 0.0,
+    "verify_ms": 368.422,
+    "proof_struct_bytes": 2429,
+    "proof_rounds": 7,
+    "note": "the claim proof's WIRE serialization rides the epoch fold (P1-13); the structural size is reported, transport accounting is not guessed (CA-R400/CA-R403); under --verify-mode external-proof gemm_ms/prove_ms are 0 BY DESIGN \u2014 the node never recomputes or proves, it verifies the worker's proof (CA-R405)"
+   },
+   "gemm_recompute": "NEVER (gemm_ms=0, prove_ms=0 BY DESIGN)",
+   "work": "O(n^2) witness fold + the sum-check identity, not the n^3 multiply"
+  }
+ },
+ "claims": {
+  "external_main": {
+   "work_id": 1,
+   "verified": true,
+   "mirror": "4225/4225",
+   "settled_macs": 274625
+  },
+  "relu_child_of_external_parent": {
+   "work_id": 5,
+   "http": 200,
+   "verified": true
+  }
+ },
+ "probes": {
+  "tampered_C": {
+   "http": 200,
+   "work_id": 2,
+   "failed": true
+  },
+  "tampered_proof": {
+   "http": 200,
+   "work_id": 3,
+   "failed": true
+  },
+  "missing_c_proof": {
+   "http": 400,
+   "named": true
+  },
+  "chain_parent_external": {
+   "parent_cid": "be4e96565cca9629ec0da114bb6beba3192a8e0cc08755c53c365ea5cf645dad",
+   "http": 200
+  }
+ },
+ "settled_zeros_named": [],
+ "demand_counters": {
+  "policy": "strict",
+  "settled_provenanced": 1,
+  "zero_unbound": 0,
+  "zero_unprovenanced": 0,
+  "zero_duplicate_v2": 0,
+  "models_registered": 1,
+  "datasets_registered": 1,
+  "law": "DEF-427 (P1/P2; docs/ECONOMIC_USEFULNESS_DESIGN.md)"
+ },
+ "gates": [
+  {
+   "gate": "G1 the worker ran as a SEPARATE process (its own pid/binary, self-checked)",
+   "pass": true
+  },
+  {
+   "gate": "G2 the node runs --verify-mode external-proof (the verifier refuses to recompute)",
+   "pass": true
+  },
+  {
+   "gate": "G3 the verifier's proof_metrics: gemm_ms == 0 AND prove_ms == 0 (BY DESIGN)",
+   "pass": true
+  },
+  {
+   "gate": "G4 the claim verified with the 4225/4225 Python mirror and settled the full 274,625",
+   "pass": true
+  },
+  {
+   "gate": "G5 a ONE-BYTE-tampered delivered C is killed by the proof's comC cross-check",
+   "pass": true
+  },
+  {
+   "gate": "G6 a ONE-BYTE-tampered proof is killed (parse or v2 chain, fail-closed)",
+   "pass": true
+  },
+  {
+   "gate": "G7 a claim WITHOUT c/proof is a loud 400 naming external-proof (no work id)",
+   "pass": true
+  },
+  {
+   "gate": "G8 the EXTERNALLY-settled result becomes a chain parent: the relu child re-derives and verifies (DEF-428 over proof-verified bytes)",
+   "pass": true
+  },
+  {
+   "gate": "G9 the node log names [external-proof wire size] (2429 B wire vs the 512 B structural size \u2014 CA-R400 honesty)",
+   "pass": true
+  }
+ ],
+ "verdict": "P14 SPLIT VERIFIED: an independent worker process computed and proved; the verifier settled the claim with gemm_ms=0 and prove_ms=0 \u2014 it NEVER recomputed \u2014 and the full law stack (strict demand, DEF-428/431 chain, DEF-429 shape) held over the proof-verified bytes, killing a one-byte C tamper, a one-byte proof tamper, a missing-fields claim, and re-deriving a relu child against the externally-settled parent.",
+ "honest_scope": {
+  "what_this_proves": "the ARCHITECTURE split: computing and verifying are different programs; the verifier's work is O(n^2) + sum-check, never the n^3 multiply; the integrity of the settled result rests on the proof (deviation polynomial soundness <= 2(n-1)/p), not on recompute",
+  "what_this_does_NOT_prove": "TWO PHYSICAL MACHINES (one host, two processes \u2014 the owned milestone); succinct no-submission binding (the verifier still receives the O(n^2) operand arrays, disclosed bandwidth; P1-22); cross-node anything",
+  "scope": "ONE solo node + ONE worker process, strict policy, external-proof mode",
+  "api_key": "REDACTED (policy: never stored or logged)"
+ },
+ "timing": {
+  "total_s": 61.9,
+  "worker_prove_s": 0.706
+ },
+ "provenance": {
+  "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
+  "git_commit": "0a4a5ff923c7",
+  "git_commit_full": "0a4a5ff923c73acc3ac7347a3bdc471c9fd2b6f5",
+  "git_dirty": false,
+  "git_dirty_files": [],
+  "git_dirty_allowed": false,
+  "build_type": "MinSizeRel",
+  "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
+  "node_binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node",
+  "node_binary_sha256": "e16dac38b3011b43cdfd44e172d47e9ae62a9ff2d6c58449bbb5625d8014c5b6",
+  "node_cmd": "HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact --verify-mode external-proof",
+  "experiment_cmd": "worker_verifier_split.py --repo /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core --node http://localhost:33233 --node-bin /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact --verify-mode external-proof --receipt receipts/receipt_worker_verifier_split.json --worker-bin /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/claim_worker",
+  "host": {
+   "arch": "x86_64",
+   "cpus": 2,
+   "kernel": "5.10.134-013.15.kangaroo.al8.x86_64",
+   "python": "3.12.16"
+  },
+  "generated_at_utc": "2026-12-28T14:03:37Z"
+ }
+}
