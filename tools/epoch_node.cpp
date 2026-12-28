@@ -15,6 +15,7 @@
 #include <hsma/explorer.hpp>
 #include <hsma/verifier.hpp>   // Phase 6.17 v2 s2: the rotating epoch-verifier
 #include <hsma/pouw.hpp>
+#include <hsma/proofserde.hpp>   // P14 (CA-R405): the external-proof transport
 #include <hsma/pouw/gemm_backend.hpp>
 #include <hsma/sha256.hpp>
 #include <array>
@@ -434,6 +435,14 @@ static void reset_epoch_ceremony() {
     // P13 (DEF-428): explorer::g_chain_commits is deliberately NOT cleared
     // here either — the verified-artifact commitments are IDENTITY state,
     // not epoch state (the g_content_settled / g_demand_* discipline).
+    // P14 (DEF-430): the commitments are identity state, but the PER-EPOCH
+    // quota counter is epoch state: it resets with the ceremony (each epoch
+    // gets a fresh admission budget), and the epoch STAMP advances so the
+    // optional retention law can age entries. The commitments themselves and
+    // their stamps survive — never a silent expiry (retention 0 = the raw
+    // P13 no-expiry law; K >= 1 ages entries the boot flag announced).
+    explorer::g_chain_epoch = current_epoch;
+    explorer::g_chain_admitted_epoch = 0;
     g_useful_weight = 0; g_useful_claims = 0; g_useful_settled.clear();
     g_stake_reg.tick_epoch(current_epoch);
     std::printf("[order] ceremony state reset for epoch %u\n", current_epoch);
@@ -920,6 +929,37 @@ int main(int argc, char* argv[]) {
             }
             explorer::g_shape_law = sl;
             ++i;
+        } else if (std::strcmp(argv[i], "--verify-mode") == 0 && i + 1 < argc) {
+            // P14 (CA-R405): the verification mode — "recompute" (default:
+            // the P13 law — the node computes C, proves and verifies its own
+            // work) or "external-proof" (the WORKER computes C and submits
+            // it WITH its proof; the node verifies the proof — the O(n^2)
+            // fold + the sum-check identity — and NEVER performs the n^3
+            // recompute: the worker/verifier separation). A LOUD boot flag;
+            // "c"/"proof" on a recompute node is a loud 400, a claim without
+            // them on an external node is a loud 400 (fail-closed, no
+            // silent modes — CA-R398).
+            const std::string vm = argv[i + 1];
+            if (vm != "recompute" && vm != "external-proof") {
+                std::printf("--verify-mode must be recompute|external-proof (got %s)\n", vm.c_str());
+                return 1;
+            }
+            explorer::g_verify_mode = vm;
+            ++i;
+        } else if (std::strcmp(argv[i], "--chain-cap") == 0 && i + 1 < argc) {
+            // P14 (DEF-430): the chain-registry bounds — cap (the registry
+            // size bound, 0 = explicitly unbounded = the raw P13 law),
+            // per-epoch quota (the inflation bound), retention (the expiry
+            // law, 0 = the P13 no-expiry behavior). All LOUD; refusals are
+            // loud log lines + /verifier counters, never silent drops.
+            explorer::g_chain_cap = std::strtoull(argv[i + 1], nullptr, 10);
+            ++i;
+        } else if (std::strcmp(argv[i], "--chain-quota-epoch") == 0 && i + 1 < argc) {
+            explorer::g_chain_quota_epoch = std::strtoull(argv[i + 1], nullptr, 10);
+            ++i;
+        } else if (std::strcmp(argv[i], "--chain-retention-epochs") == 0 && i + 1 < argc) {
+            explorer::g_chain_retention_epochs = std::strtoull(argv[i + 1], nullptr, 10);
+            ++i;
         }
     }
     std::printf("[demand] policy: %s (%s)\n", explorer::g_demand_policy.c_str(),
@@ -930,7 +970,15 @@ int main(int argc, char* argv[]) {
         explorer::g_shape_law == "exact"
             ? "EXACT: rows_m claims settle their SEMANTIC m*n*n MACs + tail law v2 — DEF-429"
             : "PADDED: the historical n^3 settlement law unchanged — set --shape-law exact for the DEF-429 semantic credit");
-    std::printf("[chain] law: DEF-428 node-enforced verified-artifact edges (relu|identity|transpose) — derive-or-refuse\n");
+    std::printf("[chain] law: DEF-428 node-enforced verified-artifact edges (identity|relu|transpose|softmax DEF-431) — derive-or-refuse\n");
+    std::printf("[chain] bounds: cap=%llu quota/epoch=%llu retention=%llu epochs (0 = unbounded/no-expiry, the raw P13 law) — DEF-430: commitment follows credit\n",
+        (unsigned long long)explorer::g_chain_cap,
+        (unsigned long long)explorer::g_chain_quota_epoch,
+        (unsigned long long)explorer::g_chain_retention_epochs);
+    std::printf("[verify] mode: %s (%s)\n", explorer::g_verify_mode.c_str(),
+        explorer::g_verify_mode == "external-proof"
+            ? "EXTERNAL-PROOF: workers submit C + proof; this node verifies the proof and NEVER recomputes the GEMM — CA-R405, the worker/verifier split"
+            : "RECOMPUTE: the node computes, proves and verifies its own work (the P13 law) — set --verify-mode external-proof for the worker/verifier split");
     if (argc > 1 && argv[1][0] != '-') my_port = (unsigned)atoi(argv[1]);
     if (g_k_entries != K_ENTRIES)
         std::printf("[fold] production k wired: %u entries/epoch (DEF-400)\n", g_k_entries);
@@ -1477,33 +1525,76 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                         // the recompute ITSELF. Integer microseconds
                         // (DEC-090 float-free); the metrics land in
                         // g_last_proof_metrics (/verifier carries them).
-                        const auto tg0 = std::chrono::steady_clock::now();
-                        pouw::gemm(gA.data(), gB.data(), gC.data(), gn);
-                        const auto tg1 = std::chrono::steady_clock::now();
-                        const std::uint64_t gemm_us = (std::uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(tg1 - tg0).count();
-                        const auto wt0 = tg1;   // the [work] line's span (prove+verify+settle)
-                        const auto tp0 = std::chrono::steady_clock::now();
-                        auto GPP = pouw::prove_gemm_v2(gA, gB, gC, gn, gn, gn);
-                        const auto tp1 = std::chrono::steady_clock::now();
-                        const std::uint64_t prove_us = (std::uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(tp1 - tp0).count();
-                        bool gvok = pouw::verify_gemm_v2(GPP, gA, gB, gC);
-                        const auto tv1 = std::chrono::steady_clock::now();
-                        const std::uint64_t verify_us = (std::uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(tv1 - tp1).count();
+                        //
+                        // P14 (CA-R405): under --verify-mode external-proof
+                        // the node takes the WORKER's delivered C + proof and
+                        // runs the FULL v2 chain on the delivered arrays
+                        // (commitment cross-checks, FS recompute, sum-check
+                        // identity, at-point opening, O(n^2) witness fold) —
+                        // the n^3 GEMM recompute and the proof GENERATION do
+                        // not run here (gemm_us/prove_us are 0 BY DESIGN in
+                        // the metrics — the verifier is not the worker).
+                        std::uint64_t gemm_us = 0, prove_us = 0, verify_us = 0;
+                        std::size_t proof_wire_bytes = 0, proof_rounds = 0;
+                        bool gvok = false;
+                        const auto wt0 = std::chrono::steady_clock::now();   // the [work] line's span
+                        if (explorer::g_verify_mode == "external-proof" && w.ext_proof
+                            && w.C_in.size() == (std::size_t)gn * gn) {
+                            const auto pr = proofserde::parse_gemm_proof_v2(w.proof_blob);
+                            if (!pr.ok) {
+                                std::printf("[work] work_id %llu: PROOF PARSE REFUSED (%s) — FAILED, nothing settles\n",
+                                    (unsigned long long)w.id, pr.error);
+                                gvok = false;
+                            } else {
+                                const auto tv0 = std::chrono::steady_clock::now();
+                                gvok = pouw::verify_gemm_v2(pr.P, gA, gB, w.C_in);
+                                const auto tv1 = std::chrono::steady_clock::now();
+                                verify_us = (std::uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(tv1 - tv0).count();
+                                proof_wire_bytes = w.proof_blob.size();
+                                proof_rounds = pr.P.T.evals.size();
+                                if (!gvok)
+                                    std::printf("[work] work_id %llu: EXTERNAL PROOF REJECTED — the v2 chain failed on the delivered arrays, FAILED, nothing settles\n",
+                                        (unsigned long long)w.id);
+                            }
+                            gC = w.C_in;   // the verified-claim bytes ARE the delivered bytes
+                        } else if (explorer::g_verify_mode == "external-proof") {
+                            // an external node refused to become a worker: no
+                            // delivered proof on this record (e.g. faucet work)
+                            // is a loud FAILURE, never a silent recompute.
+                            std::printf("[work] work_id %llu: external-proof node has NO delivered proof for this claim — FAILED (CA-R405: the verifier never recomputes)\n",
+                                (unsigned long long)w.id);
+                            gvok = false;
+                        } else {
+                            const auto tg0 = std::chrono::steady_clock::now();
+                            pouw::gemm(gA.data(), gB.data(), gC.data(), gn);
+                            const auto tg1 = std::chrono::steady_clock::now();
+                            gemm_us = (std::uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(tg1 - tg0).count();
+                            const auto tp0 = std::chrono::steady_clock::now();
+                            auto GPP = pouw::prove_gemm_v2(gA, gB, gC, gn, gn, gn);
+                            const auto tp1 = std::chrono::steady_clock::now();
+                            prove_us = (std::uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(tp1 - tp0).count();
+                            gvok = pouw::verify_gemm_v2(GPP, gA, gB, gC);
+                            const auto tv1 = std::chrono::steady_clock::now();
+                            verify_us = (std::uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(tv1 - tp1).count();
+                            proof_wire_bytes = sizeof(GPP);
+                            proof_rounds = GPP.T.evals.size();
+                        }
                         {   explorer::ProofMetrics pm;
                             pm.work_id = w.id; pm.n = gn;
                             pm.gemm_us = gemm_us; pm.prove_us = prove_us; pm.verify_us = verify_us;
-                            pm.proof_struct_bytes = sizeof(GPP);
-                            pm.proof_rounds = GPP.T.evals.size();
+                            pm.proof_struct_bytes = proof_wire_bytes;
+                            pm.proof_rounds = proof_rounds;
                             std::lock_guard<std::mutex> lk(explorer::g_proof_metrics_mutex);
                             explorer::g_last_proof_metrics = pm;
                         }
                         std::printf("[proof] work_id %llu (n=%u): gemm %llu.%03llu ms, prove %llu.%03llu ms, "
-                            "verify %llu.%03llu ms, proof struct %zu B (%zu rounds)\n",
+                            "verify %llu.%03llu ms, proof %zu B (%zu rounds)%s\n",
                             (unsigned long long)w.id, gn,
                             (unsigned long long)(gemm_us / 1000ull), (unsigned long long)(gemm_us % 1000ull),
                             (unsigned long long)(prove_us / 1000ull), (unsigned long long)(prove_us % 1000ull),
                             (unsigned long long)(verify_us / 1000ull), (unsigned long long)(verify_us % 1000ull),
-                            sizeof(GPP), GPP.T.evals.size());
+                            proof_wire_bytes, proof_rounds,
+                            explorer::g_verify_mode == "external-proof" ? " [external-proof wire size]" : "");
         if (w.has_inputs) gvok = gvok && w.commitment_checked;
                         w.status = gvok ? WorkStatus::DONE : WorkStatus::FAILED;
                         w.verified = gvok;
@@ -1569,23 +1660,10 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                 // content identity re-derives against these bytes
                                 // — the node itself enforces the graph (the P12
                                 // client-pinned residual #5, now node-side).
-                                // Commitments are written for EVERY verified
-                                // claim (even one that settles 0 as a duplicate:
-                                // the math is known either way — the chain law
-                                // is about derivation, not economics).
-                                if (!w.result_bytes.empty()) {
-                                    usefulwork::ContentId pcid = usefulwork::content_identity(gn, w.ic);
-                                    usefulchain::ChainCommit cc{};
-                                    std::vector<std::uint8_t> opb;
-                                    usefulchain::apply_op(usefulchain::ChainOp::IDENTITY, gC, gn, opb);
-                                    cc.identity = usefulchain::chain_commitment(usefulchain::ChainOp::IDENTITY, gn, opb.data(), opb.size());
-                                    usefulchain::apply_op(usefulchain::ChainOp::RELU, gC, gn, opb);
-                                    cc.relu = usefulchain::chain_commitment(usefulchain::ChainOp::RELU, gn, opb.data(), opb.size());
-                                    usefulchain::apply_op(usefulchain::ChainOp::TRANSPOSE, gC, gn, opb);
-                                    cc.transpose = usefulchain::chain_commitment(usefulchain::ChainOp::TRANSPOSE, gn, opb.data(), opb.size());
-                                    std::lock_guard<std::mutex> lk(explorer::g_chain_mutex);
-                                    explorer::g_chain_commits[pcid] = cc;   // first verified write wins (content-identical bytes)
-                                }
+                                // P14 (DEF-430): the chain commitment write moved
+                                // BELOW the settlement classification — the Q5
+                                // review's unbounded-registry surface is owned
+                                // there (commitment follows credit + cap/quota).
                                 const bool demand_strict = (explorer::g_demand_policy == "strict");
                                 std::uint64_t uw = 0;
                                 // P13: the canonical verifier-held operand bytes —
@@ -1606,14 +1684,28 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                 if (ex.chain_declared) {
                                     std::lock_guard<std::mutex> lk(explorer::g_chain_mutex);
                                     bool ok = true;
-                                    if (w.chain_a_declared)
-                                        ok = ok && usefulchain::edge_ok(explorer::g_chain_commits,
+                                    if (w.chain_a_declared) {
+                                        const usefulchain::ChainRegistryView cv{
+                                            explorer::g_chain_commits, explorer::g_chain_epochs,
+                                            explorer::g_chain_epoch, explorer::g_chain_retention_epochs};
+                                        const auto st = usefulchain::edge_check(cv,
                                             w.chain_a_parent, w.chain_a_op, gn,
                                             a_le.data(), a_le.size());
-                                    if (w.chain_b_declared)
-                                        ok = ok && usefulchain::edge_ok(explorer::g_chain_commits,
+                                        if (st == usefulchain::EdgeStatus::EXPIRED)
+                                            ++explorer::g_chain_expired_edges;
+                                        ok = ok && (st == usefulchain::EdgeStatus::OK);
+                                    }
+                                    if (w.chain_b_declared) {
+                                        const usefulchain::ChainRegistryView cv{
+                                            explorer::g_chain_commits, explorer::g_chain_epochs,
+                                            explorer::g_chain_epoch, explorer::g_chain_retention_epochs};
+                                        const auto st = usefulchain::edge_check(cv,
                                             w.chain_b_parent, w.chain_b_op, gn,
                                             b_le.data(), b_le.size());
+                                        if (st == usefulchain::EdgeStatus::EXPIRED)
+                                            ++explorer::g_chain_expired_edges;
+                                        ok = ok && (st == usefulchain::EdgeStatus::OK);
+                                    }
                                     ex.chain_ok = ok;
                                 }
                                 if (ex.rows_declared)
@@ -1694,6 +1786,70 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                             gA.size(), gB.size(), gC.size());
                                         if (uw > 0 && ex.chain_declared) ++explorer::g_chain_edges_settled;
                                     }
+                                }
+                                // P14 (DEF-430): the CHAIN COMMITMENT WRITE —
+                                // now AFTER the settlement classification and
+                                // BOUNDED. The P13 law wrote a commitment for
+                                // EVERY verified claim (even 0-credit ones) —
+                                // the unbounded no-expiry registry the Q5 review
+                                // named as a memory/DoS surface. The new law:
+                                //   [eligibility] COMMITMENT FOLLOWS CREDIT —
+                                //     only a claim that SETTLED (uw > 0) becomes
+                                //     a chain parent (chain_parent_eligible).
+                                //     Duplicates lose nothing (same content
+                                //     identity -> the parent entry already
+                                //     exists, first-write-wins); 0-credit junk
+                                //     can no longer farm registry memory; its
+                                //     math stays verifiable by resubmission.
+                                //   [cap + quota] chain_admission refuses LOUDLY
+                                //     at the registry cap / the per-epoch quota;
+                                //     the claim settles normally but cannot
+                                //     become a parent (named in the log + the
+                                //     /verifier counters).
+                                //   [softmax] the verified result commits under
+                                //     ALL FOUR ops — identity/relu/transpose
+                                //     (P13, DEF-428) + the certified
+                                //     quantized-softmax (P14, DEF-431).
+                                if (uw > 0 && !w.result_bytes.empty()) {
+                                    const usefulwork::ContentId pcid = usefulwork::content_identity(gn, w.ic);
+                                    const char* refuse = nullptr;
+                                    {   std::lock_guard<std::mutex> lk(explorer::g_chain_mutex);
+                                        const auto adm = usefulchain::chain_admission(
+                                            explorer::g_chain_commits.size(),
+                                            explorer::g_chain_cap,
+                                            explorer::g_chain_admitted_epoch,
+                                            explorer::g_chain_quota_epoch);
+                                        if (!adm.write) {
+                                            refuse = adm.refuse_reason;
+                                            if (std::strcmp(refuse, "CHAIN_CAP_REACHED") == 0)
+                                                ++explorer::g_chain_refused_cap;
+                                            else
+                                                ++explorer::g_chain_refused_quota;
+                                        } else if (explorer::g_chain_commits.find(pcid)
+                                                   == explorer::g_chain_commits.end()) {
+                                            usefulchain::ChainCommit cc{};
+                                            std::vector<std::uint8_t> opb;
+                                            usefulchain::apply_op(usefulchain::ChainOp::IDENTITY, gC, gn, opb);
+                                            cc.identity = usefulchain::chain_commitment(usefulchain::ChainOp::IDENTITY, gn, opb.data(), opb.size());
+                                            usefulchain::apply_op(usefulchain::ChainOp::RELU, gC, gn, opb);
+                                            cc.relu = usefulchain::chain_commitment(usefulchain::ChainOp::RELU, gn, opb.data(), opb.size());
+                                            usefulchain::apply_op(usefulchain::ChainOp::TRANSPOSE, gC, gn, opb);
+                                            cc.transpose = usefulchain::chain_commitment(usefulchain::ChainOp::TRANSPOSE, gn, opb.data(), opb.size());
+                                            usefulchain::apply_op(usefulchain::ChainOp::SOFTMAX, gC, gn, opb);
+                                            cc.softmax = usefulchain::chain_commitment(usefulchain::ChainOp::SOFTMAX, gn, opb.data(), opb.size());
+                                            explorer::g_chain_commits[pcid] = cc;   // first-write-wins
+                                            explorer::g_chain_epochs[pcid] = explorer::g_chain_epoch;
+                                            ++explorer::g_chain_admitted_epoch;
+                                        }
+                                    }
+                                    if (refuse)
+                                        std::printf("[chain] parent for work_id %llu REFUSED: %s — the claim settled normally but cannot become a chain parent (DEF-430 loud refusal)\n",
+                                            (unsigned long long)w.id, refuse);
+                                } else if (!w.result_bytes.empty()) {
+                                    // a verified claim that settled 0 (duplicate,
+                                    // CHAIN_BROKEN, unprovenanced) — counted,
+                                    // never committed (the eligibility law)
+                                    ++explorer::g_chain_ineligible_skipped;
                                 }
                                 if (uw > 0) {
                                     g_useful_weight += uw;

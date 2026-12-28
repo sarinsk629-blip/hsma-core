@@ -444,6 +444,22 @@ add_executable(test_step76 conformance/test_step76_chain_shape.cpp)
 target_include_directories(test_step76 PRIVATE include generated)
 add_test(NAME step76_conformance COMMAND test_step76)
 set_tests_properties(step76_conformance PROPERTIES TIMEOUT 120)
+
+# ---- P14: the registry bounds law (DEF-430) + the certified softmax op (DEF-431)
+add_executable(test_step77 conformance/test_step77_registry_bounds.cpp)
+target_include_directories(test_step77 PRIVATE include generated)
+add_test(NAME step77_conformance COMMAND test_step77)
+set_tests_properties(step77_conformance PROPERTIES TIMEOUT 120)
+
+add_executable(test_step78 conformance/test_step78_softmax_law.cpp)
+target_include_directories(test_step78 PRIVATE include generated)
+add_test(NAME step78_conformance COMMAND test_step78)
+set_tests_properties(step78_conformance PROPERTIES TIMEOUT 120)
+
+# ---- P14 (CA-R405): the INDEPENDENT WORKER (the worker/verifier split's
+# computing side; the node verifies its proof without the n^3 recompute)
+add_executable(claim_worker tools/claim_worker.cpp)
+target_include_directories(claim_worker PRIVATE include generated)
 add_test(NAME step40_conformance COMMAND test_step40)
 add_test(NAME step41_conformance COMMAND test_step41)
 add_test(NAME step42_conformance COMMAND test_step42)

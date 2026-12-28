@@ -61,6 +61,7 @@ from hsma_inference_settlement_experiment import (
     independent_gemm_modp, signed, poll_result)
 from p12_demand_experiment import model_cid_py, batch_cid_py, dataset_cid_py, cid_v2_py
 from complete_model_experiment import relu_field, quantize_readout, N, BATCH_STRIDE, READOUT_ROWS
+import provenance  # CA-R404: the receipt provenance law
 
 FULL = N ** 3                      # 274,625 MACs per full-shape claim
 SEMANTIC_L2 = READOUT_ROWS * N * N  # 42,250 real MACs in the readout layer
@@ -82,6 +83,12 @@ def main():
     ap.add_argument("--claims", type=int, default=10)
     ap.add_argument("--receipt", default="receipt_complete_model_v2.json")
     ap.add_argument("--repo", default=".")
+    ap.add_argument("--node-bin", default="",
+                    help="path to the epoch_node binary (recorded in the receipt's provenance block)")
+    ap.add_argument("--node-cmd", default="",
+                    help="the node boot command (recorded verbatim in the provenance block)")
+    ap.add_argument("--build-type", default="MinSizeRel",
+                    help="the CMAKE_BUILD_TYPE the node binary was built with")
     args = ap.parse_args()
     n = N
 
@@ -127,20 +134,6 @@ def main():
     if st.get("shape_law") != "exact":
         raise SystemExit("FATAL: start the node with --shape-law exact "
                          "(this receipt measures the DEF-429 semantic credit)")
-    reg1 = reg_retry("/register_model", json.dumps({"n": N, "weights": a1_hex}))
-    reg2 = reg_retry("/register_model", json.dumps({"n": N, "weights": a2_hex}))
-    mcid1, mcid2 = reg1.get("model_cid", ""), reg2.get("model_cid", "")
-    m_ok = (mcid1 == model_cid_py(N, a1_raw)) and (mcid2 == model_cid_py(N, a2_raw))
-    print(f"   M1 {mcid1[:16]}... M2 {mcid2[:16]}... mirror={m_ok}")
-    if not m_ok:
-        raise SystemExit("FATAL: model_cid mirror mismatch")
-
-    print("== [3/7] dataset D1 registration (REAL test-image batches) ==")
-    d1_batches = [w["b1_hex"] for w in windows]
-    regd1 = reg_retry("/register_dataset", json.dumps({"n": N, "batches": d1_batches}))
-    dcid1 = regd1.get("dataset_cid", "")
-    if dcid1 != dataset_cid_py(N, [batch_cid_py(bytes.fromhex(b)) for b in d1_batches]):
-        raise SystemExit("FATAL: D1 mirror mismatch")
 
     def submit_retry(body_json, what="", max_wait=240):
         t0 = time.time()
@@ -163,6 +156,21 @@ def main():
                 raise SystemExit(f"FATAL: rate-limited too long on {path}")
             print(f"      rate-limited (429) on {path} - waiting 30s")
             time.sleep(30)
+
+    reg1 = reg_retry("/register_model", json.dumps({"n": N, "weights": a1_hex}))
+    reg2 = reg_retry("/register_model", json.dumps({"n": N, "weights": a2_hex}))
+    mcid1, mcid2 = reg1.get("model_cid", ""), reg2.get("model_cid", "")
+    m_ok = (mcid1 == model_cid_py(N, a1_raw)) and (mcid2 == model_cid_py(N, a2_raw))
+    print(f"   M1 {mcid1[:16]}... M2 {mcid2[:16]}... mirror={m_ok}")
+    if not m_ok:
+        raise SystemExit("FATAL: model_cid mirror mismatch")
+
+    print("== [3/7] dataset D1 registration (REAL test-image batches) ==")
+    d1_batches = [w["b1_hex"] for w in windows]
+    regd1 = reg_retry("/register_dataset", json.dumps({"n": N, "batches": d1_batches}))
+    dcid1 = regd1.get("dataset_cid", "")
+    if dcid1 != dataset_cid_py(N, [batch_cid_py(bytes.fromhex(b)) for b in d1_batches]):
+        raise SystemExit("FATAL: D1 mirror mismatch")
 
     print("== [4/7] LAYER-1 claims (full shape, provenanced) ==")
     l1 = []
@@ -378,6 +386,11 @@ def main():
              ("G8 duplicate 409 with v2 mirror match", g8),
              ("G9 pool passes; SEMANTIC settlement exact (L2 42,250 x claims, L1 274,625 each)", g9)]
     ok = all(v for _, v in gates)
+    # CA-R404 (P14): bind the receipt to the EXACT source that produced it
+    prov = provenance.collect(repo=args.repo, node_bin=args.node_bin,
+                              build_type=args.build_type, node_cmd=args.node_cmd,
+                              experiment_cmd=" ".join(sys.argv))
+    provenance.guard(prov)
     receipt = {
         "experiment": "hsma_p13_complete_model_v2",
         "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -449,6 +462,7 @@ def main():
             "api_key": "REDACTED (policy: never stored or logged)"},
         "timing": {"total_s": round(time.time() - t_start, 1)},
     }
+    receipt["provenance"] = prov   # CA-R404: the block rides the receipt itself
     out = json.dumps(receipt, indent=1)
     if re.search(r"hsma_[0-9a-f]{20,}", out):
         raise SystemExit("FATAL: receipt contains an API-key pattern — refusing to write")

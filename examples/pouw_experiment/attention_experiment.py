@@ -15,29 +15,36 @@ tokens; honest mechanism demo, not a quality demo):
   S_w = Q_w^T x K_w    claim: a=transpose(Q_w)  <- chain_a: parent Q_w, op
                           TRANSPOSE (node-enforced)     b=K_w <- chain_b:
                           parent K_w, op IDENTITY (node-enforced)
-  softmax             CLIENT-PINNED (the honest residual): Aq_w = round(2^15
-                          x softmax(S_w)) computed FROM THE NODE-VERIFIED
-                          S_w; the node cannot yet re-derive softmax (the
-                          certified-table law is future work) — disclosed,
-                          not blurred
-  CTX_w = Aq_w x V_w   claim: a=Aq_w (registered DERIVED model), b=V_w <-
-                          chain_b: parent V_w, op IDENTITY (node-enforced)
+  Aq_w = certified    P14 / DEF-431 NODE-ENFORCED: the certified quantized-
+    softmax(S_w)         softmax law (exact integers, CERT_EXP table) is
+                         re-derived BY THE NODE from the verified S_w at its
+                         settlement; the client computes the SAME law and the
+                         CTX claim declares the softmax edge — a mismatch is
+                         a hard 400. (P13's client-pinned residual #6,
+                         closed for softmax; LayerNorm stays client-pinned.)
+  CTX_w = Aq_w x V_w   claim: a=Aq_w <- chain_a: parent S_w, op SOFTMAX
+                          (node-enforced, DEF-431)     b=V_w <- chain_b:
+                          parent V_w, op IDENTITY (node-enforced)
 
-All three linear hops ride the REAL strict claim path (model binding +
-dataset provenance + node-verified GEMM + DEF-428 chain edges). The probes
-show the chain law catching BOTH sides: a tampered a-side (transpose bytes),
-a tampered b-side, an OP-CONFUSION (relu declared where transpose was the
-true derivation), and the duplicate gate.
+All four hops (three linear + the softmax) ride the REAL strict claim path
+(model binding + dataset provenance + node-verified GEMM + DEF-428/DEF-431
+chain edges). The probes show the chain law catching BOTH sides, both op
+confusions (relu-vs-transpose AND relu-vs-softmax), a tampered b-side, and
+the duplicate gate.
 
 Honest scope (stated in the receipt):
   - W_q/W_k/W_v are int8 QUANTIZED RANDOM PROJECTIONS, not trained heads —
     this receipt proves the PATH, not model quality (no accuracy claim).
-  - The softmax hop is client-pinned over the verified S_w (residual #6).
+  - P14 (DEF-431): the softmax hop IS node-enforced now — the certified
+    quantized-softmax law (exact integers, float-free) is re-derived BY THE
+    NODE from the verified S_w; the client's certified bytes must equal the
+    node's or the CTX claim is refused. Residual #6 narrows to LayerNorm.
   - One solo node, strict policy; the chain registry is node-local.
 """
 import argparse
 import hashlib
 import json
+import math
 import re
 import subprocess
 import sys
@@ -50,6 +57,7 @@ from hsma_inference_settlement_experiment import (
     P, Node, mat_to_hex, hex_to_mat, independent_gemm_modp, signed, poll_result)
 from p12_demand_experiment import model_cid_py, batch_cid_py, dataset_cid_py, cid_v2_py
 from complete_model_v2 import content_cid_py
+import provenance  # CA-R404: the receipt provenance law
 
 N = 65
 FULL = N ** 3
@@ -58,14 +66,38 @@ SOFT_SCALE = 1 << 15
 
 
 def quantized_softmax_rows(S_int):
-    """the CLIENT-PINNED softmax hop: rows of SIGNED integer scores ->
-    round(2^15 x softmax) integers, deterministic."""
+    """the float64 REFERENCE softmax (numpy): kept for the closeness assertion
+    against the certified law — NOT the law itself anymore (P14)."""
     out = np.zeros_like(S_int, dtype=np.int64)
     for i in range(S_int.shape[0]):
         row = S_int[i].astype(np.float64)
         e = np.exp(row - row.max())
         p = e / e.sum()
         out[i] = np.round(p * SOFT_SCALE).astype(np.int64)
+    return out
+
+
+# P14 (DEF-431): the CERTIFIED QUANTIZED-SOFTMAX law — the exact integer law
+# stated in include/hsma/usefulchain.hpp and pinned in conformance
+# test_step78. CERT_EXP[k] = round(exp(-k) * 2^32), k = 0..64; d_i = max - s_i;
+# numer_i = CERT_EXP[d_i] (0 past the table); out_i = round-half-up
+# (2^15 * numer_i / denom) as (2*2^15*numer_i + denom) // (2*denom).
+# FLOAT-FREE — the node re-derives these exact bytes from the verified S.
+CERT_EXP = [round(math.exp(-k) * (1 << 32)) for k in range(65)]
+SOFTMAX_TABLE_MAX = 64
+
+
+def certified_softmax_rows(S_int):
+    """the certified quantized-softmax law (DEF-431): pure integer, identical
+    bytes on the client and the node."""
+    S = np.asarray(S_int, dtype=object)
+    out = np.zeros((S.shape[0], S.shape[1]), dtype=np.int64)
+    for i in range(S.shape[0]):
+        row = [int(v) for v in S[i]]
+        m = max(row)
+        nums = [CERT_EXP[m - s] if (m - s) <= SOFTMAX_TABLE_MAX else 0 for s in row]
+        den = sum(nums)
+        out[i] = [(2 * SOFT_SCALE * nu + den) // (2 * den) for nu in nums]
     return out
 
 
@@ -84,6 +116,12 @@ def main():
     ap.add_argument("--node-log", default="node.log")
     ap.add_argument("--receipt", default="receipt_attention_path.json")
     ap.add_argument("--repo", default=".")
+    ap.add_argument("--node-bin", default="",
+                    help="path to the epoch_node binary (recorded in the receipt's provenance block)")
+    ap.add_argument("--node-cmd", default="",
+                    help="the node boot command (recorded verbatim in the provenance block)")
+    ap.add_argument("--build-type", default="MinSizeRel",
+                    help="the CMAKE_BUILD_TYPE the node binary was built with")
     args = ap.parse_args()
     n = N
 
@@ -238,17 +276,28 @@ def main():
                      if c_s[i][j] == cref[i][j]) if node_ok else 0
         oracle = all(signed(c_s[i][j]) == int(w["S"][i][j])
                      for i in range(N) for j in range(N)) if node_ok else False
-        # THE CLIENT-PINNED SOFTMAX HOP (disclosed): derived from the
-        # NODE-VERIFIED S, deterministic, but NOT node-re-derivable yet
-        aq_w_hex = mat_to_hex(quantized_softmax_rows(
-            np.array([[signed(c_s[i][j]) for j in range(N)] for i in range(N)])))
+        # P14 (DEF-431): THE CERTIFIED SOFTMAX HOP — the exact integer law,
+        # re-derivable BY THE NODE from the verified S (no longer client-pinned).
+        # The float64 numpy reference is kept only for the closeness assertion.
+        s_signed = np.array([[signed(c_s[i][j]) for j in range(N)] for i in range(N)])
+        aq_law = certified_softmax_rows(s_signed)
+        aq_ref = quantized_softmax_rows(s_signed)
+        max_dev = int(np.max(np.abs(aq_law - aq_ref)))
+        if max_dev > 1:
+            raise SystemExit(f"FATAL: certified softmax deviates from the float64 "
+                             f"reference by {max_dev} (law: |deviation| <= 1)")
+        aq_w_hex = mat_to_hex(aq_law)
         w["aq_hex"] = aq_w_hex
+        w["softmax_max_dev_vs_float"] = max_dev
         rs.update({"verified": node_ok, "mirror": f"{mirror}/{N*N}",
-                   "oracle_exact": oracle})
+                   "oracle_exact": oracle,
+                   "softmax_max_dev": max_dev,
+                   "cid_v1": content_cid_py(N, bytes.fromhex(rs["ic"]))})
         print(f"   S[{rs['idx']}] verified={node_ok} mirror={mirror}/{N*N} "
-              f"oracle-exact={oracle} -> softmax hop (client-pinned, scale {SOFT_SCALE})")
+              f"oracle-exact={oracle} -> certified softmax (DEF-431, "
+              f"max dev vs float64 = {max_dev}, cid {rs['cid_v1'][:14]}...)")
 
-    for w in windows:
+    for w, rs in zip(windows, s_claims):
         reg_c = reg_retry("/register_model", json.dumps(
             {"n": N, "weights": w["aq_hex"]}))
         mc = reg_c["model_cid"]
@@ -258,6 +307,7 @@ def main():
         ic_c = hashlib.sha256(bytes.fromhex(w["aq_hex"]) + bytes.fromhex(w["ctx_b_hex"])).digest()
         body = json.dumps({"n": N, "a": w["aq_hex"], "b": w["ctx_b_hex"],
                            "model_cid": mc, "dataset_cid": dv, "batch_index": 0,
+                           "chain_a_parent": rs["cid_v1"], "chain_a_op": "softmax",
                            "chain_b_parent": qkv["v"][w["idx"]]["cid_v1"],
                            "chain_b_op": "identity"})
         st_http, rbody = submit_retry(body, f"CTX[{w['idx']}]")
@@ -349,6 +399,26 @@ def main():
     probe_dup = {"http_status": st_http, "error": pj.get("error"),
                  "v2_matches_mirror": pj.get("content_identity_v2") == qkv["q"][0]["cid_v2"]}
     print(f"   P-d duplicate Q[0] -> HTTP {st_http} (v2 mirror: {probe_dup['v2_matches_mirror']})")
+    time.sleep(6.5)
+    # P-e (P14, DEF-431): SOFTMAX OP-CONFUSION — the verified softmax bytes
+    # declared under RELU (the WRONG op) -> 400: the commitment is op-bound,
+    # and the certified softmax commitment the node computed at the S
+    # settlement is not relu of anything.
+    st_http, body = node.post_raw("/submit_gemm", json.dumps(
+        {"n": N, "a": w0["aq_hex"], "b": w0["ctx_b_hex"],
+         "model_cid": reg_retry("/register_model", json.dumps(
+             {"n": N, "weights": w0["aq_hex"]}))["model_cid"],
+         "dataset_cid": reg_retry("/register_dataset", json.dumps(
+             {"n": N, "batches": [w0["ctx_b_hex"]]}))["dataset_cid"],
+         "batch_index": 0,
+         "chain_a_parent": s_claims[0]["cid_v1"], "chain_a_op": "relu",
+         "chain_b_parent": qkv["v"][0]["cid_v1"], "chain_b_op": "identity"}))
+    pj = json.loads(body)
+    probe_softmax_op = {"http_status": st_http, "error": pj.get("error"),
+                        "verdict": "REJECTED 400 (op confusion: relu != certified-softmax derivation)"
+                        if st_http == 400 and "chain_a" in (pj.get("error") or "")
+                        else f"NOT REJECTED ({st_http}) — FAIL"}
+    print(f"   P-e softmax op-confusion (relu declared, softmax true) -> {probe_softmax_op['verdict']}")
 
     # ---- pool receipt chase
     total_expected = 5 * WINDOWS
@@ -402,6 +472,9 @@ def main():
              for r in ctx_report)
     g8 = (pr.get("pass") is True) and (dem.get("settled_provenanced") == total_expected) \
         and (chainv.get("zero_broken") == 0)
+    # P14 (DEF-431): the certified-softmax gates
+    max_dev_all = max(w.get("softmax_max_dev_vs_float", 99) for w in windows)
+    g9 = probe_softmax_op["http_status"] == 400 and max_dev_all <= 1
     gates = [("G1 Q/K/V claims verified 4225/4225 + integer-oracle exact", g1),
              ("G2 scores claims verified with BOTH chain edges node-enforced "
               "(transpose a-side + identity b-side)", g2),
@@ -409,60 +482,84 @@ def main():
              ("G4 op-confusion (relu != transpose) rejected 400", g4),
              ("G5 tampered b-side rejected 400 naming chain_b", g5),
              ("G6 duplicate 409 with v2 mirror match", g6),
-             ("G7 context claims verified (quantized-softmax a-side, V b-side)", g7),
-             ("G8 pool passes; demand counters match; zero chain breaks", g8)]
+             ("G7 context claims verified — the CERTIFIED-SOFTMAX a-side "
+              "re-derived BY THE NODE (DEF-431) + the V identity b-side", g7),
+             ("G8 pool passes; demand counters match; zero chain breaks", g8),
+             ("G9 softmax op-confusion (relu != certified softmax) rejected 400; "
+              f"certified law max deviation vs float64 = {max_dev_all} (<= 1)", g9)]
     ok = all(v for _, v in gates)
+    # CA-R404 (P14): bind the receipt to the EXACT source that produced it
+    prov = provenance.collect(repo=args.repo, node_bin=args.node_bin,
+                              build_type=args.build_type, node_cmd=args.node_cmd,
+                              experiment_cmd=" ".join(sys.argv))
+    provenance.guard(prov)
     receipt = {
-        "experiment": "hsma_p13_attention_path",
+        "experiment": "hsma_p14_attention_path",
         "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "node": args.node, "software_commit": commit,
         "policy": "strict (--demand-policy strict); shape law "
                   f"{st.get('shape_law')} (full-shape claims here)",
-        "milestone": "P13-D: the ATTENTION GEMMs ride the external claim path "
-                     "with node-enforced derivation edges (the BitcoinTalk "
-                     "'attention GEMM' announcement, made runnable)",
+        "milestone": "P14: the ATTENTION GEMMs AND the softmax hop ride the external "
+                     "claim path with node-enforced derivation edges — the P13 "
+                     "client-pinned softmax hop (residual #6) is CLOSED node-side by "
+                     "DEF-431 (the certified quantized-softmax law, stated per Q7's "
+                     "law-first rule, pinned in conformance test_step78)",
         "graph": {
             "tokens": "the 65 feature positions (mechanism demo, not a quality demo)",
             "layers": ["Q = W_q x X^T (claim, model-bound, provenanced)",
                        "K = W_k x X^T (claim, model-bound, provenanced)",
                        "V = W_v x X^T (claim, model-bound, provenanced)",
                        "S = Q^T x K (claim: chain_a TRANSPOSE + chain_b IDENTITY, node-enforced)",
-                       "Aq = round(2^15 x softmax(S)) (CLIENT-PINNED hop, from the verified S)",
-                       "CTX = Aq x V (claim: chain_b IDENTITY node-enforced; a-side derived model)"],
+                       "Aq = certified_quantized_softmax(S) (DEF-431: NODE-ENFORCED — the "
+                       "node re-derived these EXACT bytes from the verified S at the S "
+                       "settlement; the CTX a-side declares the softmax edge)",
+                       "CTX = Aq x V (claim: chain_a SOFTMAX + chain_b IDENTITY, both "
+                       "node-enforced)"],
             "projections": "int8 quantized random projections (NOT trained heads) — "
                            "this receipt proves the PATH, no accuracy claim",
-            "softmax": "quantized (round(2^15 x softmax)) over the node-verified scores; "
-                       "DETERMINISTIC client-side; the node cannot re-derive it yet "
-                       "(the certified-table softmax law is future work) — residual #6, "
-                       "disclosed not blurred",
+            "softmax_law": "DEF-431 certified quantized-softmax: CERT_EXP[k] = "
+                           "round(exp(-k)*2^32), k = 0..64; d_i = max - s_i; "
+                           "out_i = round-half-up(2^15 * CERT_EXP[d_i] / sum CERT_EXP) — "
+                           "EXACT integer arithmetic (DEC-090 float-free), identical "
+                           "bytes client-side and node-side; max deviation vs the "
+                           f"float64 numpy reference across all windows: {max_dev_all} "
+                           "(asserted <= 1); the law is stated in "
+                           "include/hsma/usefulchain.hpp and pinned in test_step78",
         },
         "claims": {"qkv": [{k: r[k] for k in ("idx", "work_id", "verified", "mirror",
                                               "oracle_exact")} for leg in ("q", "k", "v")
                             for r in qkv[leg]],
-                   "scores": s_claims, "context": ctx_report},
+                   "scores": s_claims, "context": ctx_report,
+                   "softmax_max_dev_vs_float": max_dev_all},
         "probes": {"a_side_tamper": probe_a, "op_confusion": probe_op,
-                   "b_side_tamper": probe_b, "duplicate": probe_dup},
+                   "b_side_tamper": probe_b, "duplicate": probe_dup,
+                   "softmax_op_confusion": probe_softmax_op},
         "chain_law_counters": chainv,
         "pool_receipt": {"pool": pr, "demand": dem},
         "settled_zeros": zeros[:6],
         "gates": [{"gate": g[0], "pass": g[1]} for g in gates],
-        "verdict": ("P13-D COMPLETE: the attention GEMMs ride the external claim path "
-                    "with the node enforcing BOTH sides of the scores derivation "
-                    "(transpose and identity edges) and rejecting tampered inputs, "
-                    "op confusion and duplicates — the softmax hop is the honest "
-                    "client-pinned residual, disclosed in this receipt."
+        "verdict": ("P14 COMPLETE: the attention GEMMs AND the softmax hop ride the "
+                    "external claim path — the node enforces the transpose/identity "
+                    "edges on the scores AND the certified-softmax edge on the "
+                    "context (the P13 client-pinned residual #6 is closed for softmax "
+                    "by DEF-431), rejecting tampered inputs, both op confusions and "
+                    "duplicates."
                     if ok else "VERDICT: FAIL/PARTIAL — the failing gates above ARE the honest gaps"),
         "honest_scope": {
-            "what_this_proves": "attention GEMMs node-verified on the external claim path "
-                                "with node-enforced graph edges on both operand sides; the "
-                                "chain law catches tamper AND op-confusion",
-            "what_this_does_NOT_prove": "softmax/LayerNorm node-side re-derivation (residual "
-                                        "#6); trained attention heads (random projections); "
-                                        "cross-node anything; two machines",
+            "what_this_proves": "attention GEMMs AND the quantized-softmax hop "
+                                "node-verified on the external claim path with "
+                                "node-enforced graph edges on both operand sides; the "
+                                "chain law catches tamper AND op-confusion (including "
+                                "softmax/relu confusion)",
+            "what_this_does_NOT_prove": "LayerNorm node-side re-derivation (residual #6 "
+                                        "NARROWED to LayerNorm + other nonlinear ops, "
+                                        "NOT closed); trained attention heads (random "
+                                        "projections); cross-node anything; two machines",
             "scope": "ONE solo node, strict policy",
             "api_key": "REDACTED (policy: never stored or logged)"},
         "timing": {"total_s": round(time.time() - t_start, 1)},
     }
+    receipt["provenance"] = prov   # CA-R404: the block rides the receipt itself
     out = json.dumps(receipt, indent=1)
     if re.search(r"hsma_[0-9a-f]{20,}", out):
         raise SystemExit("FATAL: receipt contains an API-key pattern — refusing to write")

@@ -219,15 +219,37 @@ replayed against the running node and must return 409 — verdict gate G7.
    REMAINING (moved to residual #6): nonlinear derivations (softmax,
    LayerNorm) have NO node-side re-derivation — a hop through them is honestly
    client-pinned and disclosed in the receipt.
-6. **Nonlinear hops (softmax / LayerNorm) are CLIENT-pinned (P13 boundary,
-   stated not blurred).** The attention receipt's Aq = round(2^15 x softmax(S))
-   is derived from the NODE-VERIFIED scores, deterministically — but the node
-   cannot re-derive a softmax, so a client could submit a DIFFERENT quantized
-   table as its derived model and the node would accept the context claim's
-   a-side binding (it proves byte-identity to a REGISTERED model, per the
-   Sybil-open P1 law). The hop is disclosed in the receipt; the owned path is
-   the certified-table law (a committed table the node recomputes through),
-   which is future work and stays OUT of any security claim until it lands.
+6. **Nonlinear hops: softmax is NOW NODE-ENFORCED (P14, DEF-431 — residual
+   NARROWED to LayerNorm + other nonlinear ops).** The P13 boundary (the
+   attention softmax client-pinned) is CLOSED for softmax: the certified
+   quantized-softmax law (an EXACT integer law — CERT_EXP[k] =
+   round(exp(-k)*2^32), d_i = max - s_i, round-half-up at scale 2^15; stated
+   in usefulchain.hpp per Q7's law-first rule) is re-derived BY THE NODE from
+   the verified S at settlement; the context claim declares the softmax edge
+   and a client that submits different quantized bytes is refused 400
+   (MISMATCH — the commitment is op-bound across identity/relu/transpose/
+   softmax; pinned in test_step78, probed live in the P14 attention receipt
+   G9). REMAINING OPEN: LayerNorm, GELU, RMSNorm, rotary embeddings and any
+   other nonlinear op still have NO node-side re-derivation — a hop through
+   them is honestly client-pinned and disclosed; each future op must state
+   its integer law exactly as DEF-431 did BEFORE implementation (the Q7
+   rule), and stays OUT of any security claim until it lands.
+7. **External-proof settlement shifts integrity from recompute to the proof
+   (P14, CA-R405 — stated, not blurred).** Under --verify-mode external-proof
+   the verifier does NOT recompute the GEMM: the settled result is the
+   WORKER's delivered C, bound by the v2 chain (commitment cross-checks, FS
+   recompute, the sum-check identity, the at-point opening, the O(n^2)
+   witness fold). A faked C that is not A x B survives only if the deviation
+   polynomial zeroes at the FS challenges — probability <= 2(n-1)/p, the
+   same soundness the sum-check has always claimed. The mode is a LOUD boot
+   flag; "c"/"proof" on a recompute node is a 400, a claim without them on
+   an external node is a 400, faucet work fails loudly (the verifier never
+   becomes a worker silently). Honest boundaries: one host, two processes
+   (two PHYSICAL machines stay owned); the verifier still receives the
+   O(n^2) operand arrays (succinct no-submission binding = P1-22); the
+   DEF-430 registry bounds (cap/quota/retention, commitment-follows-credit)
+   bound the memory surface the Q5 review named — the bounds are loud
+   refusals with /verifier counters, never silent drops.
 
 ## 5. The fleet upgrade path (design, not yet code)
 
@@ -269,4 +291,11 @@ replayed against the running node and must return 409 — verdict gate G7.
 | P13 complete-model receipt (chain-isolation probe) | `examples/pouw_experiment/receipts/receipt_complete_model_v2.json` |
 | P13 separated proof economics | `examples/pouw_experiment/pouw_benchmark_v2.py` + its receipt |
 | P13 attention path (residual #6 disclosed) | `examples/pouw_experiment/attention_experiment.py` + its receipt |
+| DEF-430 registry bounds (Q5's fix: eligibility/cap/quota/retention) | `include/hsma/usefulchain.hpp` (chain_admission/chain_parent_eligible/edge_check) + the settlement site |
+| P14 registry-bounds conformance | `conformance/test_step77_registry_bounds.cpp` |
+| DEF-431 certified softmax (residual #6 narrowed) | `include/hsma/usefulchain.hpp` (CERT_EXP + softmax_row_bytes) |
+| P14 softmax-law conformance | `conformance/test_step78_softmax_law.cpp` |
+| CA-R405 worker/verifier split | `include/hsma/proofserde.hpp` + `tools/claim_worker.cpp` + `--verify-mode` |
+| P14 split receipt | `examples/pouw_experiment/receipts/receipt_worker_verifier_split.json` |
+| CA-R404 receipt provenance | `examples/pouw_experiment/provenance.py` (in every P14 receipt) |
 | Stake law (caps, E+2) | `include/hsma/econ/stake.hpp` |

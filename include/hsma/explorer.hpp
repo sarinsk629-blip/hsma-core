@@ -135,6 +135,15 @@ struct WorkItem {
     // P13 (DEF-429): the declared semantic row count (0 = the full shape law).
     bool rows_declared = false;
     unsigned rows_m = 0;
+    // P14 (CA-R405): the EXTERNAL-PROOF path. A claim submitted with "c" +
+    // "proof" carries the WORKER's result and its sum-check proof; a node in
+    // --verify-mode external-proof verifies the proof (O(n^2) fold + the
+    // sum-check identity) and NEVER performs the n^3 recompute — the
+    // worker/verifier separation. Under the default recompute mode these
+    // fields are a loud 400 (no silent modes, CA-R398).
+    bool ext_proof = false;                 // "c" + "proof" were submitted
+    std::vector<fp::fe> C_in;               // the worker's delivered result (n*n, Montgomery)
+    std::vector<std::uint8_t> proof_blob;   // the serialized GemmProofV2 (proofserde v1)
 };
 
 // Phase 6.17 v2 s1.1 (CA-R345): the faucet write-back. A faucet-minted work
@@ -226,6 +235,34 @@ inline std::map<usefulwork::ContentId, usefulchain::ChainCommit> g_chain_commits
 inline std::mutex g_chain_mutex;
 inline std::uint64_t g_chain_zero_broken = 0;    // 0-credit CHAIN_BROKEN events (reported, never silent)
 inline std::uint64_t g_chain_edges_settled = 0;  // claims settled WITH re-derived chain edges
+
+// P14 (DEF-430): the registry BOUNDS law (review packet Q5 answered with
+// implementation). g_chain_epochs stamps each parent with its settled epoch
+// (the retention law reads it); the caps/quotas bound the memory surface the
+// Q5 review named. Defaults preserve the P13 behavior EXCEPT the one thing
+// Q5 flagged as unowned: an UNBOUNDED registry. The defaults bound the
+// registry at 65536 parents (~13 MB of digests + map overhead) with a loud
+// refusal at the boundary; --chain-cap 0 restores the unbounded P13 law
+// explicitly. Everything is a LOUD boot flag (the CA-R398 discipline).
+inline std::map<usefulwork::ContentId, std::uint64_t> g_chain_epochs;   // parent -> settled epoch
+inline std::uint64_t g_chain_cap = 65536;            // --chain-cap (0 = unbounded, the P13 law)
+inline std::uint64_t g_chain_quota_epoch = 4096;     // --chain-quota-epoch (0 = no per-epoch bound)
+inline std::uint64_t g_chain_retention_epochs = 0;   // --chain-retention-epochs (0 = P13 no-expiry)
+inline std::uint64_t g_chain_epoch = 0;              // the current settled-epoch stamp (ceremony-synced)
+inline std::uint64_t g_chain_admitted_epoch = 0;     // this epoch's admissions (ceremony-reset)
+inline std::uint64_t g_chain_refused_cap = 0;        // boot-lifetime: loud cap refusals
+inline std::uint64_t g_chain_refused_quota = 0;      // boot-lifetime: loud quota refusals
+inline std::uint64_t g_chain_expired_edges = 0;      // boot-lifetime: EXPIRED edge events
+inline std::uint64_t g_chain_ineligible_skipped = 0; // 0-credit claims NOT committed (the eligibility law)
+
+// P14 (CA-R405): the verification mode — "recompute" (default: the P13 law,
+// the node recomputes C itself, proves and verifies) | "external-proof" (the
+// WORKER computes C and submits it WITH its proof; the node verifies the
+// proof — O(n^2) fold + the sum-check identity — and NEVER performs the n^3
+// recompute; the worker/verifier separation). A loud boot flag; "c"/"proof"
+// fields on a recompute node are a loud 400, and an external node refuses a
+// claim without them (fail-closed, no silent modes).
+inline std::string g_verify_mode = "recompute";
 
 // P13 (DEF-429): the shape law — "padded" (default: the historical n^3 law
 // bit-for-bit unchanged) | "exact" (rows_m claims pay the SEMANTIC m*n*n and
@@ -319,15 +356,20 @@ inline std::string build_json(const NodeState& ns) noexcept {
         "  \"hb_consensus\": %llu,\n"
         "  \"demand_policy\": \"%s\",\n"
         "  \"shape_law\": \"%s\",\n"
+        "  \"verify_mode\": \"%s\",\n"
+        "  \"chain_bounds\": {\"cap\": %llu, \"quota_epoch\": %llu, \"retention_epochs\": %llu, \"law\": \"DEF-430\"},\n"
         "  \"demand_law\": \"DEF-427 (P1 registered models + P2 dataset provenance; docs/ECONOMIC_USEFULNESS_DESIGN.md)\",\n"
-        "  \"chain_law\": \"DEF-428 (node-enforced verified-artifact chain edges; docs/PROTOCOL_REVIEW_PACKET.md)\"\n"
+        "  \"chain_law\": \"DEF-428 node-enforced verified-artifact chain edges + DEF-431 the certified quantized-softmax op (docs/PROTOCOL_REVIEW_PACKET.md)\"\n"
         "}",
         ns.version.c_str(), ns.epoch, ns.decree_count, ns.k_entries,
         ns.state_root_hex.c_str(), ns.pi_e_status.c_str(), ns.pi_e_size,
         ns.total_rows, ns.total_vars, ns.peer_count, ns.port,
         ns.pouw_inner, (unsigned long long)ns.pouw_weight, ns.pouw_verify.c_str(),
         (unsigned long long)ns.uptime_s, (unsigned long long)ns.hb_consensus,
-        g_demand_policy.c_str(), g_shape_law.c_str());
+        g_demand_policy.c_str(), g_shape_law.c_str(), g_verify_mode.c_str(),
+        (unsigned long long)g_chain_cap,
+        (unsigned long long)g_chain_quota_epoch,
+        (unsigned long long)g_chain_retention_epochs);
     return std::string(buf);
 }
 
@@ -848,7 +890,7 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                 const auto cbop = json_member_str(post_body, "\"chain_b_op\"");
                 const bool any = (cap != std::string::npos || cbp != std::string::npos
                                   || caop != std::string::npos || cbop != std::string::npos);
-                const char* chain_err = nullptr;
+                std::string chain_err;
                 auto qend = [&](std::size_t p) -> std::size_t {
                     const auto q = post_body.find('"', p);
                     return (q == std::string::npos) ? std::string::npos : q - p;
@@ -866,40 +908,46 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                 } else {
                     if (caop != std::string::npos && cap == std::string::npos)
                         chain_err = "chain_a_op without chain_a_parent";
-                    if (!chain_err && cbop != std::string::npos && cbp == std::string::npos)
+                    if (chain_err.empty() && cbop != std::string::npos && cbp == std::string::npos)
                         chain_err = "chain_b_op without chain_b_parent";
-                    if (!chain_err && cap != std::string::npos) {
+                    if (chain_err.empty() && cap != std::string::npos) {
                         if (!parse_edge(cap, caop, chain_a_parent, chain_a_op)) {
-                            chain_err = "chain_a edge malformed (parent must be 64 hex; op must be identity|relu|transpose)";
+                            chain_err = "chain_a edge malformed (parent must be 64 hex; op must be identity|relu|transpose|softmax)";
                         } else {
                             std::vector<std::uint8_t> a_le(Ain.size() * 32);
                             for (std::size_t k = 0; k < Ain.size(); ++k)
                                 fp::fe_to_le_bytes(Ain[k], reinterpret_cast<std::byte*>(a_le.data() + k * 32));
                             std::lock_guard<std::mutex> lk(g_chain_mutex);
-                            if (!usefulchain::edge_ok(g_chain_commits, chain_a_parent, chain_a_op, n,
-                                                      a_le.data(), a_le.size()))
-                                chain_err = "chain_a edge REJECTED: field 'a' does not equal op(parent's verified result) (unknown parent, or the declared derivation is broken)";
+                            const usefulchain::ChainRegistryView cv{g_chain_commits, g_chain_epochs,
+                                                                    g_chain_epoch, g_chain_retention_epochs};
+                            const auto st = usefulchain::edge_check(cv, chain_a_parent, chain_a_op, n,
+                                                                    a_le.data(), a_le.size());
+                            if (st != usefulchain::EdgeStatus::OK)
+                                chain_err = std::string("chain_a edge REJECTED: field 'a' does not re-derive as op(parent's verified result) [") + usefulchain::edge_status_name(st) + "]";
                             else
                                 chain_a_declared = true;
                         }
                     }
-                    if (!chain_err && cbp != std::string::npos) {
+                    if (chain_err.empty() && cbp != std::string::npos) {
                         if (!parse_edge(cbp, cbop, chain_b_parent, chain_b_op)) {
-                            chain_err = "chain_b edge malformed (parent must be 64 hex; op must be identity|relu|transpose)";
+                            chain_err = "chain_b edge malformed (parent must be 64 hex; op must be identity|relu|transpose|softmax)";
                         } else {
                             std::vector<std::uint8_t> b_le(Bin.size() * 32);
                             for (std::size_t k = 0; k < Bin.size(); ++k)
                                 fp::fe_to_le_bytes(Bin[k], reinterpret_cast<std::byte*>(b_le.data() + k * 32));
                             std::lock_guard<std::mutex> lk(g_chain_mutex);
-                            if (!usefulchain::edge_ok(g_chain_commits, chain_b_parent, chain_b_op, n,
-                                                      b_le.data(), b_le.size()))
-                                chain_err = "chain_b edge REJECTED: field 'b' does not equal op(parent's verified result) (unknown parent, or the declared derivation is broken)";
+                            const usefulchain::ChainRegistryView cv{g_chain_commits, g_chain_epochs,
+                                                                    g_chain_epoch, g_chain_retention_epochs};
+                            const auto st = usefulchain::edge_check(cv, chain_b_parent, chain_b_op, n,
+                                                                    b_le.data(), b_le.size());
+                            if (st != usefulchain::EdgeStatus::OK)
+                                chain_err = std::string("chain_b edge REJECTED: field 'b' does not re-derive as op(parent's verified result) [") + usefulchain::edge_status_name(st) + "]";
                             else
                                 chain_b_declared = true;
                         }
                     }
                 }
-                if (chain_err) {
+                if (!chain_err.empty()) {
                     const std::string eb = std::string("{\"error\":\"") + chain_err
                         + "\",\"law\":\"DEF-428 chain admission (derive-or-refuse; fail-closed, no work id consumed)\"," 
                           "\"ref\":\"docs/PROTOCOL_REVIEW_PACKET.md\"}";
@@ -975,6 +1023,88 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                     return;
                 }
             }
+            // P14 (CA-R405): the EXTERNAL-PROOF ingestion. "c" + "proof" are
+            // the WORKER's delivered result (n*n canonical LE hex) and its
+            // serialized GemmProofV2 (proofserde v1 hex). The laws:
+            //   - recompute node + c/proof present  -> loud 400 (a mode is a
+            //     boot decision, never a per-claim downgrade — CA-R398).
+            //   - external node + fields missing    -> loud 400 fail-closed
+            //     (the node MUST NOT fall back to its own n^3 recompute —
+            //     that would silently re-fuse the verifier into a worker).
+            //   - either field alone                -> loud 400 malformed.
+            //   - c must parse as n*n canonical field elements (DEC-105:
+            //     malleability closed at parse, the same law as a/b).
+            // The PROOF is parsed at the tick (fail-closed FAILED on any
+            // malformed/verification failure); ingestion only carries bytes.
+            bool ext_declared = false;
+            std::vector<fp::fe> Cin;
+            std::vector<std::uint8_t> proofblob;
+            {
+                const auto cp = json_member_str(post_body, "\"c\"");
+                const auto pp2 = json_member_str(post_body, "\"proof\"");
+                const bool c_present = (cp != std::string::npos);
+                const bool p_present = (pp2 != std::string::npos);
+                if (c_present || p_present) {
+                    auto reject = [&](const std::string& why) {
+                        const std::string eb = std::string("{\"error\":\"") + why
+                            + "\",\"law\":\"CA-R405 external-proof admission (fail-closed, no work id consumed)\","
+                              "\"verify_mode\":\"" + g_verify_mode + "\"}";
+                        const std::string er = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "
+                            + std::to_string(eb.size()) + "\r\nConnection: close\r\n\r\n" + eb;
+                        send(fd, er.c_str(), er.size(), 0);
+                        close(fd);
+                    };
+                    if (c_present != p_present) {
+                        reject("external proof malformed: \"c\" and \"proof\" must be submitted together");
+                        return;
+                    }
+                    if (g_verify_mode != "external-proof") {
+                        reject("this node runs --verify-mode recompute: \"c\"/\"proof\" are refused (the node computes, proves and verifies its own work; boot with --verify-mode external-proof for the worker/verifier split)");
+                        return;
+                    }
+                    // hex -> bytes (the same tolerant reader the a/b path uses)
+                    auto hexbytes2 = [](const std::string& t, std::size_t start) -> std::vector<std::uint8_t> {
+                        std::vector<std::uint8_t> out;
+                        std::size_t i = start;
+                        auto hx = [](char c) -> int {
+                            if (c >= '0' && c <= '9') return c - '0';
+                            if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+                            if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+                            return -1; };
+                        while (i + 1 < t.size() && t[i] != '"') {
+                            const int hi = hx(t[i]), lo = hx(t[i + 1]);
+                            if (hi < 0 || lo < 0) { out.clear(); return out; }
+                            out.push_back((std::uint8_t)((hi << 4) | lo));
+                            i += 2;
+                        }
+                        return out;
+                    };
+                    const auto craw = hexbytes2(post_body, cp);
+                    proofblob = hexbytes2(post_body, pp2);
+                    const std::size_t need = (std::size_t)n * n * 32;
+                    if (craw.size() != need || proofblob.empty()) {
+                        reject("external proof malformed: \"c\" must be hex of n*n canonical 32-byte field elements and \"proof\" must be non-empty");
+                        return;
+                    }
+                    Cin.resize((std::size_t)n * n);
+                    for (std::size_t k = 0; k < Cin.size(); ++k) {
+                        const auto rr = fp::fe_from_le_bytes(reinterpret_cast<const std::byte*>(craw.data() + k * 32));
+                        if (!rr.ok) {
+                            reject("external proof malformed: \"c\" carries a non-canonical field element");
+                            return;
+                        }
+                        Cin[k] = rr.value;
+                    }
+                    ext_declared = true;
+                } else if (g_verify_mode == "external-proof") {
+                    const std::string eb = "{\"error\":\"this node runs --verify-mode external-proof: a claim must carry the worker's 'c' result and its 'proof' (the node does not recompute the GEMM)\",\"law\":\"CA-R405 external-proof admission (fail-closed, no work id consumed)\"}";
+                    const std::string er = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "
+                        + std::to_string(eb.size()) + "\r\nConnection: close\r\n\r\n" + eb;
+                    send(fd, er.c_str(), er.size(), 0);
+                    close(fd);
+                    return;
+                }
+            }
             {
                 std::lock_guard<std::mutex> lk(g_work_mutex);
                 g_work_queue.push_back({wid, (std::uint64_t)n, WorkStatus::QUEUED,
@@ -999,6 +1129,13 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                 g_work_queue.back().chain_b_op = chain_b_op;
                 g_work_queue.back().rows_declared = rows_declared;
                 g_work_queue.back().rows_m = rows_m;
+                // P14 (CA-R405): the delivered result + proof ride the record;
+                // the tick verifies them (never recomputes under this mode).
+                g_work_queue.back().ext_proof = ext_declared;
+                if (ext_declared) {
+                    g_work_queue.back().C_in = std::move(Cin);
+                    g_work_queue.back().proof_blob = std::move(proofblob);
+                }
             }
             char wbuf[128];
             snprintf(wbuf, sizeof(wbuf),
@@ -1445,7 +1582,7 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
         // semantic-credit accounting and the LAST claim's INTERNAL proof
         // economics (gemm / prove / verify measured SEPARATELY, CA-R403).
         {
-            char ps[768];
+            char ps[1600];
             ProofMetrics pm;
             {   std::lock_guard<std::mutex> lk(g_proof_metrics_mutex);
                 pm = g_last_proof_metrics;
@@ -1456,7 +1593,12 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
             }
             std::snprintf(ps, sizeof(ps),
                 ",\"chain\":{\"parents_committed\":%zu,\"edges_settled\":%llu,"
-                "\"zero_broken\":%llu,\"law\":\"DEF-428 (node-enforced verified-artifact edges)\"},"
+                "\"zero_broken\":%llu,\"law\":\"DEF-428 (node-enforced verified-artifact edges; DEF-431 softmax op)\"},"
+                "\"chain_bounds\":{\"entries\":%zu,\"cap\":%llu,\"quota_epoch\":%llu,"
+                "\"admitted_this_epoch\":%llu,\"refused_cap\":%llu,\"refused_quota\":%llu,"
+                "\"retention_epochs\":%llu,\"expired_edges\":%llu,\"ineligible_skipped\":%llu,"
+                "\"law\":\"DEF-430 (commitment follows credit; loud refusals)\"},"
+                "\"verify_mode\":\"%s\","
                 "\"shape\":{\"law\":\"%s\",\"semantic_claims\":%llu,\"semantic_macs\":%llu,"
                 "\"law_ref\":\"DEF-429\"},"
                 "\"proof_metrics\":{\"work_id\":%llu,\"n\":%u,\"gemm_ms\":%llu.%03llu,"
@@ -1464,10 +1606,22 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                 "\"proof_rounds\":%zu,"
                 "\"note\":\"the claim proof's WIRE serialization rides the epoch fold "
                 "(P1-13); the structural size is reported, transport accounting is not "
-                "guessed (CA-R400/CA-R403)\"}}",
+                "guessed (CA-R400/CA-R403); under --verify-mode external-proof gemm_ms/"
+                "prove_ms are 0 BY DESIGN — the node never recomputes or proves, it "
+                "verifies the worker's proof (CA-R405)\"}}",
                 chain_parents,
                 (unsigned long long)g_chain_edges_settled,
                 (unsigned long long)g_chain_zero_broken,
+                chain_parents,
+                (unsigned long long)g_chain_cap,
+                (unsigned long long)g_chain_quota_epoch,
+                (unsigned long long)g_chain_admitted_epoch,
+                (unsigned long long)g_chain_refused_cap,
+                (unsigned long long)g_chain_refused_quota,
+                (unsigned long long)g_chain_retention_epochs,
+                (unsigned long long)g_chain_expired_edges,
+                (unsigned long long)g_chain_ineligible_skipped,
+                g_verify_mode.c_str(),
                 g_shape_law.c_str(),
                 (unsigned long long)g_shape_semantic_claims,
                 (unsigned long long)g_shape_semantic_macs,

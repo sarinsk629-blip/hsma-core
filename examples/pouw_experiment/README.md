@@ -337,3 +337,60 @@ instantiation) — the receipt says so instead of guessing.
 - The consensus voice change activates at epoch E+2 and the header settlement
   tail lands at epoch completion — **not** observable in a short solo run; the
   settlement record itself is.
+
+## P14 — THE RECEIPT PROVENANCE LAW (CA-R404) and the two-commit evidence discipline
+
+Every P14+ receipt carries a `provenance` block (`provenance.py`): the full and
+short commit SHA, the dirty-tree flag AND the dirty file list, the build config,
+the compiler, the node binary's SHA256, the experiment command, the node boot
+command, and the host. **A receipt from a dirty tree is refused** unless the
+operator sets `HSMA_ALLOW_DIRTY=1` (recorded loudly in the block).
+
+THE DISCIPLINE (fixes the P13 gap where all three receipts named the P12
+commit f9218d8e0def because the P13 code was still uncommitted):
+
+1. land the CODE commit first (laws, node, tests, docs),
+2. run the experiments on the CLEAN checkout,
+3. land the receipts in a SECOND commit — each receipt names the exact commit
+   whose code produced its numbers.
+
+## Actual results — the P14 WORKER/VERIFIER SPLIT (one host, `--demand-policy strict --shape-law exact --verify-mode external-proof`)
+
+`worker_verifier_split.py` + `tools/claim_worker.cpp` (CA-R405): the worker is a
+SEPARATE process running a DIFFERENT binary — it computes C, proves
+(`prove_gemm_v2`), self-checks, and delivers (a, b, C, proof) in the proofserde
+v1 wire format. The node verifies the FULL v2 chain on the delivered arrays and
+NEVER performs the n^3 recompute:
+
+- /verifier proof_metrics at the verifier: `gemm_ms = 0`, `prove_ms = 0` BY DESIGN;
+  `verify_ms` = the O(n^2) fold + sum-check identity time.
+- The proof WIRE size (~2.5 KB at n=65) is reported next to the 512 B structural
+  size — never conflated (CA-R400).
+- One-byte tampered delivered C -> killed by the proof's comC cross-check; one-byte
+  tampered proof -> killed (parse or chain); claim WITHOUT c/proof -> loud 400
+  naming external-proof, no work id consumed.
+- THE GRAPH INTEGRITY RESULT: the externally-settled result becomes a chain
+  parent — a relu child re-derives against it and verifies. DEF-428/DEF-431 hold
+  over PROOF-VERIFIED bytes.
+- Verdict 9/9 gates PASS; `receipt_worker_verifier_split.json`.
+- HONEST SCOPE: one host, TWO PROCESSES (two physical machines stay owned); the
+  verifier receives the O(n^2) operand arrays (disclosed bandwidth; succinct
+  no-submission binding = P1-22); integrity rests on the sum-check soundness
+  (<= 2(n-1)/p), stated in threat-model residual #7.
+
+## Actual results — the P14 REGISTRY BOUNDS + CERTIFIED SOFTMAX (DEF-430 / DEF-431)
+
+- DEF-430 (review question Q5, implemented): commitment follows credit — a
+  0-credit event can no longer grow the chain registry; `--chain-cap` /
+  `--chain-quota-epoch` / `--chain-retention-epochs` are loud flags whose
+  refusals (CHAIN_CAP_REACHED / CHAIN_QUOTA_REACHED) carry /verifier counters;
+  `edge_check` names every failure (OK / UNKNOWN_PARENT / EXPIRED / MISMATCH).
+  Pinned in `test_step77_registry_bounds.cpp`.
+- DEF-431 (review question Q7's rule, done in order): the certified quantized-
+  softmax op — CERT_EXP[k] = round(exp(-k)*2^32), exact integer arithmetic,
+  float-free — stated in the header BEFORE implementation, pinned in
+  `test_step78_softmax_law.cpp` against hardcoded Python mirrors, and
+  NODE-ENFORCED on the attention path (the S settlement commits
+  H(certified_softmax(S)); the CTX claim declares the softmax edge; relu-where-
+  softmax is a 400 MISMATCH). Max deviation vs the float64 reference: <= 1
+  quantization step at scale 2^15, asserted in the experiment.

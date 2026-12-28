@@ -44,6 +44,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hsma_inference_settlement_experiment import (
     Node, hex_to_mat, independent_gemm_modp, poll_result)
 from pouw_benchmark import rnd_matrix, mat_from_ints
+import provenance  # CA-R404: the receipt provenance law
 
 
 def median(v):
@@ -59,6 +60,12 @@ def main():
     ap.add_argument("--per-size", type=int, default=3)
     ap.add_argument("--receipt", default="receipt_pouw_benchmark_v2.json")
     ap.add_argument("--repo", default=".")
+    ap.add_argument("--node-bin", default="",
+                    help="path to the epoch_node binary (recorded in the receipt's provenance block)")
+    ap.add_argument("--node-cmd", default="",
+                    help="the node boot command (recorded verbatim in the provenance block)")
+    ap.add_argument("--build-type", default="MinSizeRel",
+                    help="the CMAKE_BUILD_TYPE the node binary was built with")
     args = ap.parse_args()
     sizes = [int(s) for s in args.sizes.split(",")]
 
@@ -204,6 +211,11 @@ def main():
              ("G3 proof_metrics bound to each claim (work_id match)", g3),
              ("G4 the internal decomposition is non-empty (each component > 0)", g4)]
     ok = all(v for _, v in gates)
+    # CA-R404 (P14): bind the receipt to the EXACT source that produced it
+    prov = provenance.collect(repo=args.repo, node_bin=args.node_bin,
+                              build_type=args.build_type, node_cmd=args.node_cmd,
+                              experiment_cmd=" ".join(sys.argv))
+    provenance.guard(prov)
     receipt = {
         "experiment": "hsma_p13_pouw_benchmark_v2",
         "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -236,6 +248,7 @@ def main():
                     if ok else "VERDICT: FAIL/PARTIAL — failing gates above"),
         "api_key": "REDACTED (policy: never stored or logged)",
     }
+    receipt["provenance"] = prov   # CA-R404: the block rides the receipt itself
     out = json.dumps(receipt, indent=1)
     if re.search(r"hsma_[0-9a-f]{20,}", out):
         raise SystemExit("FATAL: receipt contains an API-key pattern — refusing to write")

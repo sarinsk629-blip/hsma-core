@@ -52,3 +52,8 @@ build/
 gate_err.txt
 node.log
 *.log
+
+# ── P14 (CA-R405): the worker/verifier split experiment's scratch (the worker
+# CLI's hex handoff files + claim bodies) — regenerable, never evidence ──
+examples/pouw_experiment/split_*.hex
+examples/pouw_experiment/split_claim*.json

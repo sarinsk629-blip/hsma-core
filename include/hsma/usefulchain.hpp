@@ -54,15 +54,41 @@
 //
 //    What the chain law does NOT prove (stated, not blurred): the registry is
 //    node-local (restart window T2 / cross-node T3 unchanged until 5.1-5.4);
-//    a NONLINEAR op that is not one of the three committed derivations
-//    (softmax, LayerNorm) has no node-side re-derivation here — a child claim
-//    whose input crossed such an op is honestly client-pinned (the attention
-//    receipt names the softmax hop), the certified-table path stays future
-//    work. Registration of DERIVED models/datasets stays Sybil-open (P1.5).
+//    P14 (DEF-431) added the FOURTH committed derivation — the CERTIFIED
+//    QUANTIZED-SOFTMAX op, an exact integer law (see the table + law below) —
+//    so the attention path's softmax hop is now NODE-ENFORCED. LayerNorm (and
+//    any other nonlinear op) still has no node-side re-derivation here — a
+//    child claim whose input crossed such an op is honestly client-pinned,
+//    the certified-LayerNorm path stays future work. Registration of DERIVED
+//    models/datasets stays Sybil-open (P1.5).
+//
+//    P14 (DEF-430) — the REGISTRY BOUNDS law (review packet Q5 answered with
+//    implementation, not prose): the no-expiry, no-bound registry was a
+//    memory/DoS surface (commitment inflation by junk parents). The law now:
+//      [eligibility] a settled claim becomes a chain parent IFF it settled
+//        CREDIT (uw > 0 — chain_parent_eligible). A 0-credit event (duplicate,
+//        broken edge, unprovenanced junk under strict) NO LONGER grows the
+//        registry; its math stays verifiable by resubmission, and a duplicate
+//        loses nothing (its parent entry already exists — same content
+//        identity, first-write-wins).
+//      [cap]        --chain-cap N (default 65536 entries ≈ 13 MB): at cap a
+//        NEW commitment is refused LOUDLY (chain_admission -> CHAIN_CAP_REACHED,
+//        counter in /verifier); the claim settles normally but cannot become
+//        a parent.
+//      [quota]      --chain-quota-epoch N (default 4096 admissions/epoch,
+//        reset by the ceremony): the per-epoch inflation bound.
+//      [retention]  --chain-retention-epochs K (default 0 = the P13 no-expiry
+//        law BIT-FOR-BIT unchanged — CA-R398): K >= 1 makes an edge against a
+//        parent whose entry is older than K settled epochs a named EXPIRED
+//        failure (fail-closed 400 / zero-credit CHAIN_BROKEN, never silent).
+//      [status]     edge_check names WHICH failure: OK / UNKNOWN_PARENT /
+//        EXPIRED / MISMATCH — the admission 400 and the settlement zero both
+//        carry the status, never a bare "no".
 //
 // Float-free, allocation-light, pure digest::sha256 — every commitment has a
 // one-line pure-Python mirror (test_step76 pins hardcoded cross-language
-// fixtures for all three ops + the relu signed-interpretation edges).
+// fixtures for the relu/half-point edges + the three P13 ops; test_step78
+// pins the certified-softmax law the same way).
 
 #include <hsma/usefulwork.hpp>
 #include <hsma/fe.hpp>
@@ -97,14 +123,195 @@ inline fp::fe relu_fe(const fp::fe& x) noexcept {
     return fp::fe_zero();                              // v < 0: relu -> 0
 }
 
+// ── DEF-431: the certified table + the exact integer row law ────────────
+inline constexpr unsigned SOFTMAX_SCALE_SHIFT = 15;
+inline constexpr std::uint64_t SOFTMAX_SCALE = 1ull << SOFTMAX_SCALE_SHIFT;   // 32768
+inline constexpr unsigned SOFTMAX_TABLE_MAX = 64;   // d beyond this: numer 0
+
+// CERT_EXP[k] = round(exp(-k) * 2^32), k = 0..64 (hardcoded; pinned against
+// hardcoded pure-Python mirrors in test_step78). k >= 1 values are irrational
+// — no rounding-mode ambiguity; entries k >= 24 round to 0 (stated above).
+inline constexpr std::array<std::uint64_t, SOFTMAX_TABLE_MAX + 1> CERT_EXP = {
+    // k = 0..22 (the nonzero entries; k >= 23 rounds to 0)
+    4294967296ull, 1580030169ull, 581260615ull,   213833830ull,
+    78665070ull,   28939262ull,   10646160ull,   3916503ull,
+    1440801ull,    530041ull,     194991ull,     71733ull,
+    26389ull,      9708ull,       3571ull,       1314ull,
+    483ull,        178ull,        65ull,         24ull,
+    9ull,          3ull,          1ull,
+    // k = 23..64 (42 zeros)
+    0ull, 0ull, 0ull, 0ull, 0ull, 0ull, 0ull,
+    0ull, 0ull, 0ull, 0ull, 0ull, 0ull, 0ull,
+    0ull, 0ull, 0ull, 0ull, 0ull, 0ull, 0ull,
+    0ull, 0ull, 0ull, 0ull, 0ull, 0ull, 0ull,
+    0ull, 0ull, 0ull, 0ull, 0ull, 0ull, 0ull,
+    0ull, 0ull, 0ull, 0ull, 0ull, 0ull, 0ull,
+};
+
+// limb helpers over canonical 4-limb LE magnitudes (all pure integer).
+inline int limbs_cmp(const std::array<std::uint64_t, 4>& a,
+                     const std::array<std::uint64_t, 4>& b) noexcept {
+    for (int i = 3; i >= 0; --i) {
+        if (a[(std::size_t)i] != b[(std::size_t)i]) return a[(std::size_t)i] < b[(std::size_t)i] ? -1 : 1;
+    }
+    return 0;
+}
+// mag = MOD - c (the magnitude of a negative signed value; c < MOD always)
+inline void limbs_negate(const std::array<std::uint64_t, 4>& c,
+                         std::array<std::uint64_t, 4>& mag) noexcept {
+    fp::sub_assumed(mag.data(), pallas_gen::MOD.data(), c.data());
+}
+// d = big - small (limb-exact, big >= small, no overflow: borrow tracked
+// without ever adding to a limb)
+inline void limbs_sub(const std::array<std::uint64_t, 4>& big,
+                      const std::array<std::uint64_t, 4>& small,
+                      std::array<std::uint64_t, 4>& d) noexcept {
+    std::uint64_t borrow = 0;
+    for (int i = 0; i < 4; ++i) {
+        const std::uint64_t bi = big[(std::size_t)i];
+        const std::uint64_t si = small[(std::size_t)i];
+        const std::uint64_t b1 = bi - si;                 // wraps iff bi < si
+        d[(std::size_t)i] = b1 - borrow;                  // wraps iff b1 == 0 && borrow
+        borrow = (bi < si || (borrow == 1ull && bi == si)) ? 1ull : 0ull;
+    }
+}
+inline void limbs_add(const std::array<std::uint64_t, 4>& a,
+                      const std::array<std::uint64_t, 4>& b,
+                      std::array<std::uint64_t, 5>& d) noexcept {
+    std::uint64_t carry = 0;
+    for (int i = 0; i < 4; ++i) {
+        const std::uint64_t ai = a[(std::size_t)i];
+        const std::uint64_t t = ai + b[(std::size_t)i];
+        const std::uint64_t t2 = t + carry;
+        d[(std::size_t)i] = t2;
+        carry = (t < ai) ? 1ull : ((t2 < t) ? 1ull : 0ull);
+    }
+    d[4] = carry;
+}
+// the signed decomposition: neg = v < 0 (canonical c > half), mag = |v|
+inline void signed_decompose(const fp::fe& x, bool& neg,
+                             std::array<std::uint64_t, 4>& mag) noexcept {
+    static const std::array<std::uint64_t, 4> half = half_modulus();
+    const fp::fe c = fp::fe_to_canonical(x);
+    neg = !fp::geq(half.data(), c.l.data());
+    if (neg) limbs_negate(c.l, mag);
+    else mag = c.l;
+}
+// signed compare of two decomposed values
+inline bool signed_less(bool negA, const std::array<std::uint64_t, 4>& magA,
+                        bool negB, const std::array<std::uint64_t, 4>& magB) noexcept {
+    if (negA != negB) return negA;                   // any negative < any positive
+    const int c = limbs_cmp(magA, magB);
+    return negA ? (c > 0) : (c < 0);                 // negatives: bigger |v| = smaller v
+}
+// numer(d) for a canonical 4-limb difference (or 5-limb add): 0 past the table
+template <std::size_t N>
+inline std::uint64_t softmax_numer(const std::array<std::uint64_t, N>& d) noexcept {
+    for (std::size_t i = 1; i < N; ++i) if (d[i] != 0) return 0ull;   // d > 2^64 - 1
+    return d[0] <= (std::uint64_t)SOFTMAX_TABLE_MAX ? CERT_EXP[d[0]] : 0ull;
+}
+// THE ROW LAW (steps 1-5 of the DEF-431 statement): writes n output LE bytes
+// (32B each) for the row [row0, row0 + n) of C. TWO passes: pass 1 finds the
+// signed max and collects every numer_i AND the FULL-row denominator; pass 2
+// rounds each output against the TOTAL denominator (the law's denom is the
+// row sum, never a prefix). Returns false only on the unreachable degenerate
+// guard (denominator zero — cannot happen: the max element always contributes
+// CERT_EXP[0] = 2^32).
+inline bool softmax_row_bytes(const std::vector<fp::fe>& C, std::size_t row0,
+                              unsigned n, std::uint8_t* out32) noexcept {
+    if (n == 0 || row0 + n > C.size()) return false;
+    bool mneg = false;
+    std::array<std::uint64_t, 4> mmag{};
+    signed_decompose(C[row0], mneg, mmag);
+    for (unsigned k = 1; k < n; ++k) {
+        bool neg = false;
+        std::array<std::uint64_t, 4> mag{};
+        signed_decompose(C[row0 + k], neg, mag);
+        if (signed_less(mneg, mmag, neg, mag)) { mneg = neg; mmag = mag; }
+    }
+    // pass 1: numer_i for every element + the FULL denominator
+    std::vector<std::uint64_t> nums((std::size_t)n, 0);
+    std::uint64_t denom = 0;
+    for (unsigned k = 0; k < n; ++k) {
+        bool neg = false;
+        std::array<std::uint64_t, 4> mag{};
+        signed_decompose(C[row0 + k], neg, mag);
+        std::uint64_t numer = 0;
+        if (neg == mneg && limbs_cmp(mag, mmag) == 0) {
+            numer = CERT_EXP[0];                                   // d = 0 (the max)
+        } else if (mneg == false && neg == true) {
+            std::array<std::uint64_t, 5> d{};                      // d = mag_m + |s|
+            limbs_add(mmag, mag, d);
+            numer = softmax_numer(d);
+        } else {
+            // same sign: d = |mag_m - mag_s| (bigger magnitude minus smaller;
+            // for negatives the max has the SMALLER magnitude)
+            const auto& big = (mneg ? mag : mmag);
+            const auto& small = (mneg ? mmag : mag);
+            std::array<std::uint64_t, 4> d{};
+            limbs_sub(big, small, d);
+            numer = softmax_numer(d);
+        }
+        nums[k] = numer;
+        denom += numer;
+    }
+    // pass 2: round against the TOTAL denominator (round-half-up, exact int)
+    for (unsigned k = 0; k < n; ++k) {
+        const std::uint64_t scaled = 2ull * SOFTMAX_SCALE * nums[k];   // <= 2^48
+        const std::uint64_t out_i = (denom != 0) ? (scaled + denom) / (2ull * denom) : 0ull;
+        const fp::fe ofe = fp::fe_from_u64(out_i);
+        fp::fe_to_le_bytes(ofe, reinterpret_cast<std::byte*>(out32 + (std::size_t)k * 32));
+    }
+    return true;
+}
+
 // (3) the derivation ops. op(C) -> canonical LE bytes (n*n elements, 32B each).
 // C is the VERIFIED result matrix (row-major, Montgomery domain).
-enum class ChainOp : std::uint8_t { IDENTITY = 0, RELU = 1, TRANSPOSE = 2 };
+//
+// ── P14 (DEF-431): the CERTIFIED QUANTIZED-SOFTMAX op ────────────────────
+// Added per review-packet question Q7's own rule ("any OTHER op added to the
+// chain registry must state its integer law THIS explicitly BEFORE
+// implementation"). THE LAW, stated exactly, float-free (DEC-090):
+//
+//   Input : one ROW of n canonical field elements, each read under the SAME
+//           signed interpretation as relu (canonical v denotes the signed
+//           integer v if v <= (p-1)/2, else v-p).
+//   Step 1: m = the signed maximum of the row.
+//   Step 2: d_i = m - s_i >= 0 for every element (an exact integer
+//           difference; limb-exact, no modular wrap — the DIFFERENCE of two
+//           signed values, not a field subtraction).
+//   Step 3: numer_i = CERT_EXP[d_i] if d_i <= 64, else 0. CERT_EXP[k] is the
+//           HARDCODED certified table round(exp(-k) * 2^32) for k = 0..64
+//           (irrational values for k >= 1 — no rounding-mode ambiguity; the
+//           table is pinned against hardcoded pure-Python mirrors in
+//           test_step78 exactly like the half-point limbs are in step76).
+//           Entries with d_i > 22 round to zero naturally (e^-23 * 2^15 < 1/2
+//           at the output scale) — the table and the float law agree.
+//   Step 4: denom = sum_i numer_i (>= 2^32: the max element always
+//           contributes CERT_EXP[0] = 2^32, so division by zero is
+//           unreachable).
+//   Step 5: out_i = round_half_up(SOFTMAX_SCALE * numer_i / denom) computed
+//           as the exact integer division
+//           (2 * SOFTMAX_SCALE * numer_i + denom) / (2 * denom)
+//           with SOFTMAX_SCALE = 2^15 — the attention path's quantization
+//           scale. out_i is in [0, 2^15], encoded as a canonical field
+//           element.
+//
+// Properties an auditor can check by hand: uniform row -> round(2^15/n) each
+// entry; the max entry -> the largest output; a row spread wider than ~22
+// under the max zeroes the tail (the float law does the same at this scale);
+// the whole law is EXACT integer arithmetic — client and node re-derive the
+// same bytes bit-for-bit, which is what makes the softmax hop a chain
+// commitment rather than a client promise. The relation to the float64
+// reference (numpy softmax * 2^15 rounded) is |certified - float64| <= 1 per
+// element — asserted by the experiment, disclosed in the receipt.
+enum class ChainOp : std::uint8_t { IDENTITY = 0, RELU = 1, TRANSPOSE = 2, SOFTMAX = 3 };
 
 inline const char* chain_op_name(ChainOp op) noexcept {
     switch (op) {
         case ChainOp::RELU:      return "relu";
         case ChainOp::TRANSPOSE: return "transpose";
+        case ChainOp::SOFTMAX:   return "softmax";
         default:                 return "identity";
     }
 }
@@ -114,6 +321,7 @@ inline bool chain_op_from_name(const char* s, std::size_t len, ChainOp& out) noe
     if (len == 8 && std::memcmp(s, "identity", 8) == 0) { out = ChainOp::IDENTITY; return true; }
     if (len == 4 && std::memcmp(s, "relu", 4) == 0)     { out = ChainOp::RELU;      return true; }
     if (len == 9 && std::memcmp(s, "transpose", 9) == 0){ out = ChainOp::TRANSPOSE; return true; }
+    if (len == 7 && std::memcmp(s, "softmax", 7) == 0)  { out = ChainOp::SOFTMAX;   return true; }
     return false;
 }
 
@@ -129,6 +337,15 @@ inline void apply_op(ChainOp op, const std::vector<fp::fe>& C, unsigned n,
             const fp::fe r = relu_fe(C[k]);
             fp::fe_to_le_bytes(r, reinterpret_cast<std::byte*>(out.data() + k * 32));
         }
+    } else if (op == ChainOp::SOFTMAX) {
+        // DEF-431: row-wise certified quantized softmax over the VERIFIED
+        // matrix. A row whose law cannot re-derive (the degenerate guard)
+        // leaves that row ZERO — and the caller's commitment is taken from
+        // these bytes either way, so a silent wrong row is impossible (the
+        // child edge would mismatch, fail-closed).
+        for (unsigned i = 0; i < n; ++i)
+            (void)softmax_row_bytes(C, (std::size_t)i * n, n,
+                                    out.data() + (std::size_t)i * n * 32);
     } else {   // TRANSPOSE: out[i*n + j] = C[j*n + i]
         for (unsigned i = 0; i < n; ++i)
             for (unsigned j = 0; j < n; ++j)
@@ -144,9 +361,11 @@ inline usefulwork::ContentId chain_commitment(ChainOp op, unsigned n,
     static const char DOM_ID[]  = "HSMA/POUW/CHAIN-IDENTITY/v1";   // 27 chars
     static const char DOM_RE[]  = "HSMA/POUW/CHAIN-RELU/v1";       // 23 chars
     static const char DOM_TR[]  = "HSMA/POUW/CHAIN-TRANSPOSE/v1";  // 28 chars
+    static const char DOM_SM[]  = "HSMA/POUW/CHAIN-SOFTMAX/v1";    // 26 chars (P14, DEF-431)
     const char* dom; std::size_t dlen;
     if (op == ChainOp::RELU)           { dom = DOM_RE; dlen = sizeof(DOM_RE) - 1; }
     else if (op == ChainOp::TRANSPOSE) { dom = DOM_TR; dlen = sizeof(DOM_TR) - 1; }
+    else if (op == ChainOp::SOFTMAX)   { dom = DOM_SM; dlen = sizeof(DOM_SM) - 1; }
     else                               { dom = DOM_ID; dlen = sizeof(DOM_ID) - 1; }
     std::vector<std::uint8_t> cat;
     cat.reserve(dlen + 4 + len);
@@ -162,28 +381,107 @@ inline usefulwork::ContentId chain_commitment(ChainOp op, unsigned n,
 }
 
 // (5) the registry value: the parent's verified result committed under ALL
-// three ops at settlement time (the writer site is the settlement — the only
-// place the verifier holds the authoritative recomputed C).
+// FOUR ops at settlement time (the writer site is the settlement — the only
+// place the verifier holds the authoritative recomputed C). The softmax
+// digest is the P14 addition (DEF-431); a value-initialized (all-zero)
+// softmax digest — e.g. a P13-era aggregate init in a test — simply never
+// matches a real commitment, fail-closed.
 struct ChainCommit {
     usefulwork::ContentId identity{};   // op bytes as-is
     usefulwork::ContentId relu{};       // elementwise signed-relu bytes
     usefulwork::ContentId transpose{};  // row-major transpose bytes
+    usefulwork::ContentId softmax{};    // DEF-431: the certified quantized-softmax bytes
 };
 
 // (6) the edge check: does the claim's operand side equal op(parent's
 // verified result)? Hash equality — the same discipline as P1/P2 binding.
 // Unknown parent -> false (fail-closed, the caller names WHICH edge failed).
+//
+// P14 (DEF-430): edge_ok keeps its exact P13 signature and law (no expiry);
+// the node's admission + settlement use edge_check, which NAMES the failure
+// and enforces the optional retention law:
+//   OK             the declared derivation re-derives exactly
+//   UNKNOWN_PARENT the parent content identity has no committed entry
+//   EXPIRED        the parent's entry is older than retention_epochs
+//                  (settled_epoch + retention < now_epoch; retention 0 =
+//                  the P13 no-expiry law, EXPIRED unreachable)
+//   MISMATCH      the parent exists but the declared op bytes do not
+//                  re-derive (op confusion or tampered operand)
+enum class EdgeStatus : std::uint8_t { OK = 0, UNKNOWN_PARENT, EXPIRED, MISMATCH };
+
+struct ChainRegistryView {
+    const std::map<usefulwork::ContentId, ChainCommit>& commits;
+    const std::map<usefulwork::ContentId, std::uint64_t>& epochs;  // parent -> settled epoch
+    std::uint64_t now_epoch;                                        // explorer::g_chain_epoch
+    std::uint64_t retention_epochs;                                 // 0 = no expiry (P13 law)
+};
+
+inline EdgeStatus edge_check(const ChainRegistryView& v,
+                             const usefulwork::ContentId& parent, ChainOp op, unsigned n,
+                             const std::uint8_t* side_bytes, std::size_t side_len) noexcept {
+    const auto it = v.commits.find(parent);
+    if (it == v.commits.end()) return EdgeStatus::UNKNOWN_PARENT;
+    if (v.retention_epochs > 0) {
+        const auto e = v.epochs.find(parent);
+        const std::uint64_t settled = (e == v.epochs.end()) ? 0ull : e->second;
+        // subtraction form: no overflow, EXPIRED iff older than the window
+        if (v.now_epoch > settled && v.now_epoch - settled > v.retention_epochs)
+            return EdgeStatus::EXPIRED;
+    }
+    const usefulwork::ContentId got = chain_commitment(op, n, side_bytes, side_len);
+    bool ok = false;
+    switch (op) {
+        case ChainOp::RELU:      ok = (got == it->second.relu);     break;
+        case ChainOp::TRANSPOSE: ok = (got == it->second.transpose); break;
+        case ChainOp::SOFTMAX:   ok = (got == it->second.softmax);   break;
+        default:                 ok = (got == it->second.identity);  break;
+    }
+    return ok ? EdgeStatus::OK : EdgeStatus::MISMATCH;
+}
+
+inline const char* edge_status_name(EdgeStatus s) noexcept {
+    switch (s) {
+        case EdgeStatus::UNKNOWN_PARENT: return "UNKNOWN_PARENT";
+        case EdgeStatus::EXPIRED:        return "EXPIRED";
+        case EdgeStatus::MISMATCH:       return "MISMATCH";
+        default:                         return "OK";
+    }
+}
+
+// the P13 signature, unchanged law (no expiry): delegates to edge_check
+// with an empty epoch map and retention 0.
 inline bool edge_ok(const std::map<usefulwork::ContentId, ChainCommit>& reg,
                     const usefulwork::ContentId& parent, ChainOp op, unsigned n,
                     const std::uint8_t* side_bytes, std::size_t side_len) noexcept {
-    const auto it = reg.find(parent);
-    if (it == reg.end()) return false;
-    const usefulwork::ContentId got = chain_commitment(op, n, side_bytes, side_len);
-    switch (op) {
-        case ChainOp::RELU:      return got == it->second.relu;
-        case ChainOp::TRANSPOSE: return got == it->second.transpose;
-        default:                 return got == it->second.identity;
-    }
+    static const std::map<usefulwork::ContentId, std::uint64_t> no_epochs{};
+    const ChainRegistryView v{reg, no_epochs, 0ull, 0ull};
+    return edge_check(v, parent, op, n, side_bytes, side_len) == EdgeStatus::OK;
+}
+
+// ── (7) P14 (DEF-430): the registry-bounds decisions ─────────────────────
+// PURE functions (pinned in test_step77) so the bounds law is testable
+// without a node tick.
+//
+// eligibility: a settled claim becomes a chain parent IFF it settled credit.
+// A 0-credit event never grows the registry (the junk-parent inflation kill);
+// a duplicate loses nothing (same content identity -> its parent entry
+// already exists, first-write-wins); its math stays verifiable by
+// resubmission under honest paperwork.
+inline bool chain_parent_eligible(std::uint64_t settled_macs) noexcept {
+    return settled_macs > 0;
+}
+
+// admission: cap (registry size bound) then per-epoch quota (inflation
+// bound). refusal reasons are LOUD names the node logs and /verifier counts.
+struct ChainAdmission { bool write; const char* refuse_reason; };   // reason nullptr when write
+inline ChainAdmission chain_admission(std::size_t registry_size, std::uint64_t cap,
+                                      std::uint64_t admitted_epoch,
+                                      std::uint64_t quota_epoch) noexcept {
+    if (cap != 0 && registry_size >= (std::size_t)cap)
+        return {false, "CHAIN_CAP_REACHED"};
+    if (quota_epoch != 0 && admitted_epoch >= quota_epoch)
+        return {false, "CHAIN_QUOTA_REACHED"};
+    return {true, nullptr};
 }
 
 // (7) DEF-429: the zero-row law. The canonical field 'a' is n*n elements
