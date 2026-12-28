@@ -200,19 +200,34 @@ replayed against the running node and must return 409 — verdict gate G7.
    runs only when the MAC budget allows (measured rung); the pool audit's
    identity tier still covers every claim, but recompute-based independence at
    the anchor band is the operator's own job until the GPU fleet cross-verifies.
-5. **Layer-chain enforcement is CLIENT-pinned (P12 boundary, not a new hole).**
-   The complete-model receipt derives the layer-2 input from the NODE-VERIFIED
-   layer-1 output and registers it as a derived dataset, so the P2 law binds
-   the input identity — but the chain EQUALITY (b2 == relu(verified C1)) is
-   asserted by the experiment client, not enforced inside the node. A claim
-   whose input happens to equal the committed derived batch is accepted by the
-   CURRENT law even if the submitter never ran layer 1. Enforcing the chain at
-   the node ("this claim's input was the verified output of THAT prior claim")
-   touches the decree-payload law — it is review packet item 3-adjacent and is
-   deliberately deferred to the 5.x path with independent protocol review
-   (docs/PROTOCOL_REVIEW_PACKET.md). Stated here so no receipt can be read as
-   more than it is: every linear leg is proven, the chain is bound by the
-   provenance law, and the chain equality is pinned, not enforced.
+5. **Layer-chain enforcement — MITIGATED NODE-SIDE at P13 (DEF-428); the P12
+   boundary is CLOSED.** At P12 the chain equality (b2 == relu(verified C1))
+   was CLIENT-pinned: the node enforced only the P2 provenance law, so a claim
+   whose input happened to equal a committed derived batch was accepted even if
+   the submitter never ran layer 1. P13 (DEF-428) moves the chain INTO the
+   node: the parent's VERIFIED result is committed at settlement under the
+   identity/relu/transpose ops, a child claim declares its edges
+   (chain_a/chain_b + op), the submit gate re-derives each edge (unknown parent
+   or mismatch = 400 naming the edge, no work id consumed) and the settlement
+   re-derives from the verifier-held bytes (0 MACs, CHAIN_BROKEN, under BOTH
+   demand policies). The isolation probe in receipt_complete_model_v2.json
+   measures the delta: a forged layer-2 input whose provenance is VALID (its
+   own Sybil-open dataset) is rejected 400 BY THE CHAIN LAW — DEF-428 is
+   strictly stronger than the DEF-427 provenance law. The attention receipt
+   extends the evidence to BOTH operand sides (transpose + identity edges) and
+   to op confusion (relu declared where transpose was true -> 400).
+   REMAINING (moved to residual #6): nonlinear derivations (softmax,
+   LayerNorm) have NO node-side re-derivation — a hop through them is honestly
+   client-pinned and disclosed in the receipt.
+6. **Nonlinear hops (softmax / LayerNorm) are CLIENT-pinned (P13 boundary,
+   stated not blurred).** The attention receipt's Aq = round(2^15 x softmax(S))
+   is derived from the NODE-VERIFIED scores, deterministically — but the node
+   cannot re-derive a softmax, so a client could submit a DIFFERENT quantized
+   table as its derived model and the node would accept the context claim's
+   a-side binding (it proves byte-identity to a REGISTERED model, per the
+   Sybil-open P1 law). The hop is disclosed in the receipt; the owned path is
+   the certified-table law (a committed table the node recomputes through),
+   which is future work and stays OUT of any security claim until it lands.
 
 ## 5. The fleet upgrade path (design, not yet code)
 
@@ -248,4 +263,10 @@ replayed against the running node and must return 409 — verdict gate G7.
 | P1/P2 demand law (T5's mitigation) | `include/hsma/usefuldemand.hpp` (DEF-427) |
 | P1/P2 live receipt (T5 closed under strict) | `examples/pouw_experiment/receipts/receipt_p12_demand_policy.json` |
 | Economic usefulness design (T5's owned path) | `docs/ECONOMIC_USEFULNESS_DESIGN.md` |
+| DEF-428 chain law (residual #5's fix) | `include/hsma/usefulchain.hpp` + `explorer.hpp` g_chain_commits |
+| DEF-429 shape law (the semantic credit) | `include/hsma/usefulchain.hpp` + `usefulwork.hpp` tail_law_ok_v2 |
+| P13 chain/shape conformance | `conformance/test_step76_chain_shape.cpp` |
+| P13 complete-model receipt (chain-isolation probe) | `examples/pouw_experiment/receipts/receipt_complete_model_v2.json` |
+| P13 separated proof economics | `examples/pouw_experiment/pouw_benchmark_v2.py` + its receipt |
+| P13 attention path (residual #6 disclosed) | `examples/pouw_experiment/attention_experiment.py` + its receipt |
 | Stake law (caps, E+2) | `include/hsma/econ/stake.hpp` |

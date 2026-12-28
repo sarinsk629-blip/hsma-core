@@ -1,0 +1,225 @@
+{
+ "experiment": "hsma_p13_attention_path",
+ "timestamp_utc": "2026-12-28T09:08:21Z",
+ "node": "http://localhost:32233",
+ "software_commit": "f9218d8e0def",
+ "policy": "strict (--demand-policy strict); shape law padded (full-shape claims here)",
+ "milestone": "P13-D: the ATTENTION GEMMs ride the external claim path with node-enforced derivation edges (the BitcoinTalk 'attention GEMM' announcement, made runnable)",
+ "graph": {
+  "tokens": "the 65 feature positions (mechanism demo, not a quality demo)",
+  "layers": [
+   "Q = W_q x X^T (claim, model-bound, provenanced)",
+   "K = W_k x X^T (claim, model-bound, provenanced)",
+   "V = W_v x X^T (claim, model-bound, provenanced)",
+   "S = Q^T x K (claim: chain_a TRANSPOSE + chain_b IDENTITY, node-enforced)",
+   "Aq = round(2^15 x softmax(S)) (CLIENT-PINNED hop, from the verified S)",
+   "CTX = Aq x V (claim: chain_b IDENTITY node-enforced; a-side derived model)"
+  ],
+  "projections": "int8 quantized random projections (NOT trained heads) \u2014 this receipt proves the PATH, no accuracy claim",
+  "softmax": "quantized (round(2^15 x softmax)) over the node-verified scores; DETERMINISTIC client-side; the node cannot re-derive it yet (the certified-table softmax law is future work) \u2014 residual #6, disclosed not blurred"
+ },
+ "claims": {
+  "qkv": [
+   {
+    "idx": 0,
+    "work_id": 1,
+    "verified": true,
+    "mirror": "4225/4225",
+    "oracle_exact": true
+   },
+   {
+    "idx": 1,
+    "work_id": 5,
+    "verified": true,
+    "mirror": "4225/4225",
+    "oracle_exact": true
+   },
+   {
+    "idx": 0,
+    "work_id": 2,
+    "verified": true,
+    "mirror": "4225/4225",
+    "oracle_exact": true
+   },
+   {
+    "idx": 1,
+    "work_id": 6,
+    "verified": true,
+    "mirror": "4225/4225",
+    "oracle_exact": true
+   },
+   {
+    "idx": 0,
+    "work_id": 4,
+    "verified": true,
+    "mirror": "4225/4225",
+    "oracle_exact": true
+   },
+   {
+    "idx": 1,
+    "work_id": 7,
+    "verified": true,
+    "mirror": "4225/4225",
+    "oracle_exact": true
+   }
+  ],
+  "scores": [
+   {
+    "idx": 0,
+    "work_id": 8,
+    "http": 200,
+    "edges": [
+     {
+      "side": "a",
+      "op": "transpose",
+      "parent_bound": true
+     },
+     {
+      "side": "b",
+      "op": "identity",
+      "parent_bound": true
+     }
+    ],
+    "ic": "e5469bcda75c1cb537634891208543cdc20cc2df262a9be3a11c141048f6d158",
+    "verified": true,
+    "mirror": "4225/4225",
+    "oracle_exact": true
+   },
+   {
+    "idx": 1,
+    "work_id": 9,
+    "http": 200,
+    "edges": [
+     {
+      "side": "a",
+      "op": "transpose",
+      "parent_bound": true
+     },
+     {
+      "side": "b",
+      "op": "identity",
+      "parent_bound": true
+     }
+    ],
+    "ic": "cd2bdea9e3ef5c7c89893d40c365d5695206cdfa7ae83cbbb567a8ca5830f938",
+    "verified": true,
+    "mirror": "4225/4225",
+    "oracle_exact": true
+   }
+  ],
+  "context": [
+   {
+    "idx": 0,
+    "verified": true,
+    "mirror": "4225/4225",
+    "oracle_exact": true
+   },
+   {
+    "idx": 1,
+    "verified": true,
+    "mirror": "4225/4225",
+    "oracle_exact": true
+   }
+  ]
+ },
+ "probes": {
+  "a_side_tamper": {
+   "http_status": 400,
+   "names_chain_a": true,
+   "verdict": "REJECTED 400 BY THE CHAIN LAW (a-side, transpose)"
+  },
+  "op_confusion": {
+   "http_status": 400,
+   "verdict": "REJECTED 400 (op confusion: relu != transpose derivation)"
+  },
+  "b_side_tamper": {
+   "http_status": 400,
+   "error": "chain_b edge REJECTED: field 'b' does not equal op(parent's verified result) (unknown parent, or the declared derivation is broken)",
+   "names_chain_b": true,
+   "verdict": "REJECTED 400 BY THE CHAIN LAW (b-side, identity)"
+  },
+  "duplicate": {
+   "http_status": 409,
+   "error": "duplicate_work: model-bound content already settled (v2 identity)",
+   "v2_matches_mirror": true
+  }
+ },
+ "chain_law_counters": {
+  "parents_committed": 10,
+  "edges_settled": 4,
+  "zero_broken": 0,
+  "law": "DEF-428 (node-enforced verified-artifact edges)"
+ },
+ "pool_receipt": {
+  "pool": {
+   "has": true,
+   "size": 1,
+   "tier1_ok": 1,
+   "tier1_bad": 0,
+   "structure_bad": 0,
+   "unknown_work": 0,
+   "tier2_ran": 1,
+   "tier2_ok": 1,
+   "tier2_bad": 0,
+   "tier2_skipped_budget": 0,
+   "macs_spent": 274625,
+   "content_dupes": 0,
+   "pass": true
+  },
+  "demand": {
+   "policy": "strict",
+   "settled_provenanced": 10,
+   "zero_unbound": 0,
+   "zero_unprovenanced": 0,
+   "zero_duplicate_v2": 0,
+   "models_registered": 8,
+   "datasets_registered": 6,
+   "law": "DEF-427 (P1/P2; docs/ECONOMIC_USEFULNESS_DESIGN.md)"
+  }
+ },
+ "settled_zeros": [],
+ "gates": [
+  {
+   "gate": "G1 Q/K/V claims verified 4225/4225 + integer-oracle exact",
+   "pass": true
+  },
+  {
+   "gate": "G2 scores claims verified with BOTH chain edges node-enforced (transpose a-side + identity b-side)",
+   "pass": true
+  },
+  {
+   "gate": "G3 tampered a-side rejected 400 naming chain_a",
+   "pass": true
+  },
+  {
+   "gate": "G4 op-confusion (relu != transpose) rejected 400",
+   "pass": true
+  },
+  {
+   "gate": "G5 tampered b-side rejected 400 naming chain_b",
+   "pass": true
+  },
+  {
+   "gate": "G6 duplicate 409 with v2 mirror match",
+   "pass": true
+  },
+  {
+   "gate": "G7 context claims verified (quantized-softmax a-side, V b-side)",
+   "pass": true
+  },
+  {
+   "gate": "G8 pool passes; demand counters match; zero chain breaks",
+   "pass": true
+  }
+ ],
+ "verdict": "P13-D COMPLETE: the attention GEMMs ride the external claim path with the node enforcing BOTH sides of the scores derivation (transpose and identity edges) and rejecting tampered inputs, op confusion and duplicates \u2014 the softmax hop is the honest client-pinned residual, disclosed in this receipt.",
+ "honest_scope": {
+  "what_this_proves": "attention GEMMs node-verified on the external claim path with node-enforced graph edges on both operand sides; the chain law catches tamper AND op-confusion",
+  "what_this_does_NOT_prove": "softmax/LayerNorm node-side re-derivation (residual #6); trained attention heads (random projections); cross-node anything; two machines",
+  "scope": "ONE solo node, strict policy",
+  "api_key": "REDACTED (policy: never stored or logged)"
+ },
+ "timing": {
+  "total_s": 249.9
+ }
+}

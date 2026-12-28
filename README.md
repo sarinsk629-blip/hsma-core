@@ -5,11 +5,11 @@
 ### *Not a blockchain. Not a DAG. A new category of distributed ledger.*
 
 [![HSMA Gate](https://github.com/sarinsk629-blip/hsma-core/actions/workflows/gate.yml/badge.svg)](https://github.com/sarinsk629-blip/hsma-core/actions/workflows/gate.yml)
-[![Gate](https://img.shields.io/badge/gate-73%2F73_GREEN-brightgreen?style=for-the-badge)](https://github.com/sarinsk629-blip/hsma-core)
-[![Decisions](https://img.shields.io/badge/decisions-76-blue?style=for-the-badge)](docs/DECISIONS.md)
-[![Defects Owned](https://img.shields.io/badge/defects_owned-125-red?style=for-the-badge)](docs/DECISIONS.md)
-[![Laws](https://img.shields.io/badge/laws-349-orange?style=for-the-badge)](docs/DECISIONS.md)
-[![Headers](https://img.shields.io/badge/headers-70-blueviolet?style=for-the-badge)]
+[![Gate](https://img.shields.io/badge/gate-74%2F74_GREEN-brightgreen?style=for-the-badge)](https://github.com/sarinsk629-blip/hsma-core)
+[![Decisions](https://img.shields.io/badge/decisions-77-blue?style=for-the-badge)](docs/DECISIONS.md)
+[![Defects Owned](https://img.shields.io/badge/defects_owned-128-red?style=for-the-badge)](docs/DECISIONS.md)
+[![Laws](https://img.shields.io/badge/laws-311-orange?style=for-the-badge)](docs/DECISIONS.md)
+[![Headers](https://img.shields.io/badge/headers-71-blueviolet?style=for-the-badge)]
 [![π_E](https://img.shields.io/badge/π_E-5,488B_tau_free_measured-brightgreen?style=for-the-badge)]
 [![License](https://img.shields.io/badge/license-MIT-green?style=for-the-badge)]
 
@@ -45,7 +45,7 @@ and entire epochs compress into a 5,488-byte recursive proof —
     cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
     cmake --build build --parallel 1
     
-    ./scripts/gate.sh                → GATE GREEN (73/73)
+    ./scripts/gate.sh                → GATE GREEN (74/74)
 
     # Start your node and join the network:
     ./build/epoch_node 31234 --seed 3.237.91.235:31233
@@ -81,10 +81,12 @@ cd hsma-core
 | **P7** | `9c26cd6` | `git checkout 9c26cd6 && ./scripts/gate.sh` | genuinely clean-first build of 76 programs, diag5 canonical-at-rest, diag6 ALL-OK, **69/69 ctest** — every conformance program the build makes is RUN |
 | **P8** | `7522f02` | `git checkout 7522f02 && ./scripts/gate.sh` | **the four-pillar integration conformance (test_step72)** — one process, one epoch, every seam fail-closed: ceremony gates, configured-t threshold, order lock, content-bound fold, pi_E binding, **external-work settlement -> consensus voice**, MSSC finality; 77 programs, **70/70 ctest**; the committee law is ONE law and the 224/112 capstone boots |
 | **P11** | `679b8fd` | `git checkout 679b8fd && ./scripts/gate.sh` | **the demand-law conformance (test_step75)** — the P1/P2 identities pinned against hardcoded pure-Python mirror fixtures, the registration laws, the strict settlement matrix, the demand admission over the REAL serve_request; **73/73 ctest** |
+| **P12** | `f9218d8` | `git checkout f9218d8 && ./scripts/gate.sh` | **the complete two-layer model through the claim path + the measured economics** — receipt_complete_model.json (7/7 gates) + receipt_pouw_benchmark.json (the economics table, honestly labeled field arithmetic); **73/73 ctest** |
+| **P13** | THIS release | `./scripts/gate.sh` | **node-enforced graph integrity (DEF-428) + the semantic credit (DEF-429) + separated proof economics (CA-R403)** — test_step76 pins the chain/shape laws fail-closed with Python-mirror op-commitment fixtures; **74/74 ctest**; live receipts: receipt_complete_model_v2.json (9/9 — the chain-isolation probe proves the chain law strictly stronger than provenance; the readout settles its real 42,250 MACs), receipt_pouw_benchmark_v2.json (4/4 — gemm/prove/verify measured separately per claim), receipt_attention_path.json (8/8 — attention GEMMs through the claim path with both-side chain edges, the softmax hop disclosed client-pinned) |
 | P6 | `b102628` | `git checkout b102628 && ./scripts/gate.sh` | 47/47 ctest (step70 among them); 69 programs built, 21 not yet ctest-registered (fixed in P7) |
 | P5 | `ba42658` | `git checkout ba42658 && ./scripts/gate.sh` | 46/46 ctest |
 
-Known limitations at P12 (owned, stated, not hidden): the cross-node content registry (T3 double-count) and the restart window stay OPEN until the 5.1-5.4 fleet path lands WITH independent protocol review (docs/PROTOCOL_REVIEW_PACKET.md is the reviewer's entry point); registration is honestly Sybil-open until the P1.5 identity/bond step; authenticated external demand (P3) is design space; the fleet-scale adversarial loop with real independent submitters (GAP-10's soak + fleet run), GAP-09's human audit, GAP-11's label sweep, the interactive production DKG, and the two-PHYSICAL-machine operator run remain open — the strongest result so far is the two-process two-operator rehearsal on one host. The deterministic-share committee derivation is testnet-honest scope.
+Known limitations at P13 (owned, stated, not hidden): the chain commitment registry and the content registry are node-LOCAL — the restart window (T2) and cross-node double-count (T3) stay OPEN until the 5.1-5.4 fleet path lands WITH the independent reviewer's answers to Q1-Q7 (docs/PROTOCOL_REVIEW_PACKET.md is the reviewer's entry point); nonlinear hops (softmax/LayerNorm) are client-pinned (residual #6 — the certified-table law is the owned path); registration is honestly Sybil-open until the P1.5 identity/bond step; authenticated external demand (P3) is design space; the tail-law v2 migration is single-node until a second PHYSICAL machine runs the exact law; the proof-economics finding stands — at CPU-band sizes the proof work dominates the recompute, so the economics engineering (not bigger matrices) is the next milestone; the fleet-scale adversarial soak, GAP-09's human audit, GAP-11's label sweep, the interactive production DKG, and the two-PHYSICAL-machine operator run remain open — the strongest result so far is the two-process two-operator rehearsal on one host. The deterministic-share committee derivation is testnet-honest scope.
 
 ---
 
@@ -111,6 +113,10 @@ DEMAND LAW: registered model + dataset provenance (DEF-427)
 - The grinding cost: ~2²⁵³
 - **THE ARITHMETIC IS EXACT FIELD ARITHMETIC (F_p), NOT FLOATING POINT** — AI layers ride int8-quantized weights over integer inputs, so the field computation IS the model's true integer forward pass (the receipts link every output element to the model's pre-activations). This is deliberately NOT an FP16/FP32 GPU benchmark and must not be read as one; the measured economics live in `examples/pouw_experiment/` (benchmark receipt)
 - **THE COMPLETE TWO-LAYER MODEL RIDES THE CLAIM PATH** (P12): layer-1 GEMM proven → ReLU derived exactly from the verified output → layer-2 (readout) GEMM proven → logits validated against the integer oracle — the "readout layer not submitted" gap of the first inference experiment is CLOSED (receipt_complete_model.json)
+- **THE CHAIN IS NODE-ENFORCED** (P13, DEF-428): the parent's VERIFIED result is committed at settlement under identity/relu/transpose; a child claim declares its edges and the node re-derives them — a broken edge is a 400 naming the edge (no work id consumed) and a 0-MAC settlement named CHAIN_BROKEN under BOTH demand policies; the chain-isolation probe proves the law is STRICTLY STRONGER than the provenance law (receipt_complete_model_v2.json)
+- **THE CREDIT IS SEMANTIC** (P13, DEF-429): a rows_m claim pays its real m·n·n MACs (the readout settles 42,250 — the padded 274,625 inflation is gone from the settlement), under the loud --shape-law exact flag with a versioned tail law (reviewer question Q6)
+- **THE ATTENTION GEMMS RIDE THE CLAIM PATH** (P13-D): Q/K/V, the scores GEMM with BOTH edges node-enforced (transpose + identity), and the context GEMM — tampered inputs, op confusion and duplicates all rejected; the softmax hop is honestly client-pinned (residual #6) (receipt_attention_path.json)
+- **THE PROOF ECONOMICS ARE SEPARATED** (P13, CA-R403): gemm recompute / proof generation / crypto verification measured per claim (21/342/342 ms at 65³; 165/1332/1329 ms at 128³; the proof structural size 512 B at 7 rounds) — no bundled latency, no hidden dominant term (receipt_pouw_benchmark_v2.json)
 - The liveness layer is SIGNED (DEF-410): uptime receipts verify with ONE pairing against the claimed member's roster key, and the ledger credit is bounded by the RECEIVER's clock — a signature proves who attests, never how often
 
 </td>

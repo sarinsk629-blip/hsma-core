@@ -138,6 +138,20 @@ inline bool tail_law_ok(std::uint64_t weight, std::uint32_t claims) noexcept {
     return weight >= lo && weight <= hi;               // u64-safe: 256^3 * claims fits
 }
 
+// (b-v2, DEF-429/P13): the tail law for --shape-law exact nodes. A rows_m
+// claim credits its SEMANTIC arithmetic m*n*n >= 1*65*65, so the honest
+// per-claim floor drops from 65^3 to 65^2 (one semantic row); the ceiling is
+// unchanged. Versioned in the DEC register — NOT a silent relaxation: a node
+// only runs this law with the loud --shape-law exact boot flag, and the
+// migration is stated in docs/PROTOCOL_REVIEW_PACKET.md (reviewer question
+// Q6: is 65^2 the right floor?).
+inline bool tail_law_ok_v2(std::uint64_t weight, std::uint32_t claims) noexcept {
+    if (claims == 0) return weight == 0;
+    const std::uint64_t lo = (std::uint64_t)claims * (std::uint64_t)CLAIM_N_MIN * CLAIM_N_MIN;
+    const std::uint64_t hi = (std::uint64_t)claims * (std::uint64_t)CLAIM_N_MAX * CLAIM_N_MAX * CLAIM_N_MAX;
+    return weight >= lo && weight <= hi;
+}
+
 // (c) the gate law: settlement follows recheck.
 inline bool settle_permitted(bool epoch_digest_agrees) noexcept {
     return epoch_digest_agrees;

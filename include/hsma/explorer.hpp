@@ -34,6 +34,7 @@
 #include <hsma/sha256.hpp>
 #include <hsma/usefulwork.hpp>   // DEF-426: the canonical content identity + settlement law
 #include <hsma/usefuldemand.hpp> // DEF-427: the P1/P2 demand law (registered models + dataset provenance)
+#include <hsma/usefulchain.hpp>  // P13 (DEF-428/429): the node-enforced chain + shape laws
 #include <hsma/pouw/gemm_backend.hpp>
 #include <hsma/pouw/model_commit.hpp>
 // P6.1: the Pasta field parameters (for fp::fe operations in GEMM submission)
@@ -121,6 +122,19 @@ struct WorkItem {
     usefulwork::ContentId demand_dataset_cid{};  // zero = not declared
     std::uint64_t demand_batch_index = 0;
     usefuldemand::DemandClass demand_class = usefuldemand::DemandClass::UNBOUND;
+    // P13 (DEF-428): the DECLARED chain edges. Admission checked them against
+    // the verified-artifact commitment registry (fail-closed 400s); the
+    // settlement site RE-DERIVES them from the verifier-held bytes — the
+    // paperwork is never trusted on its own (the DEF-427 discipline).
+    bool chain_a_declared = false;
+    bool chain_b_declared = false;
+    usefulwork::ContentId chain_a_parent{};   // zero = not declared
+    usefulwork::ContentId chain_b_parent{};   // zero = not declared
+    usefulchain::ChainOp chain_a_op = usefulchain::ChainOp::IDENTITY;
+    usefulchain::ChainOp chain_b_op = usefulchain::ChainOp::IDENTITY;
+    // P13 (DEF-429): the declared semantic row count (0 = the full shape law).
+    bool rows_declared = false;
+    unsigned rows_m = 0;
 };
 
 // Phase 6.17 v2 s1.1 (CA-R345): the faucet write-back. A faucet-minted work
@@ -202,6 +216,43 @@ inline std::uint64_t g_demand_zero_unprov = 0;
 inline std::uint64_t g_demand_zero_dupv2 = 0;
 inline std::uint64_t g_demand_settled_prov = 0;
 
+// P13 (DEF-428): the verified-artifact CHAIN commitment registry — the parent
+// content identity -> the op commitments computed AT SETTLEMENT from the
+// verifier-held recomputed C (the only authoritative result bytes). Process-
+// persistent BY DESIGN under the g_content_settled discipline: the epoch
+// ceremony must NOT touch it. Honest scope: node-local (restart window T2 /
+// cross-node T3 unchanged until 5.1-5.4 — stated, not blurred).
+inline std::map<usefulwork::ContentId, usefulchain::ChainCommit> g_chain_commits;
+inline std::mutex g_chain_mutex;
+inline std::uint64_t g_chain_zero_broken = 0;    // 0-credit CHAIN_BROKEN events (reported, never silent)
+inline std::uint64_t g_chain_edges_settled = 0;  // claims settled WITH re-derived chain edges
+
+// P13 (DEF-429): the shape law — "padded" (default: the historical n^3 law
+// bit-for-bit unchanged) | "exact" (rows_m claims pay the SEMANTIC m*n*n and
+// the tail law extends to the 65^2 per-claim floor). A LOUD boot flag
+// (--shape-law) per the CA-R398 no-silent-default discipline; declaring
+// rows_m on a padded-law node is a loud 400, never a silent downgrade.
+inline std::string g_shape_law = "padded";
+inline std::uint64_t g_shape_semantic_claims = 0;
+inline std::uint64_t g_shape_semantic_macs = 0;
+
+// P13 (CA-R403): the LAST claim's INTERNAL proof economics, measured at the
+// worker site: gemm recompute / proof generation / proof verification
+// wall-clocks and the proof's structural size — reported SEPARATELY (the
+// review's exact ask), never bundled into one end-to-end latency. The
+// benchmark reads it from /verifier. Wall-clocks are INTEGER MICROSECONDS
+// (DEC-090: the numeric core stays float-free; the JSON layer prints
+// ms as us/1000 with an integer fraction).
+struct ProofMetrics {
+    std::uint64_t work_id = 0;
+    unsigned n = 0;
+    std::uint64_t gemm_us = 0, prove_us = 0, verify_us = 0;
+    std::size_t proof_struct_bytes = 0;
+    std::size_t proof_rounds = 0;
+};
+inline ProofMetrics g_last_proof_metrics;
+inline std::mutex g_proof_metrics_mutex;
+
 // ---- Phase 6.3: API authentication ----
 inline std::map<std::string, bool> g_valid_keys;  // key -> active
 inline std::map<std::string, std::uint64_t> g_rate_limit;  // key -> request count
@@ -267,14 +318,16 @@ inline std::string build_json(const NodeState& ns) noexcept {
         "  \"uptime_s\": %llu,\n"
         "  \"hb_consensus\": %llu,\n"
         "  \"demand_policy\": \"%s\",\n"
-        "  \"demand_law\": \"DEF-427 (P1 registered models + P2 dataset provenance; docs/ECONOMIC_USEFULNESS_DESIGN.md)\"\n"
+        "  \"shape_law\": \"%s\",\n"
+        "  \"demand_law\": \"DEF-427 (P1 registered models + P2 dataset provenance; docs/ECONOMIC_USEFULNESS_DESIGN.md)\",\n"
+        "  \"chain_law\": \"DEF-428 (node-enforced verified-artifact chain edges; docs/PROTOCOL_REVIEW_PACKET.md)\"\n"
         "}",
         ns.version.c_str(), ns.epoch, ns.decree_count, ns.k_entries,
         ns.state_root_hex.c_str(), ns.pi_e_status.c_str(), ns.pi_e_size,
         ns.total_rows, ns.total_vars, ns.peer_count, ns.port,
         ns.pouw_inner, (unsigned long long)ns.pouw_weight, ns.pouw_verify.c_str(),
         (unsigned long long)ns.uptime_s, (unsigned long long)ns.hb_consensus,
-        g_demand_policy.c_str());
+        g_demand_policy.c_str(), g_shape_law.c_str());
     return std::string(buf);
 }
 
@@ -735,6 +788,128 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                             : (demand_bound ? usefuldemand::DemandClass::MODEL_BOUND
                                             : usefuldemand::DemandClass::UNBOUND);
             }
+            // P13 (DEF-429): the SHAPE admission — "rows_m", the declared
+            // semantic row count. Under --shape-law exact: 1 <= m <= n and
+            // rows [m, n) of the canonical field 'a' must be EXACTLY zero
+            // (a smaller m over a full matrix is refused; the settlement site
+            // re-derives it). Under the default padded law a declared rows_m
+            // is a LOUD 400 — never a silent downgrade (CA-R398).
+            bool rows_declared = false;
+            unsigned rows_m = 0;
+            {
+                const auto rmp = json_member_pos(post_body, "\"rows_m\"");
+                if (rmp != std::string::npos) {
+                    const char* rows_err = nullptr;
+                    if (!has_in) {
+                        rows_err = "rows_m requires ingested a/b";
+                    } else if (g_shape_law != "exact") {
+                        rows_err = "rows_m refused: the node runs the padded shape law (boot with --shape-law exact)";
+                    } else {
+                        rows_m = (unsigned)std::strtoull(post_body.c_str() + rmp, nullptr, 10);
+                        if (rows_m == 0 || rows_m > n) {
+                            rows_err = "rows_m must be in [1, n]";
+                        } else {
+                            std::vector<std::uint8_t> a_le(Ain.size() * 32);
+                            for (std::size_t k = 0; k < Ain.size(); ++k)
+                                fp::fe_to_le_bytes(Ain[k], reinterpret_cast<std::byte*>(a_le.data() + k * 32));
+                            if (!usefulchain::zero_rows_ok(a_le.data(), a_le.size(), n, rows_m))
+                                rows_err = "zero-row law REJECTED: rows [rows_m, n) of field 'a' are not exactly zero";
+                            else
+                                rows_declared = true;
+                        }
+                    }
+                    if (rows_err) {
+                        const std::string eb = std::string("{\"error\":\"") + rows_err
+                            + "\",\"law\":\"DEF-429 shape admission (fail-closed, no work id consumed)\"}";
+                        const std::string er = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "
+                            + std::to_string(eb.size()) + "\r\nConnection: close\r\n\r\n" + eb;
+                        send(fd, er.c_str(), er.size(), 0);
+                        close(fd);
+                        return;
+                    }
+                }
+            }
+            // P13 (DEF-428): the CHAIN admission — up to TWO declared edges,
+            // one per operand side: "chain_a_parent"(64-hex)+"chain_a_op",
+            // "chain_b_parent"(64-hex)+"chain_b_op", op in
+            // identity|relu|transpose. A declared edge MUST re-derive against
+            // the verified-artifact commitment registry: unknown parent or
+            // commitment mismatch is a hard 400 naming the edge —
+            // derive-or-refuse, NEVER a pass (CA-R401). The settlement site
+            // re-derives from the verifier-held bytes.
+            bool chain_a_declared = false, chain_b_declared = false;
+            usefulwork::ContentId chain_a_parent{}, chain_b_parent{};
+            usefulchain::ChainOp chain_a_op = usefulchain::ChainOp::IDENTITY,
+                                 chain_b_op = usefulchain::ChainOp::IDENTITY;
+            {
+                const auto cap = json_member_str(post_body, "\"chain_a_parent\"");
+                const auto caop = json_member_str(post_body, "\"chain_a_op\"");
+                const auto cbp = json_member_str(post_body, "\"chain_b_parent\"");
+                const auto cbop = json_member_str(post_body, "\"chain_b_op\"");
+                const bool any = (cap != std::string::npos || cbp != std::string::npos
+                                  || caop != std::string::npos || cbop != std::string::npos);
+                const char* chain_err = nullptr;
+                auto qend = [&](std::size_t p) -> std::size_t {
+                    const auto q = post_body.find('"', p);
+                    return (q == std::string::npos) ? std::string::npos : q - p;
+                };
+                auto parse_edge = [&](std::size_t pp, std::size_t op,
+                                      usefulwork::ContentId& parent,
+                                      usefulchain::ChainOp& opv) -> bool {
+                    if (pp == std::string::npos || op == std::string::npos) return false;
+                    if (pp + 64 > post_body.size()) return false;
+                    if (!usefuldemand::cid_from_hex(post_body.c_str() + pp, parent)) return false;
+                    return usefulchain::chain_op_from_name(post_body.c_str() + op, qend(op), opv);
+                };
+                if (any && !has_in) {
+                    chain_err = "chain edges require ingested a/b";
+                } else {
+                    if (caop != std::string::npos && cap == std::string::npos)
+                        chain_err = "chain_a_op without chain_a_parent";
+                    if (!chain_err && cbop != std::string::npos && cbp == std::string::npos)
+                        chain_err = "chain_b_op without chain_b_parent";
+                    if (!chain_err && cap != std::string::npos) {
+                        if (!parse_edge(cap, caop, chain_a_parent, chain_a_op)) {
+                            chain_err = "chain_a edge malformed (parent must be 64 hex; op must be identity|relu|transpose)";
+                        } else {
+                            std::vector<std::uint8_t> a_le(Ain.size() * 32);
+                            for (std::size_t k = 0; k < Ain.size(); ++k)
+                                fp::fe_to_le_bytes(Ain[k], reinterpret_cast<std::byte*>(a_le.data() + k * 32));
+                            std::lock_guard<std::mutex> lk(g_chain_mutex);
+                            if (!usefulchain::edge_ok(g_chain_commits, chain_a_parent, chain_a_op, n,
+                                                      a_le.data(), a_le.size()))
+                                chain_err = "chain_a edge REJECTED: field 'a' does not equal op(parent's verified result) (unknown parent, or the declared derivation is broken)";
+                            else
+                                chain_a_declared = true;
+                        }
+                    }
+                    if (!chain_err && cbp != std::string::npos) {
+                        if (!parse_edge(cbp, cbop, chain_b_parent, chain_b_op)) {
+                            chain_err = "chain_b edge malformed (parent must be 64 hex; op must be identity|relu|transpose)";
+                        } else {
+                            std::vector<std::uint8_t> b_le(Bin.size() * 32);
+                            for (std::size_t k = 0; k < Bin.size(); ++k)
+                                fp::fe_to_le_bytes(Bin[k], reinterpret_cast<std::byte*>(b_le.data() + k * 32));
+                            std::lock_guard<std::mutex> lk(g_chain_mutex);
+                            if (!usefulchain::edge_ok(g_chain_commits, chain_b_parent, chain_b_op, n,
+                                                      b_le.data(), b_le.size()))
+                                chain_err = "chain_b edge REJECTED: field 'b' does not equal op(parent's verified result) (unknown parent, or the declared derivation is broken)";
+                            else
+                                chain_b_declared = true;
+                        }
+                    }
+                }
+                if (chain_err) {
+                    const std::string eb = std::string("{\"error\":\"") + chain_err
+                        + "\",\"law\":\"DEF-428 chain admission (derive-or-refuse; fail-closed, no work id consumed)\"," 
+                          "\"ref\":\"docs/PROTOCOL_REVIEW_PACKET.md\"}";
+                    const std::string er = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "
+                        + std::to_string(eb.size()) + "\r\nConnection: close\r\n\r\n" + eb;
+                    send(fd, er.c_str(), er.size(), 0);
+                    close(fd);
+                    return;
+                }
+            }
             std::uint64_t wid = g_next_work_id.fetch_add(1);
             // DEF-426: the duplicate-work GATE — ingested content is checked
             // against the canonical content registry (already SETTLED) and
@@ -814,6 +989,16 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                 g_work_queue.back().demand_dataset_cid = demand_dataset;
                 g_work_queue.back().demand_batch_index = demand_index;
                 g_work_queue.back().demand_class = demand_class;
+                // P13: the chain edges + shape declaration ride the work
+                // record; the settlement site re-derives them from the bytes.
+                g_work_queue.back().chain_a_declared = chain_a_declared;
+                g_work_queue.back().chain_b_declared = chain_b_declared;
+                g_work_queue.back().chain_a_parent = chain_a_parent;
+                g_work_queue.back().chain_b_parent = chain_b_parent;
+                g_work_queue.back().chain_a_op = chain_a_op;
+                g_work_queue.back().chain_b_op = chain_b_op;
+                g_work_queue.back().rows_declared = rows_declared;
+                g_work_queue.back().rows_m = rows_m;
             }
             char wbuf[128];
             snprintf(wbuf, sizeof(wbuf),
@@ -863,6 +1048,33 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                         char v2h[65];
                         usefuldemand::cid_to_hex(usefuldemand::content_identity_v2(n, ic, demand_model), v2h);
                         ds += std::string(",\"content_identity_v2\":\"") + v2h + "\"";
+                    }
+                    // P13: the declared chain/shape facts ride the receipt —
+                    // a submission's semantic intent is observable at the door.
+                    if (rows_declared) {
+                        char rb[160];
+                        std::snprintf(rb, sizeof(rb),
+                            ",\"rows_m\":%u,\"semantic_macs\":%llu,\"shape_law\":\"%s\"",
+                            rows_m, (unsigned long long)usefulchain::semantic_macs(rows_m, n),
+                            g_shape_law.c_str());
+                        ds += rb;
+                    }
+                    if (chain_a_declared || chain_b_declared) {
+                        std::string cs = std::string(",\"chain_edges\":[");
+                        bool first = true;
+                        auto edge_name = [&](bool a_side) {
+                            char eh[96];
+                            std::snprintf(eh, sizeof(eh), "{\"side\":\"%s\",\"op\":\"%s\",\"parent_bound\":true}",
+                                a_side ? "a" : "b",
+                                usefulchain::chain_op_name(a_side ? chain_a_op : chain_b_op));
+                            if (!first) cs += ",";
+                            cs += eh;
+                            first = false;
+                        };
+                        if (chain_a_declared) edge_name(true);
+                        if (chain_b_declared) edge_name(false);
+                        cs += "]";
+                        ds += cs;
                     }
                     ds += ",\"demand_law\":\"DEF-427 (P1/P2; docs/ECONOMIC_USEFULNESS_DESIGN.md)\"}";
                     body = body.substr(0, body.size() - 1) + ds;
@@ -1228,6 +1440,43 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                 (unsigned long long)g_demand_zero_dupv2,
                 g_demand_models.size(), g_demand_datasets.size());
             body = body.substr(0, body.size() - 1) + ds;
+        }
+        // P13: the chain + shape receipt — 0-credit chain events, the
+        // semantic-credit accounting and the LAST claim's INTERNAL proof
+        // economics (gemm / prove / verify measured SEPARATELY, CA-R403).
+        {
+            char ps[768];
+            ProofMetrics pm;
+            {   std::lock_guard<std::mutex> lk(g_proof_metrics_mutex);
+                pm = g_last_proof_metrics;
+            }
+            std::size_t chain_parents = 0;
+            {   std::lock_guard<std::mutex> lk(g_chain_mutex);
+                chain_parents = g_chain_commits.size();
+            }
+            std::snprintf(ps, sizeof(ps),
+                ",\"chain\":{\"parents_committed\":%zu,\"edges_settled\":%llu,"
+                "\"zero_broken\":%llu,\"law\":\"DEF-428 (node-enforced verified-artifact edges)\"},"
+                "\"shape\":{\"law\":\"%s\",\"semantic_claims\":%llu,\"semantic_macs\":%llu,"
+                "\"law_ref\":\"DEF-429\"},"
+                "\"proof_metrics\":{\"work_id\":%llu,\"n\":%u,\"gemm_ms\":%llu.%03llu,"
+                "\"prove_ms\":%llu.%03llu,\"verify_ms\":%llu.%03llu,\"proof_struct_bytes\":%zu,"
+                "\"proof_rounds\":%zu,"
+                "\"note\":\"the claim proof's WIRE serialization rides the epoch fold "
+                "(P1-13); the structural size is reported, transport accounting is not "
+                "guessed (CA-R400/CA-R403)\"}}",
+                chain_parents,
+                (unsigned long long)g_chain_edges_settled,
+                (unsigned long long)g_chain_zero_broken,
+                g_shape_law.c_str(),
+                (unsigned long long)g_shape_semantic_claims,
+                (unsigned long long)g_shape_semantic_macs,
+                (unsigned long long)pm.work_id, pm.n,
+                (unsigned long long)(pm.gemm_us / 1000ull), (unsigned long long)(pm.gemm_us % 1000ull),
+                (unsigned long long)(pm.prove_us / 1000ull), (unsigned long long)(pm.prove_us % 1000ull),
+                (unsigned long long)(pm.verify_us / 1000ull), (unsigned long long)(pm.verify_us % 1000ull),
+                pm.proof_struct_bytes, pm.proof_rounds);
+            body = body.substr(0, body.size() - 1) + ps;
         }
         content_type = "application/json";
     } else if (method == "GET" && path.rfind("/result/", 0) == 0) {

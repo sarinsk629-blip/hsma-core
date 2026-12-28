@@ -431,6 +431,9 @@ static void reset_epoch_ceremony() {
     // ids and re-earn the credit (the exact duplicate-farm the Dec-2026
     // audit demonstrated). Process-lifetime scope; the restart window and
     // the cross-node scope are the threat model's documented gaps.
+    // P13 (DEF-428): explorer::g_chain_commits is deliberately NOT cleared
+    // here either — the verified-artifact commitments are IDENTITY state,
+    // not epoch state (the g_content_settled / g_demand_* discipline).
     g_useful_weight = 0; g_useful_claims = 0; g_useful_settled.clear();
     g_stake_reg.tick_epoch(current_epoch);
     std::printf("[order] ceremony state reset for epoch %u\n", current_epoch);
@@ -903,12 +906,31 @@ int main(int argc, char* argv[]) {
             }
             explorer::g_demand_policy = pol;
             ++i;
+        } else if (std::strcmp(argv[i], "--shape-law") == 0 && i + 1 < argc) {
+            // P13 (DEF-429): the shape law — "padded" (default: the historical
+            // n^3 settlement, bit-for-bit unchanged) or "exact" (rows_m claims
+            // pay the SEMANTIC m*n*n, the tail law extends to the 65^2 floor).
+            // A LOUD node flag per the CA-R398 discipline: the boot log
+            // announces it, /api and /verifier carry it, declaring rows_m on a
+            // padded node is a loud 400 — never a silent downgrade.
+            const std::string sl = argv[i + 1];
+            if (sl != "padded" && sl != "exact") {
+                std::printf("--shape-law must be padded|exact (got %s)\n", argv[i + 1]);
+                return 1;
+            }
+            explorer::g_shape_law = sl;
+            ++i;
         }
     }
     std::printf("[demand] policy: %s (%s)\n", explorer::g_demand_policy.c_str(),
         explorer::g_demand_policy == "strict"
             ? "P1/P2 STRICT: only model-bound + dataset-provenanced claims earn credit — DEF-427"
             : "OPEN: the DEF-426 composed law unchanged — set --demand-policy strict for the P1/P2 demand law");
+    std::printf("[shape] law: %s (%s)\n", explorer::g_shape_law.c_str(),
+        explorer::g_shape_law == "exact"
+            ? "EXACT: rows_m claims settle their SEMANTIC m*n*n MACs + tail law v2 — DEF-429"
+            : "PADDED: the historical n^3 settlement law unchanged — set --shape-law exact for the DEF-429 semantic credit");
+    std::printf("[chain] law: DEF-428 node-enforced verified-artifact edges (relu|identity|transpose) — derive-or-refuse\n");
     if (argc > 1 && argv[1][0] != '-') my_port = (unsigned)atoi(argv[1]);
     if (g_k_entries != K_ENTRIES)
         std::printf("[fold] production k wired: %u entries/epoch (DEF-400)\n", g_k_entries);
@@ -1449,10 +1471,39 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                     (unsigned long long)w.id);
         }
                         }
+                        // P13 (CA-R403): the INTERNAL proof economics measured
+                        // SEPARATELY — recompute, prove, verify — instead of
+                        // one bundled end-to-end latency. The GEMM timer wraps
+                        // the recompute ITSELF. Integer microseconds
+                        // (DEC-090 float-free); the metrics land in
+                        // g_last_proof_metrics (/verifier carries them).
+                        const auto tg0 = std::chrono::steady_clock::now();
                         pouw::gemm(gA.data(), gB.data(), gC.data(), gn);
-                        const auto wt0 = std::chrono::steady_clock::now();
+                        const auto tg1 = std::chrono::steady_clock::now();
+                        const std::uint64_t gemm_us = (std::uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(tg1 - tg0).count();
+                        const auto wt0 = tg1;   // the [work] line's span (prove+verify+settle)
+                        const auto tp0 = std::chrono::steady_clock::now();
                         auto GPP = pouw::prove_gemm_v2(gA, gB, gC, gn, gn, gn);
+                        const auto tp1 = std::chrono::steady_clock::now();
+                        const std::uint64_t prove_us = (std::uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(tp1 - tp0).count();
                         bool gvok = pouw::verify_gemm_v2(GPP, gA, gB, gC);
+                        const auto tv1 = std::chrono::steady_clock::now();
+                        const std::uint64_t verify_us = (std::uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(tv1 - tp1).count();
+                        {   explorer::ProofMetrics pm;
+                            pm.work_id = w.id; pm.n = gn;
+                            pm.gemm_us = gemm_us; pm.prove_us = prove_us; pm.verify_us = verify_us;
+                            pm.proof_struct_bytes = sizeof(GPP);
+                            pm.proof_rounds = GPP.T.evals.size();
+                            std::lock_guard<std::mutex> lk(explorer::g_proof_metrics_mutex);
+                            explorer::g_last_proof_metrics = pm;
+                        }
+                        std::printf("[proof] work_id %llu (n=%u): gemm %llu.%03llu ms, prove %llu.%03llu ms, "
+                            "verify %llu.%03llu ms, proof struct %zu B (%zu rounds)\n",
+                            (unsigned long long)w.id, gn,
+                            (unsigned long long)(gemm_us / 1000ull), (unsigned long long)(gemm_us % 1000ull),
+                            (unsigned long long)(prove_us / 1000ull), (unsigned long long)(prove_us % 1000ull),
+                            (unsigned long long)(verify_us / 1000ull), (unsigned long long)(verify_us % 1000ull),
+                            sizeof(GPP), GPP.T.evals.size());
         if (w.has_inputs) gvok = gvok && w.commitment_checked;
                         w.status = gvok ? WorkStatus::DONE : WorkStatus::FAILED;
                         w.verified = gvok;
@@ -1508,15 +1559,66 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                 // paperwork is never trusted on its own);
                                 // open mode runs the DEF-426 composed law
                                 // unchanged. The policy is a LOUD boot flag.
+                                // P13 (DEF-428): the CHAIN COMMITMENT WRITES —
+                                // the verifier holds the recomputed C here (the
+                                // only authoritative result bytes). Commit the
+                                // VERIFIED result under all three derivation ops
+                                // (identity/relu/transpose), keyed by the parent's
+                                // v1 content identity, process-persistently. A
+                                // later claim declaring a chain edge against THIS
+                                // content identity re-derives against these bytes
+                                // — the node itself enforces the graph (the P12
+                                // client-pinned residual #5, now node-side).
+                                // Commitments are written for EVERY verified
+                                // claim (even one that settles 0 as a duplicate:
+                                // the math is known either way — the chain law
+                                // is about derivation, not economics).
+                                if (!w.result_bytes.empty()) {
+                                    usefulwork::ContentId pcid = usefulwork::content_identity(gn, w.ic);
+                                    usefulchain::ChainCommit cc{};
+                                    std::vector<std::uint8_t> opb;
+                                    usefulchain::apply_op(usefulchain::ChainOp::IDENTITY, gC, gn, opb);
+                                    cc.identity = usefulchain::chain_commitment(usefulchain::ChainOp::IDENTITY, gn, opb.data(), opb.size());
+                                    usefulchain::apply_op(usefulchain::ChainOp::RELU, gC, gn, opb);
+                                    cc.relu = usefulchain::chain_commitment(usefulchain::ChainOp::RELU, gn, opb.data(), opb.size());
+                                    usefulchain::apply_op(usefulchain::ChainOp::TRANSPOSE, gC, gn, opb);
+                                    cc.transpose = usefulchain::chain_commitment(usefulchain::ChainOp::TRANSPOSE, gn, opb.data(), opb.size());
+                                    std::lock_guard<std::mutex> lk(explorer::g_chain_mutex);
+                                    explorer::g_chain_commits[pcid] = cc;   // first verified write wins (content-identical bytes)
+                                }
                                 const bool demand_strict = (explorer::g_demand_policy == "strict");
                                 std::uint64_t uw = 0;
+                                // P13: the canonical verifier-held operand bytes —
+                                // built ONCE, both policies use them (the chain and
+                                // zero-row re-derivations run under BOTH policies:
+                                // a declared edge that does not re-derive is an
+                                // INTEGRITY failure, not an economics one).
+                                const std::size_t mel = gA.size() * 32;
+                                std::vector<std::uint8_t> a_le(mel), b_le(mel);
+                                for (std::size_t k = 0; k < gA.size(); ++k)
+                                    fp::fe_to_le_bytes(gA[k], reinterpret_cast<std::byte*>(a_le.data() + k * 32));
+                                for (std::size_t k = 0; k < gB.size(); ++k)
+                                    fp::fe_to_le_bytes(gB[k], reinterpret_cast<std::byte*>(b_le.data() + k * 32));
+                                usefuldemand::SettleExtras ex;
+                                ex.chain_declared = (w.chain_a_declared || w.chain_b_declared);
+                                ex.rows_declared = w.rows_declared;
+                                ex.rows_m = w.rows_m;
+                                if (ex.chain_declared) {
+                                    std::lock_guard<std::mutex> lk(explorer::g_chain_mutex);
+                                    bool ok = true;
+                                    if (w.chain_a_declared)
+                                        ok = ok && usefulchain::edge_ok(explorer::g_chain_commits,
+                                            w.chain_a_parent, w.chain_a_op, gn,
+                                            a_le.data(), a_le.size());
+                                    if (w.chain_b_declared)
+                                        ok = ok && usefulchain::edge_ok(explorer::g_chain_commits,
+                                            w.chain_b_parent, w.chain_b_op, gn,
+                                            b_le.data(), b_le.size());
+                                    ex.chain_ok = ok;
+                                }
+                                if (ex.rows_declared)
+                                    ex.rows_ok = usefulchain::zero_rows_ok(a_le.data(), a_le.size(), gn, ex.rows_m);
                                 if (demand_strict) {
-                                    const std::size_t mel = gA.size() * 32;
-                                    std::vector<std::uint8_t> a_le(mel), b_le(mel);
-                                    for (std::size_t k = 0; k < gA.size(); ++k)
-                                        fp::fe_to_le_bytes(gA[k], reinterpret_cast<std::byte*>(a_le.data() + k * 32));
-                                    for (std::size_t k = 0; k < gB.size(); ++k)
-                                        fp::fe_to_le_bytes(gB[k], reinterpret_cast<std::byte*>(b_le.data() + k * 32));
                                     bool bound = false, prov = false;
                                     usefulwork::ContentId mc{};
                                     if (w.demand_declared) {
@@ -1535,7 +1637,7 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                     auto out = usefuldemand::settle_demand_claim(
                                         g_useful_settled, explorer::g_content_settled_v2,
                                         w.id, cid2, bound, prov, gvok, gn,
-                                        gA.size(), gB.size(), gC.size());
+                                        gA.size(), gB.size(), gC.size(), ex);
                                     uw = out.macs;
                                     switch (out.reason) {
                                         case usefuldemand::SettleReason::SETTLED:
@@ -1546,7 +1648,16 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                             ++explorer::g_demand_zero_unprov; break;
                                         case usefuldemand::SettleReason::DUPLICATE_CONTENT_V2:
                                             ++explorer::g_demand_zero_dupv2; break;
+                                        case usefuldemand::SettleReason::CHAIN_BROKEN:
+                                            ++explorer::g_chain_zero_broken; break;
                                         default: break;
+                                    }
+                                    if (out.reason == usefuldemand::SettleReason::SETTLED) {
+                                        if (ex.chain_declared) ++explorer::g_chain_edges_settled;
+                                        if (ex.rows_declared) {
+                                            ++explorer::g_shape_semantic_claims;
+                                            explorer::g_shape_semantic_macs += uw;
+                                        }
                                     }
                                     if (out.reason != usefuldemand::SettleReason::SETTLED && gvok) {
                                         // the log names WHICH reason — never silently zero
@@ -1565,10 +1676,24 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                         }
                                     }
                                 } else {
-                                    uw = usefulwork::settle_claim(
-                                        g_useful_settled, explorer::g_content_settled,
-                                        w.id, w.ic, gvok, gn,
-                                        gA.size(), gB.size(), gC.size());
+                                    // P13: the chain law is POLICY-INDEPENDENT — a
+                                    // declared edge that fails re-derivation under
+                                    // the open policy settles 0 too (integrity, not
+                                    // economics); the DEF-426 composed law is
+                                    // otherwise unchanged.
+                                    if (ex.chain_declared && !ex.chain_ok) {
+                                        ++explorer::g_chain_zero_broken;
+                                        std::printf("[useful] claim work_id %llu: %s — settled 0 MACs "
+                                            "(DEF-428 chain law, policy-independent)\n",
+                                            (unsigned long long)w.id,
+                                            usefuldemand::settle_reason_name(usefuldemand::SettleReason::CHAIN_BROKEN));
+                                    } else {
+                                        uw = usefulwork::settle_claim(
+                                            g_useful_settled, explorer::g_content_settled,
+                                            w.id, w.ic, gvok, gn,
+                                            gA.size(), gB.size(), gC.size());
+                                        if (uw > 0 && ex.chain_declared) ++explorer::g_chain_edges_settled;
+                                    }
                                 }
                                 if (uw > 0) {
                                     g_useful_weight += uw;
@@ -1579,11 +1704,19 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                     if (demand_strict) {
                                         char mh[65];
                                         usefuldemand::cid_to_hex(w.demand_model_cid, mh);
-                                        std::printf("[useful] claim work_id %llu settled %llu MACs "
-                                            "(epoch total %llu, %u claims) [demand: provenanced, model %.8s]\n",
-                                            (unsigned long long)w.id, (unsigned long long)uw,
-                                            (unsigned long long)g_useful_weight,
-                                            (unsigned)g_useful_claims, mh);
+                                        if (w.rows_declared)
+                                            std::printf("[useful] claim work_id %llu settled %llu MACs "
+                                                "(epoch total %llu, %u claims) [demand: provenanced, model %.8s] "
+                                                "[shape: exact rows_m=%u, semantic DEF-429]\n",
+                                                (unsigned long long)w.id, (unsigned long long)uw,
+                                                (unsigned long long)g_useful_weight,
+                                                (unsigned)g_useful_claims, mh, w.rows_m);
+                                        else
+                                            std::printf("[useful] claim work_id %llu settled %llu MACs "
+                                                "(epoch total %llu, %u claims) [demand: provenanced, model %.8s]\n",
+                                                (unsigned long long)w.id, (unsigned long long)uw,
+                                                (unsigned long long)g_useful_weight,
+                                                (unsigned)g_useful_claims, mh);
                                     } else {
                                         std::printf("[useful] claim work_id %llu settled %llu MACs "
                                             "(epoch total %llu, %u claims)\n",
@@ -2402,7 +2535,19 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                     peer_useful_weight = (peer_useful_weight << 8) | pl[916 + k];
                                 for (int k = 0; k < 4; ++k)
                                     peer_useful_claims = (peer_useful_claims << 8) | pl[924 + k];
-                                useful_tail_ok = usefulwork::tail_law_ok(
+                                // P13 (DEF-429): the tail law VERSION follows the
+                                // node's LOUD boot flag — padded nodes enforce the
+                                // historical 65^3 floor; exact-law nodes accept the
+                                // semantic floor 65^2 (a rows_m claim honestly pays
+                                // m*n*n >= 65^2). The migration is versioned in the
+                                // DEC register and stated in the review packet (Q6),
+                                // never silent: a padded peer receiving an exact
+                                // node's header still applies v1 and may drop it —
+                                // that is the DOCUMENTED migration boundary until
+                                // fleet-wide upgrade, not a hidden fork.
+                                useful_tail_ok = (explorer::g_shape_law == "exact")
+                                    ? usefulwork::tail_law_ok_v2(peer_useful_weight, peer_useful_claims)
+                                    : usefulwork::tail_law_ok(
                                     peer_useful_weight, peer_useful_claims);
                                 if (!useful_tail_ok) {
                                     std::printf("[useful] peer tail violates the claim law "

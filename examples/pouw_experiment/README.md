@@ -288,6 +288,40 @@ sum-check proof's transport size at claim scale is not yet exposed on the API
 (it rides the epoch fold; its accounting lands with the P1-13 fold
 instantiation) — the receipt says so instead of guessing.
 
+## Actual results — the P13 COMPLETE-MODEL v2 run (2026-12-28, one host, `--demand-policy strict --shape-law exact`)
+
+`complete_model_v2.py` re-runs the complete two-layer model with the DEF-428 chain law ON and the DEF-429 semantic credit ON (import: same training law, same client mirrors):
+
+- **10/10 layer-1 claims** node-verified (4225/4225 mirror + pre-activation linkage), each settled **274,625 MACs** (full shape).
+- **10/10 layer-2 claims** node-verified, each with a DECLARED node-enforced relu chain edge (`chain_b_parent` = the layer-1 claim's v1 content identity) and `rows_m=10` — each settled **42,250 MACs** (the SEMANTIC readout work; the padded 274,625 inflation is gone from the settlement).
+- **The chain-isolation probe** (the new evidence): the forged layer-2 input was registered as its OWN dataset (Sybil-open by design) so the P2 provenance law PASSED for it — the claim was then rejected 400 BY THE CHAIN LAW (`chain_b` named). DEF-428 is strictly stronger than the provenance law; the P12 client-pinned boundary is closed.
+- Probes: tampered layer-2 input -> 400 (P2 law); duplicate L1[0] -> 409 with the v2 mirror match; readout under hidden-model paperwork -> 400 fail-closed.
+- Verdict 9/9 gates PASS; logit label-match 62-64/65 per window (local context); `receipt_complete_model_v2.json`.
+
+## Actual results — the P13 PROOF ECONOMICS, SEPARATED (2026-12-28, one host, CPU band, open policy)
+
+`pouw_benchmark_v2.py` decomposes the verifier's internal work per claim (CA-R403 — the review's "measure proof-generation cost, proof transport size and verification cost separately"):
+
+| n | MACs | GEMM recompute (node) | sum-check GENERATE | crypto VERIFY | proof size | auditor (pure Python) |
+|---|------|----------------------|--------------------|---------------|-----------|-----------------------|
+| 65 | 274,625 | 21.4 ms | 342 ms | 342 ms | 512 B / 7 rounds | 50 ms |
+| 96 | 884,736 | 69.4 ms | 750 ms | 747 ms | 512 B | 160 ms |
+| 128 | 2,097,152 | 165 ms | 1332 ms | 1329 ms | 512 B | 360 ms |
+
+- The proof STRUCTURAL size is measured; the WIRE serialization still rides the epoch fold (P1-13) — stated, not guessed (CA-R400/403).
+- THE HONEST FINDING (in the receipt): at these CPU-band sizes the PROOF WORK dominates the recompute, and the proof path does NOT yet beat plain recomputation in CPU time at small scales — the numbers exist so the engineering has a target.
+- Verdict 4/4 gates PASS; every metric bound to its work_id; `receipt_pouw_benchmark_v2.json`.
+
+## Actual results — the P13 ATTENTION PATH (2026-12-28, one host, `--demand-policy strict`)
+
+`attention_experiment.py` puts the ATTENTION GEMMs through the external claim path (the review's P13-D directive), tokens = the 65 feature positions, quantized int8 random projections (a mechanism demo — NO accuracy claim):
+
+- Q/K/V projection GEMMs: 6/6 claims node-verified (4225/4225 mirror + integer-oracle exact).
+- **The scores GEMM S = Q^T x K rides the claim path with BOTH edges node-enforced**: `chain_a` = TRANSPOSE of the verified Q, `chain_b` = IDENTITY of the verified K.
+- The context GEMM CTX = Aq x V: `chain_b` node-enforced on the verified V; the a-side Aq = round(2^15 x softmax(S)) is the CLIENT-PINNED hop (derived from the node-verified scores; the node cannot re-derive a softmax yet — residual #6, disclosed in the receipt).
+- Probes: tampered a-side -> 400 naming chain_a; declaring RELU where TRANSPOSE was true -> 400 (op confusion); tampered b-side -> 400 naming chain_b; duplicate Q[0] -> 409 with the v2 mirror.
+- Verdict 8/8 gates PASS; `receipt_attention_path.json`.
+
 ## Honest reading of "independent"
 
 - The node's `"verified": true` on `/result/{id}` is the node's **self**-check of a
