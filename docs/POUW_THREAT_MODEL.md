@@ -186,6 +186,10 @@ replayed against the running node and must return 409 — verdict gate G7.
    adjacent): carry `ic` in the claim-decree payload so the registry can be
    rebuilt from the fold history at boot. Until then: restarts before a fleet
    launch, and the pool audit's cross-epoch sampling as the detective control.
+   **MEASURED LIVE AT P18 (DEF-437):** a node PROCESS killed and restarted in
+   its surviving namespaces with the same data dir accepted the SAME content
+   again and credited it again (274,625 MACs twice) — only the API keys
+   survive on disk. The window is a recorded observation now, not an inference.
 2. **Cross-node double-count (T3) — OPEN.** Node-local registries do not see
    each other. Detection exists (pool `content_dupes`, and every node's submit
    gate rejects content it already settled — so a duplicate earns credit on at
@@ -193,7 +197,10 @@ replayed against the running node and must return 409 — verdict gate G7.
    decree / epoch-header layer to carry content identities so settlement
    aggregates dedup fleet-wide; that is a consensus-layer change and is
    deliberately deferred (the audit's own instruction: do not modify the
-   cryptographic core yet).
+   cryptographic core yet). **MEASURED LIVE AT P18 (DEF-437, the kernel-isolated
+   fleet):** the same (n, a, b) submitted to two nodes in separate network and
+   mount namespaces with separate keys was credited by BOTH (274,625 MACs
+   each) — the boundary is now a recorded observation, not an inference.
 3. **Sybil operators (T4) — bounded, not solved.** Stake caps bound per-member
    voice; the fleet aggregation of §5 must dedup content before credit.
 4. **Above-rung claims are digest-tier.** For 64 < n ≤ 256 the tier-2 recompute
@@ -234,6 +241,27 @@ replayed against the running node and must return 409 — verdict gate G7.
    them is honestly client-pinned and disclosed; each future op must state
    its integer law exactly as DEF-431 did BEFORE implementation (the Q7
    rule), and stays OUT of any security claim until it lands.
+6b. **LayerNorm on BOTH axes is node-enforced (P15-P18, DEF-433 v2/DEF-434 +
+   DEF-435); the AXIS of a hop is now a stated law (CA-R409).** The row-wise
+   op ("layernorm", the DEF-434 conventional algebra) is re-derived by the
+   node at settlement and committed (op-bound domain CHAIN-LAYERNORM/v2). At
+   P18 HSMA found that in the model claim convention a ROW of the verified
+   result is one FEATURE ACROSS THE BATCH, so the row-wise op is a
+   batch-statistics normalization — the right formula on the wrong axis for a
+   model (the P17 chain receipt is qualified accordingly). The per-sample op
+   ("layernorm_sample": the same integer law on each COLUMN) is the
+   conventional model LayerNorm; its affine form takes gamma/beta from the
+   PARENT CLAIM'S MODEL commitment (model_cid_v2 binds them; the affine-free
+   model of the same weights is a different model), is committed at
+   settlement only when those parameters exist, and a child declaring the
+   affine op against an affine-free parent is refused AFFINE_UNBOUND. Probes
+   live in receipt_multilayer_inference.json: row-wise bytes declared
+   per-sample -> 400 MISMATCH (the AXIS probe — a batch-axis normalization
+   can never pass as a per-sample one), a tampered gamma -> 400 MISMATCH
+   (the parameters are the model's, not the client's). Residual class NEW at
+   P18: an op may be mathematically correct yet act on the wrong axis for
+   the object it is named after — every future op states its axis (CA-R409),
+   and GELU/RMSNorm/rotary stay client-side until each states its law.
 7a. **The proof PARSER is an attack surface (P15, DEF-432 — the external
    review's CRITICAL finding, fixed).** The P14 parser resized its
    transcript vectors from the UNTRUSTED tnv before any shape check: a

@@ -31,6 +31,15 @@ the certified LayerNorm through the node-enforced claim path — NOT yet a
 complete trained-transformer experiment (gamma/beta affine parameters and
 the full transformer op set — GELU/RMSNorm/rotary — remain open, each to
 state its integer law first).
+
+P18 QUALIFICATION (DEF-435 / CA-R409, the axis law): the "layernorm" op this
+experiment consumes is ROW-wise. In the claim convention (A = weights:
+features x inputs; B = data: inputs x samples) a row of L1 = W1 x X^T is ONE
+FEATURE ACROSS THE BATCH, so this hop normalizes each feature over the batch
+(a batch-normalization shape) — NOT each sample's feature vector. The
+experiment remains a valid chain-integrity demonstration of the row-wise op;
+the conventional per-sample model LayerNorm is "layernorm_sample" /
+"layernorm_sample_affine", consumed by multilayer_inference_experiment.py.
 """
 import argparse
 import hashlib
@@ -69,7 +78,9 @@ def layernorm_row_v2(s):
     mu = fd(2 * tot + n, 2 * n)
     d = [x - mu for x in s]
     DOMAIN = 1 << 32
-    if any(abs(x) >= DOMAIN for x in d):
+    # DEGENERATE tests the INPUTS s_i (|s_i| >= 2^32) — the C++ law tests inputs, NOT deltas
+    # (an in-domain row with a large spread may have |delta| >= 2^32 and is still computed).
+    if any(abs(x) >= DOMAIN for x in s):
         return [0] * n, True
     den = sum(x * x for x in d) + n
     r_arg = n * den * (1 << 32)

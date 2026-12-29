@@ -16,8 +16,8 @@
 //        isqrt = floor(sqrt(n)), delta = 0).
 //   [S3] the spread row [10,0,0,0] -> [51290, -21981, -21981, -21981]
 //        (mu = 3, den = 88, R = isqrt(4*88*2^32) — the audit's OWN example:
-//        v1 gave 0.875-scale outputs, conventional LN gives delta/sqrt(22),
-//        and 51290/32768 = 1.565 ≈ 7/sqrt(22) ✓).
+//        v1 gave 0.875-scale outputs, conventional LN gives delta/sqrt(20),
+//        and 51290/32768 = 1.565 ≈ 7/sqrt(20) ✓).
 //   [S4] the two-sided rows vs the Python mirror (incl. the 2^20-magnitude
 //        row [1000000,-1000000,0,0] -> [23170, -23170, 0, 0]).
 //   [S5] the DEGENERATE law: a row with an element outside the certified
@@ -175,6 +175,8 @@ int main() {
         C.push_back(fp::fe_sub(fp::fe_zero(), fp::fe_from_u64(5)));
         C.push_back(fp::fe_sub(fp::fe_zero(), fp::fe_from_u64(1)));
         C.push_back(fp::fe_sub(fp::fe_zero(), fp::fe_from_u64(9)));
+        // P18: full 4x4 inputs (row 0 = the fixture row; rows 1-3 zero rows)
+        for (int k = 0; k < 12; ++k) C.push_back(fp::fe_zero());
         std::vector<std::uint8_t> out;
         usefulchain::apply_op(usefulchain::ChainOp::LAYERNORM, C, 4, out);
         CHECK(out_elem_signed(out, 0) == 28378 && out_elem_signed(out, 1) == -9459
@@ -187,6 +189,7 @@ int main() {
     {
         std::vector<fp::fe> C{fp::fe_from_u64(7), fp::fe_from_u64(7),
                               fp::fe_from_u64(7), fp::fe_from_u64(7)};
+        for (int k = 0; k < 12; ++k) C.push_back(fp::fe_zero());
         std::vector<std::uint8_t> out;
         usefulchain::apply_op(usefulchain::ChainOp::LAYERNORM, C, 4, out);
         bool all_zero = true;
@@ -199,12 +202,13 @@ int main() {
     {
         std::vector<fp::fe> C{fp::fe_from_u64(10), fp::fe_from_u64(0),
                               fp::fe_from_u64(0), fp::fe_from_u64(0)};
+        for (int k = 0; k < 12; ++k) C.push_back(fp::fe_zero());
         std::vector<std::uint8_t> out;
         usefulchain::apply_op(usefulchain::ChainOp::LAYERNORM, C, 4, out);
         CHECK(out_elem_signed(out, 0) == 51290 && out_elem_signed(out, 1) == -21981
               && out_elem_signed(out, 2) == -21981 && out_elem_signed(out, 3) == -21981,
               "the spread row matches the CONVENTIONAL-LN mirror [51290,-21981,-21981,-21981] "
-              "(the audit's example: 51290/32768 = 1.565 = 7/sqrt(22), not v1's 0.875)");
+              "(the audit's example: 51290/32768 = 1.565 = 7/sqrt(20), not v1's 0.875)");
     }
 
     // ---------- S4: the two-sided rows vs the mirror ----------
@@ -212,6 +216,7 @@ int main() {
         {
             std::vector<fp::fe> C{fp::fe_from_u64(5), fp::fe_sub(fp::fe_zero(), fp::fe_from_u64(200)),
                                   fp::fe_from_u64(5), fp::fe_sub(fp::fe_zero(), fp::fe_from_u64(200))};
+            for (int k = 0; k < 12; ++k) C.push_back(fp::fe_zero());
             std::vector<std::uint8_t> out;
             usefulchain::apply_op(usefulchain::ChainOp::LAYERNORM, C, 4, out);
             CHECK(out_elem_signed(out, 0) == 32606 && out_elem_signed(out, 1) == -32926,
@@ -220,6 +225,7 @@ int main() {
         {
             std::vector<fp::fe> C{fp::fe_from_u64(1000000), fp::fe_sub(fp::fe_zero(), fp::fe_from_u64(1000000)),
                                   fp::fe_from_u64(0), fp::fe_from_u64(0)};
+            for (int k = 0; k < 12; ++k) C.push_back(fp::fe_zero());
             std::vector<std::uint8_t> out;
             usefulchain::apply_op(usefulchain::ChainOp::LAYERNORM, C, 4, out);
             CHECK(out_elem_signed(out, 0) == 46341 && out_elem_signed(out, 1) == -46341
@@ -235,6 +241,7 @@ int main() {
         std::memcpy(hb.data(), half.data(), 32);
         const auto fh = fp::fe_from_le_bytes(reinterpret_cast<const std::byte*>(hb.data())).value;
         std::vector<fp::fe> C{fh, fp::fe_from_u64(1), fp::fe_from_u64(2), fp::fe_from_u64(3)};
+        for (int k = 0; k < 12; ++k) C.push_back(fp::fe_zero());
         std::vector<std::uint8_t> out;
         usefulchain::apply_op(usefulchain::ChainOp::LAYERNORM, C, 4, out);
         bool all_zero = true;
@@ -283,6 +290,7 @@ int main() {
               "the op name round-trips");
         const unsigned n = 4;
         std::vector<fp::fe> C{fp::fe_from_u64(1), fp::fe_from_u64(2), fp::fe_from_u64(3), fp::fe_from_u64(4)};
+        for (int k = 0; k < 12; ++k) C.push_back(fp::fe_zero());
         std::vector<std::uint8_t> lnb, smb;
         usefulchain::apply_op(usefulchain::ChainOp::LAYERNORM, C, n, lnb);
         usefulchain::apply_op(usefulchain::ChainOp::SOFTMAX, C, n, smb);

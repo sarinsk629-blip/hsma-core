@@ -14,21 +14,21 @@ and entire epochs compress into a 5,488-byte recursive proof —
 ## ✅ THE VERIFICATION GATE
 
 [![CI Gate](https://img.shields.io/github/actions/workflow/status/sarinsk629-blip/hsma-core/gate.yml?style=for-the-badge&label=CI%20GATE&logo=githubactions&logoColor=white)](https://github.com/sarinsk629-blip/hsma-core/actions/workflows/gate.yml)
-[![Gate](https://img.shields.io/badge/GATE-78%2F78%20PASSING-brightgreen?style=for-the-badge)](https://github.com/sarinsk629-blip/hsma-core/actions/workflows/gate.yml)
+[![Gate](https://img.shields.io/badge/GATE-79%2F79%20PASSING-brightgreen?style=for-the-badge)](https://github.com/sarinsk629-blip/hsma-core/actions/workflows/gate.yml)
 
 *Every push runs the full gate: a clean-first build, the canonical-at-rest and ALL-OK
-diagnostics, and the complete 78-test conformance suite. Green means it ran on this exact commit.*
+diagnostics, and the complete 79-test conformance suite. Green means it ran on this exact commit.*
 
 <br>
 
-[![Decisions](https://img.shields.io/badge/decisions-166-blue?style=for-the-badge)](docs/DECISIONS.md)
-[![Defects Owned](https://img.shields.io/badge/defects_owned-131-red?style=for-the-badge)](docs/DECISIONS.md)
-[![Laws](https://img.shields.io/badge/laws-315-orange?style=for-the-badge)](docs/DECISIONS.md)
+[![Decisions](https://img.shields.io/badge/decisions-170-blue?style=for-the-badge)](docs/DECISIONS.md)
+[![Defects Owned](https://img.shields.io/badge/defects_owned-135-red?style=for-the-badge)](docs/DECISIONS.md)
+[![Laws](https://img.shields.io/badge/laws-234-orange?style=for-the-badge)](docs/DECISIONS.md)
 [![Headers](https://img.shields.io/badge/headers-72-blueviolet?style=for-the-badge)]
 [![π_E](https://img.shields.io/badge/π_E-5,488B_tau_free_measured-brightgreen?style=for-the-badge)]
 [![License](https://img.shields.io/badge/license-MIT-green?style=for-the-badge)]
 
-**Built by one person. 131 defects owned. Zero hiding.**
+**Built by one person. 135 defects owned. Zero hiding.**
 
 <br>
 
@@ -65,7 +65,7 @@ cd hsma-core
 ```
 → golden headers generated (determinism-proven: two-run byte-identical)
 → clean-first parallel build · diag5 canonical-at-rest · diag6 ALL-OK
-→ 78-test conformance suite (parallel, per-test timeout nets) — GATE GREEN
+→ 79-test conformance suite (parallel, per-test timeout nets) — GATE GREEN
 ```
 
 > If the gate runs GREEN on your machine, star the repo — that is how independent research gets seen.
@@ -101,7 +101,9 @@ This is deliberately NOT an FP16/FP32 GPU benchmark and must never be read as on
 | ReLU hop | DEF-428 | derived from the **node-verified** result — committed under identity/relu/transpose at settlement |
 | Attention Q/K/V + scores | DEF-428 | BOTH chain edges node-enforced (transpose + identity); tamper, op-confusion, duplicates all rejected |
 | **Softmax hop** | **DEF-431** | the certified quantized-softmax (exact integer law, float-free) **re-derived BY THE NODE** — P13's client-pinned residual closed |
-| **LayerNorm hop** | **DEF-433 v2 / DEF-434** | the certified integer LayerNorm — CORRECTED to the conventional algebra (per-row std; the external audit's math finding owned, the commitment domain versioned to /v2) — the fifth committed op |
+| **LayerNorm hop (row-wise)** | **DEF-433 v2 / DEF-434** | the certified integer law on each ROW of the verified result (conventional algebra; commitment domain versioned to /v2). In the model convention a row is one feature across the batch — the AXIS LAW (CA-R409) says so |
+| **Per-sample LayerNorm + affine** | **DEF-435** | the conventional **model** LayerNorm: the same exact law on each SAMPLE's feature vector, with **gamma/beta bound to the model commitment** (`MODEL/v2` cid) — re-derived by the node from the verified parent and the MODEL's parameters; axis confusion, a tampered gamma and an affine-free parent are each refused by name |
+| **Trained multi-layer inference** | **DEF-435** | trained W1 → per-sample LayerNorm(γ,β) → trained W2 → final logits: every hop consumes the preceding layer's **node-verified** output and the **final logits equal an independent integer oracle** |
 | **Worker ≠ Verifier** | CA-R405 | an independent worker process computes + proves; the node in `--verify-mode external-proof` runs the FULL v2 chain and **never recomputes** (gemm_ms=0, prove_ms=0 BY DESIGN) |
 | **Parser & resources** | DEF-432 | the transcript dims are DERIVED from the shape (a ~213 B blob once demanded ~687 GB — fixed, fuzz-walled, survived by a live node); 1 MiB blob cap; bounded queue |
 | **Registry bounds** | DEF-430 | commitment follows credit; cap + per-epoch quota + retention — loud refusals, /verifier counters |
@@ -123,11 +125,13 @@ matrices) is the next milestone.
 Every milestone is pinned to its commit and reproducible with one command. Newest first:
 
 <details open>
-<summary><b>Click for the complete milestone evidence table (P5 → P15)</b></summary>
+<summary><b>Click for the complete milestone evidence table (P5 → P18)</b></summary>
 
 | Milestone | Commit | Command | Expected |
 |-----------|--------|---------|----------|
-| **P16** | THIS release | `./scripts/gate.sh` | **the LayerNorm CORRECTION (DEF-434 — the external audit's mathematical finding owned) + the receipt-terminology fix + the work-id-after-admission fix + the sanitizer/libFuzzer tooling + the LN numerical-survey artifact + the LN-CONSUMING inference chain** — the v1 normalizer sqrt(SS+n) was missing the per-row division (a custom row normalization, not LayerNorm); v2 restores y_i = delta_i/sqrt(SS/n + eps) exactly (the 2^32-precision integer root), the commitment domain bumped to /v2, the audit's example answered ([10,0,0,0] -> 1.565 = 7/sqrt(22), not 0.875), the float relation MEASURED in a committed reproducible survey (<= 1 LSB over 200 transformer-width rows, seed 7); ProofMetrics carries struct 512 / wire 2429 as two named numbers; the work id allocates only after admission; ASan+UBSan clean + the libFuzzer harness; **78/78 ctest**; receipts: receipt_layernorm_survey.json (the reproducible numerical survey) + receipt_layernorm_chain.json (the LN-CONSUMING inference chain: the node commits layernorm(verified L1), the child consumes it through the chain law, the probes refused) + the worker/verifier receipt regenerated with struct/wire correctly named |
+| **P18** | THIS release | `./scripts/gate.sh` | **the per-sample LayerNorm + gamma/beta bound to the model commitment + THE AXIS LAW (DEF-435) + five owned defects (DEF-436) + the trained multi-layer inference whose final logits equal an independent oracle + the namespace-isolated fleet** — the external audit's P18 priorities executed, on a finding the audits did not make: the earlier LayerNorm hop normalized each feature across the BATCH (the right formula on the wrong axis for a model) |
+| **P17** | `9eee254` | `git checkout 9eee254 && ./scripts/gate.sh` | **the LayerNorm-consuming chain + the reproducible numerical survey + the named degenerate status + the formal bounds + the scheduled CI fuzz campaign** — a chain-integrity demonstration of the ROW-WISE op (qualified at P18: batch-axis in the model convention) |
+| **P16** | `5b36688` | `git checkout 5b36688 && ./scripts/gate.sh` | **the LayerNorm CORRECTION (DEF-434 — the external audit's mathematical finding owned) + the receipt-terminology fix + the work-id-after-admission fix + the sanitizer/libFuzzer tooling + the LN numerical-survey artifact + the LN-CONSUMING inference chain** — the v1 normalizer sqrt(SS+n) was missing the per-row division (a custom row normalization, not LayerNorm); v2 restores y_i = delta_i/sqrt(SS/n + eps) exactly (the 2^32-precision integer root), the commitment domain bumped to /v2, the audit's example answered ([10,0,0,0] -> 1.565 = 7/sqrt(20), not 0.875), the float relation MEASURED in a committed reproducible survey (<= 1 LSB over 200 transformer-width rows, seed 7); ProofMetrics carries struct 512 / wire 2429 as two named numbers; the work id allocates only after admission; ASan+UBSan clean + the libFuzzer harness; **78/78 ctest**; receipts: receipt_layernorm_survey.json (the reproducible numerical survey) + receipt_layernorm_chain.json (the LN-CONSUMING inference chain: the node commits layernorm(verified L1), the child consumes it through the chain law, the probes refused) + the worker/verifier receipt regenerated with struct/wire correctly named |
 | **P15** | `9699e73` | `./scripts/gate.sh` | **the external-proof parser law (DEF-432) + the resource bounds + the THREE-NODE fleet rehearsal + the certified LayerNorm (DEF-433)** — the external audit's CRITICAL finding (the untrusted tnv resize: ~687 GB from ~213 B, independently confirmed) fixed with the transcript-dimension law (tnv == kdim(inner), degree 2, exact-length); 1 MiB blob cap; `--queue-cap`; test_step79 is the fuzz wall, test_step80 pins the fifth op; **78/78 ctest**; live receipts: receipt_fleet_rehearsal.json (**8/8** — three peered nodes on three loopback IPs with independent keys, the split on fleet member B with gemm=0/prove=0, the T3 cross-node double-count measured LIVE, chain-registry node-locality measured live, the parser attack survived by a live node, the queue bound named its 429) + the split receipt regenerated at the P15 commit (9/9) |
 | **P14** | `0a4a5ff` | `git checkout 0a4a5ff && ./scripts/gate.sh` | **the registry bounds (DEF-430) + the certified softmax (DEF-431) + the worker/verifier split (CA-R405) + the receipt provenance (CA-R404)** — test_step77 pins eligibility/cap/quota/retention fail-closed; test_step78 pins the certified quantized-softmax against Python mirrors; **76/76 ctest**; receipts: receipt_worker_verifier_split.json (9/9 — a separate worker process proves, the verifier settles with gemm_ms=0/prove_ms=0, one-byte tampers killed, a relu child re-derives against the externally-settled parent), receipt_attention_path.json (9/9 — the softmax edge node-enforced + both op confusions rejected), complete_model_v2 + benchmark_v2 regenerated |
 | **P13** | `399d2e4` | `git checkout 399d2e4 && ./scripts/gate.sh` | **node-enforced graph integrity (DEF-428) + the semantic credit (DEF-429) + separated proof economics (CA-R403)** — test_step76 pins the chain/shape laws fail-closed with Python-mirror op-commitment fixtures; **74/74 ctest**; receipts: receipt_complete_model_v2.json (9/9 — the chain-isolation probe proves the chain law strictly stronger than provenance; the readout settles its real 42,250 MACs), receipt_pouw_benchmark_v2.json (4/4), receipt_attention_path.json (8/8) |
@@ -148,12 +152,16 @@ Every milestone is pinned to its commit and reproducible with one command. Newes
 
 The chain commitment registry and the content registry are **node-LOCAL** — the restart
 window (T2) and cross-node double-count (T3) stay OPEN until the 5.1–5.4 fleet path lands
-**with** the independent reviewer's answers (Q1–Q12; `docs/PROTOCOL_REVIEW_PACKET.md` is the
-reviewer's entry point). The three-node fleet rehearsal measured T3 live — it is a boundary,
-not a claim. Nonlinear hops: softmax and LayerNorm are node-enforced (DEF-431/433);
-GELU/RMSNorm/rotary stay client-pinned — each future op must state its integer law first
-(the Q7 rule). The worker/verifier split is three processes on one host — the
-two-PHYSICAL-machine run stays owned. External-proof settlement rests on the sum-check
+**with** the independent reviewer's answers (Q1–Q14; `docs/PROTOCOL_REVIEW_PACKET.md` is the
+reviewer's entry point). The fleet rehearsals (three loopback nodes; four nodes in separate
+network + mount namespaces with real link-down partitions, netem impairment and a process
+restart) measure T3 and the restart window live — they are boundaries, not claims; the
+namespace fleet is still ONE kernel, so the two-PHYSICAL-machine run stays owned.
+Nonlinear hops: softmax and LayerNorm on BOTH axes are node-enforced (DEF-431/433/435),
+the per-sample LayerNorm carries model-bound gamma/beta, and a trained two-layer model runs
+as a node-enforced chain whose final logits equal an independent integer oracle;
+GELU/RMSNorm/rotary stay client-pinned — each future op must state its integer law AND its
+axis first (the Q7 rule + CA-R409). External-proof settlement rests on the sum-check
 soundness bound (≤ 2(n−1)/p — threat-model residual 7b). Registration is honestly Sybil-open
 until the P1.5 identity/bond step; authenticated external demand (P3) is design space.
 The proof-economics finding stands. The fleet-scale adversarial soak, GAP-09's human audit,
@@ -273,14 +281,16 @@ The exact wire law (tau-free, DEF-404): **π_E = 256·nv + 624 bytes**.
 
 | 📊 | 🐛 | ⚖️ |
 |:---:|:---:|:---:|
-| **166** | **131** | **315** |
+| **170** | **135** | **234** |
+
+<sub>Counted from this tree, reproducibly: entries = `grep -c "^## DEF-" docs/DECISIONS.md` + `grep -c "^## DEC-" docs/DECISIONS.md`; owned defects = distinct `DEF-nnn` ids in the register; laws = distinct `CA-Rnnn` ids across `docs/`, `include/`, `conformance/` and `tools/`.</sub>
 | Register Entries | Defects Owned | Laws |
 
 </div>
 
 - **An append-only decision ledger** — every supersession chain traceable, zero silent regressions
 - **A bilingual golden-oracle system** — Python computes the truth, C++ reproduces it bit-for-bit, the goldens arbitrate
-- **An adversarial review culture** — 131 owned defects (incl. two independent external audits, each finding fixed in the next milestone), every one with a named fix and a generalizable law
+- **An adversarial review culture** — 135 owned defects (incl. two independent external audits, each finding fixed in the next milestone), every one with a named fix and a generalizable law
 - **A byte-identical refactor discipline** — structure changes require byte-identical output proof
 - **The pre-emit self-check law** — every golden emitter validates every receipt before writing
 - **The domain law** — fe_mul computes a*b mod p, proven by three independent probes
@@ -355,8 +365,8 @@ The external audit's CRITICAL P15 finding, independently confirmed before the fi
 
 | Document | What it is |
 |---|---|
-| [`docs/DECISIONS.md`](docs/DECISIONS.md) | The append-only decision ledger: 166 entries, 131 owned defects, 315 laws |
-| [`docs/PROTOCOL_REVIEW_PACKET.md`](docs/PROTOCOL_REVIEW_PACKET.md) | The independent crypto/protocol reviewer's entry point (questions Q1–Q12 open) |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | The append-only decision ledger: 170 entries, 135 owned defects, 234 laws |
+| [`docs/PROTOCOL_REVIEW_PACKET.md`](docs/PROTOCOL_REVIEW_PACKET.md) | The independent crypto/protocol reviewer's entry point (questions Q1–Q14 open) |
 | [`docs/POUW_THREAT_MODEL.md`](docs/POUW_THREAT_MODEL.md) | Attack surfaces, the honest residuals, the fix evidence |
 | [`docs/POUW_COMPARATIVE_ANALYSIS.md`](docs/POUW_COMPARATIVE_ANALYSIS.md) | Bittensor / Golem / Render / zkML positioned honestly — what is shared, what is distinctive, what is NOT novel |
 | [`docs/ECONOMIC_USEFULNESS_DESIGN.md`](docs/ECONOMIC_USEFULNESS_DESIGN.md) | The staged usefulness rule (P1 models → P2 provenance → P3 demand) |
@@ -387,13 +397,13 @@ hsma-core/
 │   ├── econ/stake.hpp         # the stake + voice law
 │   └── ...                    # fields, curves, hashing, SMT, mempool, consensus
 ├── generated/                 # the golden headers (tracked, determinism-proven)
-├── conformance/               # the conformance programs (78 ctest-registered)
+├── conformance/               # the conformance programs (79 ctest-registered)
 ├── tools/
 │   ├── epoch_node.cpp         # THE unified validator node
 │   ├── claim_worker.cpp       # the independent worker (the CA-R405 split)
 │   └── ...                    # probes, faucets, casts
 ├── scripts/
-│   ├── gate.sh                # THE verification gate (clean-first + diag + 78 tests)
+│   ├── gate.sh                # THE verification gate (clean-first + diag + 79 tests)
 │   ├── gen/                   # the golden-vector emitters
 │   └── check_no_fp.sh         # the float-free lint (DEC-090)
 ├── examples/pouw_experiment/  # the inference experiments + receipts/ (15, provenance-bound)
@@ -413,7 +423,7 @@ We welcome contributors who appreciate verification discipline. The entry point:
 1. Clone the repo
 2. Run `./scripts/gate.sh` — observe **GATE GREEN**
 3. Read [`docs/DECISIONS.md`](docs/DECISIONS.md) — understand the laws
-4. Read [`docs/PROTOCOL_REVIEW_PACKET.md`](docs/PROTOCOL_REVIEW_PACKET.md) — the open questions (Q1–Q12) are the frontier
+4. Read [`docs/PROTOCOL_REVIEW_PACKET.md`](docs/PROTOCOL_REVIEW_PACKET.md) — the open questions (Q1–Q14) are the frontier
 5. Pick an open question or propose one
 
 All contributions require the same verification discipline: every change passes the gate, every defect is owned in the ledger.
@@ -430,7 +440,7 @@ MIT
 
 **Built by one person. The Satoshi path: build → publish → verify → wait.**
 
-*166 register entries. 131 defects owned. 315 laws. π_E exists — 5,488 B, measured.*
+*170 register entries. 135 defects owned. 234 laws. π_E exists — 5,488 B, measured.*
 
 # ***Zero hiding.***
 

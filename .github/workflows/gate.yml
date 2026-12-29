@@ -5,6 +5,15 @@ on: [push, pull_request]
 jobs:
   gate:
     runs-on: ubuntu-latest
+    # The CI result must be visible through the COMMIT-STATUS API: GitHub
+    # Actions writes check-runs, not the legacy commit-status API that
+    # `GET /repos/{owner}/{repo}/commits/{sha}/status` (the combined status an
+    # external auditor reads) returns. The final step below posts the status
+    # itself with the built-in GITHUB_TOKEN and needs `statuses: write`;
+    # `contents: read` is what actions/checkout needs.
+    permissions:
+      contents: read
+      statuses: write
     # P15 (the CI gate upgrade): the OLD 30-minute limit killed the gate
     # mid-suite even with every test passing — the gate's honest work
     # (clean-first build + diag5/diag6 + the 78-test conformance suite with
@@ -38,3 +47,78 @@ jobs:
           echo "  Goldens: $(ls generated/ 2>/dev/null | wc -l) headers"
           echo "  Tests: $(grep -o '[0-9]*% tests passed' build/.gate_ctest.log 2>/dev/null || echo 'see the gate log above')"
           echo "═══════════════════════════════"
+
+      # Publish the gate result as a COMMIT STATUS so the combined-status API
+      # reports it (the audit could not confirm a green GitHub CI status
+      # through that API because Actions only writes check-runs). Runs on
+      # every outcome; the token is the built-in GITHUB_TOKEN — never a
+      # hard-coded secret.
+      - name: Publish the commit status (context gate/continuous)
+        # fork PRs: the built-in token is read-only there, so a POST would
+        # 403 and paint a green gate red — skipped for them only
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork != true)
+        run: |
+          # job.status -> status state. The status API knows only
+          # success | failure | error | pending — there is NO "cancelled"
+          # state, so a cancelled job is published as "error"; any other
+          # unexpected status maps to "error" as well (never to a green state).
+          case "${{ job.status }}" in
+            success) STATE=success ;;
+            failure) STATE=failure ;;
+            *)       STATE=error ;;
+          esac
+
+          # The gate summary: gate.sh writes build/gate_receipt.txt LAST, after
+          # every check passed, so it exists only on a green gate. Its lines
+          # are joined into one line; without the receipt the job status
+          # stands in.
+          if [ -f build/gate_receipt.txt ]; then
+            SUMMARY=$(tr '\n' '|' < build/gate_receipt.txt)
+            SUMMARY=${SUMMARY%|}          # drop the trailing separator
+            SUMMARY=${SUMMARY//|/ | }     # GATE GREEN | tests: ... | compiler: ...
+          else
+            SUMMARY="job status: ${{ job.status }} — no gate receipt was written (see the run log)"
+          fi
+          DESCRIPTION="HSMA gate: $SUMMARY"
+          DESCRIPTION=${DESCRIPTION:0:139}   # the API caps description at 140 characters
+
+          TARGET_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          PAYLOAD=$(STATE="$STATE" DESCRIPTION="$DESCRIPTION" TARGET_URL="$TARGET_URL" python3 <<'PY'
+          import json, os
+          print(json.dumps({
+              "state": os.environ["STATE"],
+              "target_url": os.environ["TARGET_URL"],
+              "description": os.environ["DESCRIPTION"],
+              "context": "gate/continuous",
+          }))
+          PY
+          )
+
+          RESPONSE="$RUNNER_TEMP/status_response.json"
+          # -w prints the HTTP status code; `|| HTTP=...` covers a transport
+          # failure (curl then prints 000 and exits non-zero, which `-e`
+          # would otherwise turn into an unexplained step failure).
+          HTTP=$(curl -sS -o "$RESPONSE" -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer ${{ github.token }}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "${{ github.api_url }}/repos/${{ github.repository }}/statuses/${{ github.sha }}" \
+            -d "$PAYLOAD") || HTTP="000 (curl exit $?)"
+
+          case "$HTTP" in
+            2*)
+              echo "commit status '$STATE' published on context gate/continuous (HTTP $HTTP): $DESCRIPTION"
+              exit 0
+              ;;
+          esac
+          echo "commit status POST failed (HTTP $HTTP)"
+          if [ -f "$RESPONSE" ]; then cat "$RESPONSE"; echo; fi
+          if [ "${{ job.status }}" = success ]; then
+            # a green gate whose status could not be published must not look green
+            echo "::error::the gate PASSED but its commit status could not be published — failing the job"
+            exit 1
+          fi
+          # the job is already failing or cancelled: a failed status POST does
+          # not add a second failure
+          echo "::warning::the job is already '${{ job.status }}'; the failed status POST is not escalated"
+          exit 0

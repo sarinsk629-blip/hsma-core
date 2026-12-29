@@ -1,5 +1,0 @@
-# ninja log v7
-3	2960	1798538619161168813	CMakeFiles/test_step79.dir/conformance/test_step79_proof_parser_fuzz.cpp.o	480692d10f7a4f23
-2960	3030	1798538622118170132	test_step79	661fb7ec3672e8f4
-3	4509	1798538619161168813	CMakeFiles/test_step80.dir/conformance/test_step80_layernorm_law.cpp.o	9d2bfd8af97c5c0e
-4509	4593	1798538623667170709	test_step80	5e190abe68261e2c

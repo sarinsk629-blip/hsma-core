@@ -468,6 +468,13 @@ target_include_directories(test_step80 PRIVATE include generated)
 add_test(NAME step80_conformance COMMAND test_step80)
 set_tests_properties(step80_conformance PROPERTIES TIMEOUT 120)
 
+# ---- P18 (DEF-435/CA-R409): the PER-SAMPLE LayerNorm, its model-bound
+# affine form (gamma/beta ride the v2 model commitment) and the AXIS LAW
+add_executable(test_step81 conformance/test_step81_layernorm_sample_law.cpp)
+target_include_directories(test_step81 PRIVATE include generated)
+add_test(NAME step81_conformance COMMAND test_step81)
+set_tests_properties(step81_conformance PROPERTIES TIMEOUT 120)
+
 # ---- P14 (CA-R405): the INDEPENDENT WORKER (the worker/verifier split's
 # computing side; the node verifies its proof without the n^3 recompute)
 add_executable(claim_worker tools/claim_worker.cpp)

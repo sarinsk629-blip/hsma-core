@@ -31,23 +31,109 @@ jobs:
       - name: Build the harness
         run: cmake --build build-fuzz --target fuzz_proofserde
 
-      - name: Fuzz campaign (seeded, 8 minutes, 1M executions budget)
+      - name: Fuzz campaign (seeded, 480 s cap, 1M executions) — and verify it completed
         run: |
           mkdir -p corpus artifacts
+
+          # Seed corpus — the ONE tolerated command in this workflow, on
+          # purpose: an empty corpus is not a campaign failure (libFuzzer
+          # starts from an empty corpus and still runs the budget), so the
+          # copy stays tolerant and only warns. Do not confuse this with the
+          # verification below, which tolerates nothing.
           cp conformance/fuzz_corpus/* corpus/ 2>/dev/null || true
+          SEEDS=$(ls corpus | wc -l)
+          if [ "$SEEDS" -eq 0 ]; then
+            echo "::warning::seed corpus is EMPTY — nothing was copied from conformance/fuzz_corpus/; the campaign runs unseeded"
+          else
+            echo "seed corpus: $SEEDS files copied from conformance/fuzz_corpus/"
+          fi
+
+          # ---- the campaign ---------------------------------------------------
+          # pipefail: GitHub's default shell for `run` on Linux is `bash -e {0}`
+          # — `-e` but NO pipefail — so `fuzzer | tee log` returns tee's status
+          # (0) and hides the fuzzer's own exit (the audit's finding).
+          # Mechanism used: `set -o pipefail` HERE, in the step that owns the
+          # pipeline, rather than job-level `shell: bash` (which would also
+          # work): the guarantee sits next to the pipeline it governs and
+          # travels with this step if it is ever copied elsewhere. `-e` stays
+          # in force.
+          set -o pipefail
+          FUZZ_EXIT=0
           ./build-fuzz/fuzz_proofserde corpus \
             -max_len=8192 -runs=1000000 -max_total_time=480 \
             -print_final_stats=1 -artifact_prefix=artifacts/ \
-            2>&1 | tee artifacts/fuzz_stats.txt
-          grep -q "Done " artifacts/fuzz_stats.txt || true
+            2>&1 | tee artifacts/fuzz_stats.txt || FUZZ_EXIT=$?
+          # (`|| FUZZ_EXIT=$?` records the pipeline's status — the fuzzer's
+          #  own, thanks to pipefail — without letting `-e` end the step
+          #  before the verification below can explain the failure.)
+
+          # Budget rationale — both numbers are KEPT: -runs=1000000 IS the
+          # campaign, -max_total_time=480 is only the safety cap. Measured on
+          # this harness under ASan+UBSan (g++ -O1, 2-core sandbox): ~83,000
+          # execs/s raw, i.e. ~12 s of parser work per 1M runs; libFuzzer's
+          # coverage instrumentation, mutation and corpus bookkeeping cost a
+          # further single-digit factor, so the run budget is expected to be
+          # reached well before 480 s. libFuzzer prints the SAME completion
+          # line and exits 0 whether it finished the run budget or was stopped
+          # by the time cap, so the run COUNT is the only proof of a full
+          # campaign: the check below is fail-closed — if the cap ever wins on
+          # a slow runner, the job FAILS naming the real count and can never
+          # pass on a truncated campaign.
+
+          # ---- verification (fail-closed: no tolerated command below) ---------
+          LOG=artifacts/fuzz_stats.txt
+          REQUIRED_RUNS=1000000
+          campaign_fail() { echo "::error::$*"; exit 1; }
+
+          # libFuzzer's completion line has the exact form
+          #   Done <N> runs in <T> second(s)
+          # (libFuzzer emits a trailing space; ignored). awk always exits 0,
+          # so a missing line is a handled case below, never a swallowed
+          # failure — a `grep` capture would abort the step under -e+pipefail.
+          DONE_LINE=$(awk '/^Done [0-9]+ runs in [0-9]+ second\(s\)/ { line = $0 } END { print line }' "$LOG")
+          RUNS=${DONE_LINE#Done }; RUNS=${RUNS%% runs in *}
+          SECS=${DONE_LINE##* runs in }; SECS=${SECS%% second*}
+          # the best-known execution count when libFuzzer never reached its
+          # completion line: its final-stats counter, else the last progress
+          # line (approximate, hence the ~), else "unknown"
+          BEST_KNOWN=$(awk '/^stat::number_of_executed_units:/ { n = $2 } /^#[0-9]+/ { p = "~" substr($1, 2) } END { print (n != "" ? n : (p != "" ? p : "unknown")) }' "$LOG")
+
+          # (1) any sanitizer / libFuzzer report in the log is a failure even
+          #     when no artifact file was written
+          if grep -nE 'ERROR: (Address|Leak|UndefinedBehavior|Memory)Sanitizer|ERROR: libFuzzer|SUMMARY: ' "$LOG"; then
+            campaign_fail "sanitizer or libFuzzer report in the campaign log (matching lines above); exit status $FUZZ_EXIT; executions so far: ${RUNS:-$BEST_KNOWN}"
+          fi
+
+          # (2) the fuzzer's own exit status must be 0
+          if [ "$FUZZ_EXIT" -ne 0 ]; then
+            campaign_fail "libFuzzer exited with status $FUZZ_EXIT (pipefail propagated the fuzzer's own status, not tee's); executions so far: ${RUNS:-$BEST_KNOWN}"
+          fi
+
+          # (3) a normal completion is REQUIRED, with N >= the requested -runs
+          if [ -z "$DONE_LINE" ]; then
+            campaign_fail "NO completion line: libFuzzer never printed \"Done <N> runs in <T> second(s)\"; executions so far: $BEST_KNOWN"
+          fi
+          if [ "$RUNS" -lt "$REQUIRED_RUNS" ]; then
+            campaign_fail "TRUNCATED campaign: libFuzzer completed only $RUNS runs in $SECS second(s) — below the requested -runs=$REQUIRED_RUNS (the -max_total_time=480 cap or an early stop ended it)"
+          fi
+          echo "campaign complete: $RUNS runs in $SECS second(s) (>= $REQUIRED_RUNS required), exit status 0, log sanitizer-clean"
 
       - name: Any crash input fails the job
         run: |
-          if ls artifacts/crash-* artifacts/leak-* artifacts/oom-* >/dev/null 2>&1; then
-            echo "✗ FUZZER FOUND CRASHES — the artifacts carry the inputs"
+          # nullglob: an unmatched glob expands to nothing, so the array holds
+          # exactly the artifacts that exist. (The earlier
+          # `ls artifacts/crash-* artifacts/leak-* artifacts/oom-*` form could
+          # never fire: ls exits 2 whenever ANY argument is missing, so the
+          # `if` was only true when crash, leak AND oom artifacts all existed
+          # at once.) timeout-* is included: a hanging input is a finding too.
+          shopt -s nullglob
+          ARTIFACTS=(artifacts/crash-* artifacts/leak-* artifacts/oom-* artifacts/timeout-*)
+          if [ "${#ARTIFACTS[@]}" -gt 0 ]; then
+            echo "✗ FUZZER FOUND CRASHES — the artifacts carry the inputs:"
+            printf '  %s\n' "${ARTIFACTS[@]}"
             exit 1
           fi
-          echo "campaign clean: no crash/leak/oom artifacts"
+          echo "campaign clean: no crash/leak/oom/timeout artifacts"
 
       - name: Save the campaign artifacts
         if: always()

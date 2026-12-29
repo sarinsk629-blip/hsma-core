@@ -205,6 +205,22 @@ inline void signed_decompose(const fp::fe& x, bool& neg,
     if (neg) limbs_negate(c.l, mag);
     else mag = c.l;
 }
+
+// P18 (UBSan finding): read a canonical element as a signed integer ONLY
+// when its magnitude fits 64 bits. Returns false (v = 0) otherwise. The
+// earlier readers did `v = (v << 64) | limb` over all four limbs — for a
+// value above 2^64 that shift is signed overflow (UB) in exactly the
+// out-of-domain path the DEGENERATE marker exists for. Only limb 0 is ever
+// shifted here, so no shift can overflow.
+inline bool signed_small(const fp::fe& x, __int128& v) noexcept {
+    bool neg = false;
+    std::array<std::uint64_t, 4> mag{};
+    signed_decompose(x, neg, mag);
+    if ((mag[1] | mag[2] | mag[3]) != 0ull) { v = 0; return false; }
+    v = (__int128)mag[0];
+    if (neg) v = -v;
+    return true;
+}
 // signed compare of two decomposed values
 inline bool signed_less(bool negA, const std::array<std::uint64_t, 4>& magA,
                         bool negB, const std::array<std::uint64_t, 4>& magB) noexcept {
@@ -313,15 +329,69 @@ inline bool softmax_row_bytes(const std::vector<fp::fe>& C, std::size_t row0,
 // commitment rather than a client promise. The relation to the float64
 // reference (numpy softmax * 2^15 rounded) is |certified - float64| <= 1 per
 // element — asserted by the experiment, disclosed in the receipt.
-enum class ChainOp : std::uint8_t { IDENTITY = 0, RELU = 1, TRANSPOSE = 2, SOFTMAX = 3, LAYERNORM = 4 };
+// ── P18 (DEF-435, CA-R409): THE AXIS LAW + the PER-SAMPLE LayerNorm ───────
+// THE FINDING (owned at P18; not caught by the external audits): every
+// committed op above acts on the ROWS of the verified result. In the claim
+// convention C = A*B with A = the model weights (features x inputs, the
+// model-bound side) and B = the data (inputs x samples, the dataset side),
+// the verified result is (features x samples) — so a ROW is ONE FEATURE
+// ACROSS THE WHOLE BATCH. The P15/P17 row-wise "layernorm" therefore
+// normalizes each feature over the batch statistics (a batch-normalization
+// shape), NOT each sample's feature vector. It is a well-defined exact op
+// and its commitments/receipts stay valid — but it is NOT the LayerNorm of a
+// model, and a model inference chain must not be built on it.
+// THE AXIS LAW (CA-R409): every committed op STATES its axis. Row-wise ops
+// (identity/relu/transpose/softmax/layernorm) act on rows = features in the
+// model convention; softmax over a row is the attention law's per-query
+// softmax ONLY when rows are queries (scores = Q*K^T) — the caller must
+// state which object a row is. The per-SAMPLE LayerNorm below acts on
+// COLUMNS (each column = one sample's feature vector in the model
+// convention) and is the conventional model LayerNorm.
+//
+// THE PER-SAMPLE LAW (DEF-435), stated before implementation (Q7):
+//   Input : the verified result C (n x n canonical field elements).
+//   For each COLUMN j: s = (C[0][j], ..., C[n-1][j]) — sample j's features.
+//   Stage 1 (affine-free, "layernorm_sample"): apply the DEF-433 v2/DEF-434
+//           integer law to s exactly as written above (same mu, delta, SS,
+//           den, R, out formula, same certified domain |s_i| < 2^32, same
+//           all-zero DEGENERATE marker for an out-of-domain column).
+//   Stage 2 (affine, "layernorm_sample_affine"): gamma and beta are the
+//           PARENT CLAIM'S MODEL parameters (they ride the model commitment:
+//           /register_model with optional "gamma"/"beta" binds them into a
+//           versioned model_cid). Certified parameter domain:
+//           |gamma_i| <= 2^18 (gamma_i = 2^15 * gamma), |beta_i| < 2^26
+//           (beta_i = 2^15 * beta) — both read as signed canonical integers.
+//           With y_i the Stage-1 signed output (scale 2^15):
+//             x_i = floor((2 * y_i * gamma_i + 2^15) / 2^16) + beta_i
+//           — round-half-up of y_i*gamma_i/2^15 with TRUE floor, plus beta.
+//           A DEGENERATE column emits zeros and the affine stage is SKIPPED
+//           for it (the marker stays all-zero; it never becomes beta).
+//   Bounds: |y_i| <= 2^15*sqrt(n) <= 2^23 (n <= 256); |y_i*gamma_i| < 2^41;
+//           |x_i| < 2^41 + 2^26 < 2^42 — every product fits __int128 with the
+//           signed encoding exact (no modular wrap).
+//   Commitment domains: HSMA/POUW/CHAIN-LAYERNORM-SAMPLE/v1 and
+//           HSMA/POUW/CHAIN-LAYERNORM-SAMPLE-AFFINE/v1 (op-bound, axis-bound).
+//   Settlement: the node commits Stage 1 for every credit-settling parent;
+//           it commits Stage 2 IFF the parent's registered model carries
+//           gamma/beta — a child declaring the affine op against a parent
+//           whose model is affine-free is refused as AFFINE_UNBOUND (named).
+//   Identity note: the parent's content identity covers (n, a, b) only; the
+//           affine digest is taken from the model the parent was BOUND to at
+//           its first settlement (first-write-wins), stated.
+enum class ChainOp : std::uint8_t {
+    IDENTITY = 0, RELU = 1, TRANSPOSE = 2, SOFTMAX = 3, LAYERNORM = 4,
+    LAYERNORM_SAMPLE = 5, LAYERNORM_SAMPLE_AFFINE = 6
+};
 
 inline const char* chain_op_name(ChainOp op) noexcept {
     switch (op) {
-        case ChainOp::RELU:      return "relu";
-        case ChainOp::TRANSPOSE: return "transpose";
-        case ChainOp::SOFTMAX:   return "softmax";
-        case ChainOp::LAYERNORM: return "layernorm";
-        default:                 return "identity";
+        case ChainOp::RELU:                      return "relu";
+        case ChainOp::TRANSPOSE:                 return "transpose";
+        case ChainOp::SOFTMAX:                   return "softmax";
+        case ChainOp::LAYERNORM:                 return "layernorm";
+        case ChainOp::LAYERNORM_SAMPLE:          return "layernorm_sample";
+        case ChainOp::LAYERNORM_SAMPLE_AFFINE:   return "layernorm_sample_affine";
+        default:                                 return "identity";
     }
 }
 
@@ -332,6 +402,16 @@ inline bool chain_op_from_name(const char* s, std::size_t len, ChainOp& out) noe
     if (len == 9 && std::memcmp(s, "transpose", 9) == 0){ out = ChainOp::TRANSPOSE; return true; }
     if (len == 7 && std::memcmp(s, "softmax", 7) == 0)  { out = ChainOp::SOFTMAX;   return true; }
     if (len == 9 && std::memcmp(s, "layernorm", 9) == 0){ out = ChainOp::LAYERNORM; return true; }
+    // longest names first: "layernorm_sample_affine" contains "layernorm_sample"
+    // (lengths via sizeof so a miscount is a compile-time impossibility)
+    if (len == sizeof("layernorm_sample_affine") - 1
+        && std::memcmp(s, "layernorm_sample_affine", sizeof("layernorm_sample_affine") - 1) == 0) {
+        out = ChainOp::LAYERNORM_SAMPLE_AFFINE; return true;
+    }
+    if (len == sizeof("layernorm_sample") - 1
+        && std::memcmp(s, "layernorm_sample", sizeof("layernorm_sample") - 1) == 0) {
+        out = ChainOp::LAYERNORM_SAMPLE; return true;
+    }
     return false;
 }
 
@@ -370,11 +450,15 @@ inline bool chain_op_from_name(const char* s, std::size_t len, ChainOp& out) noe
 //   / sqrt(den) = 2^15 * delta_i / sqrt(den/n) — the CONVENTIONAL form
 //   exactly; the only deviations from a float64 reference are the integer
 //   mean's rounding and the isqrt floor. MEASURED (the audit's
-//   quantification ask): over 200 random transformer-width rows
-//   (n in {32,64,128,256}, |s| < 2^21) the max deviation vs the float64
-//   reference at scale 2^15 is <= 1 LSB. Tiny rows (n = 4, small values)
-//   deviate more — the integer mean's rounding is material there; the law
-//   is exact regardless and the deviation is DISCLOSED, not hidden.
+//   quantification ask; the P18 survey widens it): the deviation is driven
+//   by the input MAGNITUDE, not the row width — over the band |s| <= 2^21
+//   the max deviation vs the float64 reference at scale 2^15 is <= 1 LSB at
+//   EVERY width surveyed (n in {2,3,4,8,16,32,64,128,256}); SMALL-VALUE rows
+//   deviate far more because the integer mean's half-unit rounding is
+//   material there ([10,0,0,0] deviates ~4010 LSB, [5,5,6,5] ~7517 LSB —
+//   disclosed with pinned fixtures, never hidden); the law is exact
+//   regardless. The degenerate test is on the INPUTS |s_i| >= 2^32 (an
+//   in-domain row may have |delta_i| >= 2^32 and is still computed).
 //   THE AFFINE PARAMETERS (gamma/beta): the law is the AFFINE-FREE form;
 //   per-model gamma/beta would ride the model commitment — future work,
 //   stated.
@@ -407,18 +491,35 @@ inline bool layernorm_row_degenerate(const std::vector<fp::fe>& C, std::size_t r
     if (n == 0 || row0 + n > C.size()) return true;   // malformed = degenerate
     constexpr __int128 DOMAIN_MAX = (__int128)1 << 32;
     for (unsigned k = 0; k < n; ++k) {
-        bool neg = false;
-        std::array<std::uint64_t, 4> mag{};
-        signed_decompose(C[row0 + k], neg, mag);
         __int128 v = 0;
-        for (int i = 3; i >= 0; --i) v = (v << 64) | mag[(std::size_t)i];
-        if (neg) v = -v;
+        if (!signed_small(C[row0 + k], v)) return true;   // |s| >= 2^64: degenerate
         if (v >= DOMAIN_MAX || v <= -DOMAIN_MAX) return true;
     }
     return false;
 }
-inline bool layernorm_row_bytes(const std::vector<fp::fe>& C, std::size_t row0,
-                                unsigned n, std::uint8_t* out32) noexcept {
+// encode a signed integer as a canonical field element (negative as p - |v|)
+inline void encode_signed_i128(__int128 v, std::uint8_t* out32) noexcept {
+    if (v < 0) {
+        const unsigned __int128 mag = (unsigned __int128)(-v);
+        std::array<std::uint64_t, 4> ml{
+            (std::uint64_t)mag,
+            (std::uint64_t)(mag >> 64), 0ull, 0ull};
+        std::array<std::uint64_t, 4> enc{};
+        limbs_negate(ml, enc);   // enc = p - |v|
+        const fp::fe ofe = fp::fe_from_canonical_limbs(enc);
+        fp::fe_to_le_bytes(ofe, reinterpret_cast<std::byte*>(out32));
+        return;
+    }
+    const fp::fe ofe = fe_from_canonical_i128(v);
+    fp::fe_to_le_bytes(ofe, reinterpret_cast<std::byte*>(out32));
+}
+
+// the DEF-433 v2/DEF-434 law's CORE: one row -> n SIGNED integer outputs.
+// Returns false when the row is DEGENERATE (out is all-zero then). Both the
+// row-wise op and the per-sample op (DEF-435) call THIS — one law.
+inline bool layernorm_row_core(const std::vector<fp::fe>& C, std::size_t row0,
+                               unsigned n, std::vector<__int128>& out) noexcept {
+    out.assign((std::size_t)n, 0);
     if (n == 0 || row0 + n > C.size()) return false;
     constexpr __int128 DOMAIN_MAX = (__int128)1 << 32;
     constexpr __int128 SCALE = (__int128)1 << 15;
@@ -426,22 +527,14 @@ inline bool layernorm_row_bytes(const std::vector<fp::fe>& C, std::size_t row0,
     std::vector<__int128> s((std::size_t)n);
     __int128 tot = 0;
     for (unsigned k = 0; k < n; ++k) {
-        bool neg = false;
-        std::array<std::uint64_t, 4> mag{};
-        signed_decompose(C[row0 + k], neg, mag);
         __int128 v = 0;
-        for (int i = 3; i >= 0; --i) v = (v << 64) | mag[(std::size_t)i];
-        if (neg) v = -v;
+        const bool small = signed_small(C[row0 + k], v);
+        if (!small || v >= DOMAIN_MAX || v <= -DOMAIN_MAX) {
+            // DEGENERATE (stated): the whole row outputs zero
+            return false;
+        }
         s[k] = v;
         tot += v;
-        if (v >= DOMAIN_MAX || v <= -DOMAIN_MAX) {
-            // DEGENERATE (stated): the whole row outputs zero
-            for (unsigned t = 0; t < n; ++t) {
-                const fp::fe z = fp::fe_zero();
-                fp::fe_to_le_bytes(z, reinterpret_cast<std::byte*>(out32 + (std::size_t)t * 32));
-            }
-            return true;
-        }
     }
     // step 2: the mean with TRUE floor (C++ '/' truncates toward zero)
     const __int128 num = 2 * tot + (__int128)n;
@@ -466,24 +559,55 @@ inline bool layernorm_row_bytes(const std::vector<fp::fe>& C, std::size_t row0,
         const __int128 dlt = s[k] - mu;
         const __int128 num2 = 2 * SCALE * dlt * ((__int128)n * ((__int128)1 << 16)) + R;
         const __int128 den2 = 2 * R;
-        __int128 out_i = (num2 >= 0) ? (num2 / den2) : -(((-num2) + den2 - 1) / den2);
-        if (out_i < 0) {
-            // canonical encode: negative out as p - |out| (the relu-input
-            // signed reading recovers it exactly)
-            const __int128 mag = -out_i;
-            std::array<std::uint64_t, 4> ml{
-                (std::uint64_t)(std::uint64_t)mag,
-                (std::uint64_t)((unsigned __int128)mag >> 64), 0ull, 0ull};
-            std::array<std::uint64_t, 4> enc{};
-            limbs_negate(ml, enc);   // enc = p - |out|
-            const fp::fe ofe = fp::fe_from_canonical_limbs(enc);
-            fp::fe_to_le_bytes(ofe, reinterpret_cast<std::byte*>(out32 + (std::size_t)k * 32));
-            continue;
-        }
-        const fp::fe ofe = fe_from_canonical_i128(out_i);
-        fp::fe_to_le_bytes(ofe, reinterpret_cast<std::byte*>(out32 + (std::size_t)k * 32));
+        out[(std::size_t)k] = (num2 >= 0) ? (num2 / den2) : -(((-num2) + den2 - 1) / den2);
     }
     return true;
+}
+inline bool layernorm_row_bytes(const std::vector<fp::fe>& C, std::size_t row0,
+                                unsigned n, std::uint8_t* out32) noexcept {
+    // a MALFORMED row writes NOTHING (the P15 contract: the caller's buffer
+    // law is untouched) — only a well-formed row is encoded
+    if (n == 0 || row0 + n > C.size()) return false;
+    std::vector<__int128> outs;
+    const bool ok = layernorm_row_core(C, row0, n, outs);
+    for (unsigned k = 0; k < n; ++k)
+        encode_signed_i128(ok ? outs[(std::size_t)k] : 0, out32 + (std::size_t)k * 32);
+    return true;
+}
+
+// ── DEF-435: the PER-SAMPLE LayerNorm over the verified result ────────────
+// Column j of C (features x samples) is sample j's feature vector. With
+// gamma/beta (both non-null, length n — the parent model's registered
+// parameters) the affine stage applies; otherwise the output is Stage 1.
+// out receives n*n canonical LE bytes (row-major, the same layout as C).
+inline void layernorm_sample_bytes(const std::vector<fp::fe>& C, unsigned n,
+                                   const std::int64_t* gamma, const std::int64_t* beta,
+                                   std::uint8_t* out32) noexcept {
+    if (n == 0 || C.size() < (std::size_t)n * n) return;
+    std::vector<fp::fe> col((std::size_t)n);
+    std::vector<__int128> outs;
+    const bool affine = (gamma != nullptr && beta != nullptr);
+    constexpr __int128 HALF_UP = (__int128)1 << 15;
+    constexpr __int128 DEN = (__int128)1 << 16;
+    for (unsigned j = 0; j < n; ++j) {
+        for (unsigned k = 0; k < n; ++k) col[(std::size_t)k] = C[(std::size_t)k * n + j];
+        const bool ok = layernorm_row_core(col, 0, n, outs);
+        for (unsigned k = 0; k < n; ++k) {
+        std::uint8_t* dst = out32 + ((std::size_t)k * n + j) * 32;
+            if (!ok) {                       // DEGENERATE column: zeros, affine skipped
+                encode_signed_i128(0, dst);
+                continue;
+            }
+            __int128 x = outs[(std::size_t)k];
+            if (affine) {
+                // x_k = floor((2*y_k*g_k + 2^15) / 2^16) + b_k, TRUE floor
+                const __int128 num = 2 * x * (__int128)gamma[(std::size_t)k] + HALF_UP;
+                const __int128 q = (num >= 0) ? (num / DEN) : -(((-num) + DEN - 1) / DEN);
+                x = q + (__int128)beta[(std::size_t)k];
+            }
+            encode_signed_i128(x, dst);
+        }
+    }
 }
 
 // apply op to the verified result matrix -> canonical LE bytes
@@ -514,12 +638,27 @@ inline void apply_op(ChainOp op, const std::vector<fp::fe>& C, unsigned n,
         for (unsigned i = 0; i < n; ++i)
             (void)layernorm_row_bytes(C, (std::size_t)i * n, n,
                                       out.data() + (std::size_t)i * n * 32);
+    } else if (op == ChainOp::LAYERNORM_SAMPLE) {
+        // DEF-435: per-sample (column-wise) certified LayerNorm, affine-free
+        layernorm_sample_bytes(C, n, nullptr, nullptr, out.data());
     } else {   // TRANSPOSE: out[i*n + j] = C[j*n + i]
         for (unsigned i = 0; i < n; ++i)
             for (unsigned j = 0; j < n; ++j)
                 fp::fe_to_le_bytes(C[(std::size_t)j * n + i],
                     reinterpret_cast<std::byte*>(out.data() + ((std::size_t)i * n + j) * 32));
     }
+}
+
+// DEF-435: the affine per-sample op — gamma/beta are the PARENT model's
+// registered parameters (length n each; the caller guarantees the domain).
+inline void apply_op_affine(ChainOp op, const std::vector<fp::fe>& C, unsigned n,
+                            const std::int64_t* gamma, const std::int64_t* beta,
+                            std::vector<std::uint8_t>& out) {
+    out.assign(C.size() * 32, 0);
+    if (op == ChainOp::LAYERNORM_SAMPLE_AFFINE)
+        layernorm_sample_bytes(C, n, gamma, beta, out.data());
+    else
+        apply_op(op, C, n, out);   // every other op is parameter-free
 }
 
 // (4) the chain commitment: SHA256("HSMA/POUW/CHAIN-<OP>/v1" || le32(n) || op_bytes)
@@ -531,12 +670,16 @@ inline usefulwork::ContentId chain_commitment(ChainOp op, unsigned n,
     static const char DOM_TR[]  = "HSMA/POUW/CHAIN-TRANSPOSE/v1";  // 28 chars
     static const char DOM_SM[]  = "HSMA/POUW/CHAIN-SOFTMAX/v1";    // 26 chars (P14, DEF-431)
     static const char DOM_LN[]  = "HSMA/POUW/CHAIN-LAYERNORM/v2";  // 28 chars (P15, DEF-433 v2/DEF-434)
+    static const char DOM_LNS[] = "HSMA/POUW/CHAIN-LAYERNORM-SAMPLE/v1";         // 35 chars (P18, DEF-435)
+    static const char DOM_LNSA[] = "HSMA/POUW/CHAIN-LAYERNORM-SAMPLE-AFFINE/v1"; // 43 chars (P18, DEF-435)
     const char* dom; std::size_t dlen;
-    if (op == ChainOp::RELU)           { dom = DOM_RE; dlen = sizeof(DOM_RE) - 1; }
-    else if (op == ChainOp::TRANSPOSE) { dom = DOM_TR; dlen = sizeof(DOM_TR) - 1; }
-    else if (op == ChainOp::SOFTMAX)   { dom = DOM_SM; dlen = sizeof(DOM_SM) - 1; }
-    else if (op == ChainOp::LAYERNORM) { dom = DOM_LN; dlen = sizeof(DOM_LN) - 1; }
-    else                               { dom = DOM_ID; dlen = sizeof(DOM_ID) - 1; }
+    if (op == ChainOp::RELU)                      { dom = DOM_RE;   dlen = sizeof(DOM_RE) - 1; }
+    else if (op == ChainOp::TRANSPOSE)            { dom = DOM_TR;   dlen = sizeof(DOM_TR) - 1; }
+    else if (op == ChainOp::SOFTMAX)              { dom = DOM_SM;   dlen = sizeof(DOM_SM) - 1; }
+    else if (op == ChainOp::LAYERNORM)            { dom = DOM_LN;   dlen = sizeof(DOM_LN) - 1; }
+    else if (op == ChainOp::LAYERNORM_SAMPLE)     { dom = DOM_LNS;  dlen = sizeof(DOM_LNS) - 1; }
+    else if (op == ChainOp::LAYERNORM_SAMPLE_AFFINE) { dom = DOM_LNSA; dlen = sizeof(DOM_LNSA) - 1; }
+    else                                          { dom = DOM_ID;   dlen = sizeof(DOM_ID) - 1; }
     std::vector<std::uint8_t> cat;
     cat.reserve(dlen + 4 + len);
     cat.insert(cat.end(), dom, dom + dlen);
@@ -561,8 +704,37 @@ struct ChainCommit {
     usefulwork::ContentId relu{};       // elementwise signed-relu bytes
     usefulwork::ContentId transpose{};  // row-major transpose bytes
     usefulwork::ContentId softmax{};    // DEF-431: the certified quantized-softmax bytes
-    usefulwork::ContentId layernorm{};  // DEF-433: the certified LayerNorm bytes (P15)
+    usefulwork::ContentId layernorm{};  // DEF-433: the certified row-wise LayerNorm bytes (P15)
+    usefulwork::ContentId layernorm_sample{};         // DEF-435: per-sample affine-free (P18)
+    usefulwork::ContentId layernorm_sample_affine{};  // DEF-435: per-sample with the parent model's gamma/beta
 };
+
+// DEF-435: compute EVERY commitment of a verified result at settlement —
+// the one function the settlement site calls (and test_step81 pins).
+// gamma/beta: the parent claim's registered model parameters (length n
+// each) or null when the model is affine-free (then the affine digest stays
+// zero — a child declaring the affine op is refused as AFFINE_UNBOUND).
+inline ChainCommit chain_commit_all(const std::vector<fp::fe>& C, unsigned n,
+                                    const std::int64_t* gamma, const std::int64_t* beta) {
+    ChainCommit cc{};
+    std::vector<std::uint8_t> opb;
+    auto commit = [&](ChainOp op) {
+        apply_op(op, C, n, opb);
+        return chain_commitment(op, n, opb.data(), opb.size());
+    };
+    cc.identity = commit(ChainOp::IDENTITY);
+    cc.relu = commit(ChainOp::RELU);
+    cc.transpose = commit(ChainOp::TRANSPOSE);
+    cc.softmax = commit(ChainOp::SOFTMAX);
+    cc.layernorm = commit(ChainOp::LAYERNORM);
+    cc.layernorm_sample = commit(ChainOp::LAYERNORM_SAMPLE);
+    if (gamma != nullptr && beta != nullptr) {
+        apply_op_affine(ChainOp::LAYERNORM_SAMPLE_AFFINE, C, n, gamma, beta, opb);
+        cc.layernorm_sample_affine = chain_commitment(ChainOp::LAYERNORM_SAMPLE_AFFINE, n,
+                                                      opb.data(), opb.size());
+    }
+    return cc;
+}
 
 // (6) the edge check: does the claim's operand side equal op(parent's
 // verified result)? Hash equality — the same discipline as P1/P2 binding.
@@ -578,7 +750,11 @@ struct ChainCommit {
 //                  the P13 no-expiry law, EXPIRED unreachable)
 //   MISMATCH      the parent exists but the declared op bytes do not
 //                  re-derive (op confusion or tampered operand)
-enum class EdgeStatus : std::uint8_t { OK = 0, UNKNOWN_PARENT, EXPIRED, MISMATCH };
+//   AFFINE_UNBOUND (P18, DEF-435) the child declared the affine per-sample
+//                  op but the parent committed NO affine derivation — its
+//                  model carries no gamma/beta (the parameters ride the
+//                  model commitment; without them there is nothing to bind)
+enum class EdgeStatus : std::uint8_t { OK = 0, UNKNOWN_PARENT, EXPIRED, MISMATCH, AFFINE_UNBOUND };
 
 struct ChainRegistryView {
     const std::map<usefulwork::ContentId, ChainCommit>& commits;
@@ -602,11 +778,18 @@ inline EdgeStatus edge_check(const ChainRegistryView& v,
     const usefulwork::ContentId got = chain_commitment(op, n, side_bytes, side_len);
     bool ok = false;
     switch (op) {
-        case ChainOp::RELU:      ok = (got == it->second.relu);     break;
-        case ChainOp::TRANSPOSE: ok = (got == it->second.transpose); break;
-        case ChainOp::SOFTMAX:   ok = (got == it->second.softmax);   break;
-        case ChainOp::LAYERNORM: ok = (got == it->second.layernorm); break;
-        default:                 ok = (got == it->second.identity);  break;
+        case ChainOp::RELU:                      ok = (got == it->second.relu);                     break;
+        case ChainOp::TRANSPOSE:                 ok = (got == it->second.transpose);                break;
+        case ChainOp::SOFTMAX:                   ok = (got == it->second.softmax);                  break;
+        case ChainOp::LAYERNORM:                 ok = (got == it->second.layernorm);                break;
+        case ChainOp::LAYERNORM_SAMPLE:          ok = (got == it->second.layernorm_sample);         break;
+        case ChainOp::LAYERNORM_SAMPLE_AFFINE: {
+            const usefulwork::ContentId zero{};
+            if (it->second.layernorm_sample_affine == zero) return EdgeStatus::AFFINE_UNBOUND;
+            ok = (got == it->second.layernorm_sample_affine);
+            break;
+        }
+        default:                                 ok = (got == it->second.identity);                break;
     }
     return ok ? EdgeStatus::OK : EdgeStatus::MISMATCH;
 }
@@ -616,6 +799,7 @@ inline const char* edge_status_name(EdgeStatus s) noexcept {
         case EdgeStatus::UNKNOWN_PARENT: return "UNKNOWN_PARENT";
         case EdgeStatus::EXPIRED:        return "EXPIRED";
         case EdgeStatus::MISMATCH:       return "MISMATCH";
+        case EdgeStatus::AFFINE_UNBOUND: return "AFFINE_UNBOUND";
         default:                         return "OK";
     }
 }

@@ -84,6 +84,37 @@ inline usefulwork::ContentId model_identity(unsigned n,
     return out;
 }
 
+// (1b) P18 (DEF-435): the model identity WITH affine LayerNorm parameters.
+// A model registered with optional "gamma"/"beta" (n canonical signed field
+// elements each) is bound under a VERSIONED domain so an affine model can
+// never share a cid with the affine-free model of the same weights:
+//   model_cid_v2 = SHA256("HSMA/POUW/MODEL/v2" || le32(n) || a_bytes
+//                         || gamma_bytes || beta_bytes)
+// Python mirror:
+//   sha256(b"HSMA/POUW/MODEL/v2" + n.to_bytes(4,"little") + a_raw
+//          + gamma_raw + beta_raw).hexdigest()
+// Certified parameter domain (checked at registration, loud 400 outside):
+//   |gamma_i| <= 2^18, |beta_i| < 2^26 (signed half-point reading).
+inline usefulwork::ContentId model_identity_v2(unsigned n,
+                                               const std::uint8_t* a, std::size_t a_len,
+                                               const std::uint8_t* gamma, std::size_t g_len,
+                                               const std::uint8_t* beta, std::size_t b_len) noexcept {
+    static const char DOMAIN[] = "HSMA/POUW/MODEL/v2";   // 20 bytes + NUL
+    std::vector<std::uint8_t> cat;
+    cat.reserve(sizeof(DOMAIN) - 1 + 4 + a_len + g_len + b_len);
+    cat.insert(cat.end(), DOMAIN, DOMAIN + sizeof(DOMAIN) - 1);
+    cat.push_back((std::uint8_t)(n));
+    cat.push_back((std::uint8_t)(n >> 8));
+    cat.push_back((std::uint8_t)(n >> 16));
+    cat.push_back((std::uint8_t)(n >> 24));
+    cat.insert(cat.end(), a, a + a_len);
+    cat.insert(cat.end(), gamma, gamma + g_len);
+    cat.insert(cat.end(), beta, beta + b_len);
+    usefulwork::ContentId out{};
+    digest::sha256(cat.data(), cat.size(), out.data());
+    return out;
+}
+
 // (2) P2 — the batch commitment (one claim's worth of input bytes):
 //   batch_cid = SHA256("HSMA/POUW/BATCH/v1" || b_bytes)
 inline usefulwork::ContentId batch_commitment(const std::uint8_t* b,
@@ -162,7 +193,40 @@ inline usefulwork::ContentId content_identity_v2(
 struct RegisteredModel {
     unsigned n = 0;
     std::array<std::uint8_t, 32> weights_sha256{};   // SHA256(a_bytes)
+    // P18 (DEF-435): the model's LayerNorm affine parameters, bound into the
+    // v2 model_cid. Empty = an affine-free model (the v1 law, unchanged).
+    std::vector<std::int64_t> gamma;   // gamma_i = 2^15 * gamma, |gamma_i| <= 2^18
+    std::vector<std::int64_t> beta;    // beta_i  = 2^15 * beta,  |beta_i|  <  2^26
+    bool has_affine(unsigned nn) const noexcept {
+        return gamma.size() == (std::size_t)nn && beta.size() == (std::size_t)nn;
+    }
 };
+// the certified affine parameter domain (DEF-435) — loud 400 at registration
+constexpr std::int64_t AFFINE_GAMMA_MAX = 1ll << 18;
+constexpr std::int64_t AFFINE_BETA_MAX  = 1ll << 26;
+inline bool affine_domain_ok(std::int64_t g, std::int64_t b) noexcept {
+    return g >= -AFFINE_GAMMA_MAX && g <= AFFINE_GAMMA_MAX
+        && b > -AFFINE_BETA_MAX && b < AFFINE_BETA_MAX;
+}
+// parse n canonical LE field elements under the signed half-point reading
+// into signed integers. False on a wrong length, any non-canonical element
+// (DEC-105), or any value outside |v| < 2^62 (the caller names the 400);
+// the per-parameter domain (gamma/beta) is checked by the caller.
+inline bool parse_signed_params(const std::vector<std::uint8_t>& raw, unsigned n,
+                                std::vector<std::int64_t>& out) noexcept {
+    out.clear();
+    if (raw.size() != (std::size_t)n * 32u) return false;
+    out.reserve(n);
+    for (unsigned k = 0; k < n; ++k) {
+        const auto fb = fp::fe_from_le_bytes(reinterpret_cast<const std::byte*>(raw.data() + (std::size_t)k * 32));
+        if (!fb.ok) { out.clear(); return false; }
+        __int128 v = 0;
+        if (!usefulchain::signed_small(fb.value, v)
+            || v >= ((__int128)1 << 62) || v <= -((__int128)1 << 62)) { out.clear(); return false; }
+        out.push_back((std::int64_t)v);
+    }
+    return true;
+}
 struct RegisteredDataset {
     unsigned n = 0;
     std::vector<usefulwork::ContentId> batches;      // batch_cid per index

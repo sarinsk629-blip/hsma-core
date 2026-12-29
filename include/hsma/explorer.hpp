@@ -886,7 +886,10 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
             // P13 (DEF-428): the CHAIN admission — up to TWO declared edges,
             // one per operand side: "chain_a_parent"(64-hex)+"chain_a_op",
             // "chain_b_parent"(64-hex)+"chain_b_op", op in
-            // identity|relu|transpose. A declared edge MUST re-derive against
+            // identity|relu|transpose|softmax|layernorm|layernorm_sample|
+            // layernorm_sample_affine (P18: the per-sample LayerNorm ops,
+            // DEF-435 — the axis law CA-R409 says which axis each op takes).
+            // A declared edge MUST re-derive against
             // the verified-artifact commitment registry: unknown parent or
             // commitment mismatch is a hard 400 naming the edge —
             // derive-or-refuse, NEVER a pass (CA-R401). The settlement site
@@ -924,7 +927,7 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                         chain_err = "chain_b_op without chain_b_parent";
                     if (chain_err.empty() && cap != std::string::npos) {
                         if (!parse_edge(cap, caop, chain_a_parent, chain_a_op)) {
-                            chain_err = "chain_a edge malformed (parent must be 64 hex; op must be identity|relu|transpose|softmax)";
+                            chain_err = "chain_a edge malformed (parent must be 64 hex; op must be identity|relu|transpose|softmax|layernorm|layernorm_sample|layernorm_sample_affine)";
                         } else {
                             std::vector<std::uint8_t> a_le(Ain.size() * 32);
                             for (std::size_t k = 0; k < Ain.size(); ++k)
@@ -942,7 +945,7 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                     }
                     if (chain_err.empty() && cbp != std::string::npos) {
                         if (!parse_edge(cbp, cbop, chain_b_parent, chain_b_op)) {
-                            chain_err = "chain_b edge malformed (parent must be 64 hex; op must be identity|relu|transpose|softmax)";
+                            chain_err = "chain_b edge malformed (parent must be 64 hex; op must be identity|relu|transpose|softmax|layernorm|layernorm_sample|layernorm_sample_affine)";
                         } else {
                             std::vector<std::uint8_t> b_le(Bin.size() * 32);
                             for (std::size_t k = 0; k < Bin.size(); ++k)
@@ -1285,14 +1288,24 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
         const auto wpos = json_member_str(post_body, "\"weights\"");
         const auto wnp = json_member_pos(post_body, "\"n\"");
         if (wpos != std::string::npos) {
+            // P18: a refused registration is a REAL 400 (the v1 path returned
+            // the error body with a 200 — the "lying receipt" class the
+            // dataset path already fixed; CA-R398: no silent status quo)
+            auto model_400 = [&](const char* msg, const char* law) {
+                const std::string eb = std::string("{\"error\":\"") + msg + "\",\"law\":\"" + law + "\"}";
+                const std::string er = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "
+                    + std::to_string(eb.size()) + "\r\nConnection: close\r\n\r\n" + eb;
+                send(fd, er.c_str(), er.size(), 0);
+                close(fd);
+            };
             if (wnp == std::string::npos) {
-                body = "{\"error\":\"weights registration needs n (the layer shape binds the identity)\"}";
-                content_type = "application/json";
+                model_400("weights registration needs n (the layer shape binds the identity)", "DEF-427 model registration (fail-closed)");
+                return;
             } else {
                 const unsigned wn = (unsigned)std::atoi(post_body.c_str() + wnp);
                 if (wn == 0 || wn > 256) {
-                    body = "{\"error\":\"n out of range: 1 <= n <= 256\"}";
-                    content_type = "application/json";
+                    model_400("n out of range: 1 <= n <= 256", "DEF-427 model registration (fail-closed)");
+                    return;
                 } else {
                     auto hexbytes = [](const std::string& t, std::size_t start) -> std::vector<std::uint8_t> {
                         std::vector<std::uint8_t> out;
@@ -1313,29 +1326,67 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                     auto wraw = hexbytes(post_body, wpos);
                     const std::size_t need = (std::size_t)wn * wn * 32;
                     if (wraw.size() != need) {
-                        body = "{\"error\":\"weights must be hex of n*n canonical 32-byte field elements\"}";
-                        content_type = "application/json";
+                        model_400("weights must be hex of n*n canonical 32-byte field elements", "DEF-427 model registration (fail-closed)");
+                        return;
                     } else {
-                        const auto mcid = usefuldemand::model_identity(wn, wraw.data(), wraw.size());
+                        // P18 (DEF-435): optional "gamma"/"beta" — the model's
+                        // LayerNorm affine parameters (n canonical signed
+                        // field elements each). Both or neither (a lone one
+                        // is a loud 400). Present -> the VERSIONED v2 model
+                        // cid binds them; absent -> the v1 law, unchanged.
+                        const auto gpos = json_member_str(post_body, "\"gamma\"");
+                        const auto bpos = json_member_str(post_body, "\"beta\"");
+                        const bool g_has = (gpos != std::string::npos), b_has = (bpos != std::string::npos);
+                        std::vector<std::int64_t> gamma, beta;
+                        const char* aff_err = nullptr;
+                        if (g_has != b_has) {
+                            aff_err = "affine LayerNorm parameters: gamma and beta must be registered TOGETHER (or neither)";
+                        } else if (g_has) {
+                            auto graw = hexbytes(post_body, gpos);
+                            auto braw = hexbytes(post_body, bpos);
+                            const std::size_t pneed = (std::size_t)wn * 32;
+                            if (graw.size() != pneed || braw.size() != pneed) {
+                                aff_err = "gamma/beta must each be hex of n canonical 32-byte field elements (signed)";
+                            } else if (!usefuldemand::parse_signed_params(graw, wn, gamma)
+                                       || !usefuldemand::parse_signed_params(braw, wn, beta)) {
+                                aff_err = "gamma/beta contain a non-canonical element or an out-of-range value (DEC-105)";
+                            } else {
+                                for (unsigned k = 0; k < wn && !aff_err; ++k)
+                                    if (!usefuldemand::affine_domain_ok(gamma[k], beta[k]))
+                                        aff_err = "affine parameter outside the certified domain: |gamma| <= 2^18, |beta| < 2^26 (DEF-435)";
+                            }
+                        }
+                        if (aff_err) {
+                            model_400(aff_err, "DEF-435 model registration (fail-closed)");
+                            return;
+                        } else {
+                        const auto mcid = g_has
+                            ? usefuldemand::model_identity_v2(wn, wraw.data(), wraw.size(),
+                                                              hexbytes(post_body, gpos).data(), (std::size_t)wn * 32,
+                                                              hexbytes(post_body, bpos).data(), (std::size_t)wn * 32)
+                            : usefuldemand::model_identity(wn, wraw.data(), wraw.size());
                         std::array<std::uint8_t, 32> whash{};
                         digest::sha256(wraw.data(), wraw.size(), whash.data());
                         bool fresh = false;
                         {   std::lock_guard<std::mutex> lk(g_demand_mutex);
                             fresh = g_demand_models.find(mcid) == g_demand_models.end();
-                            if (fresh) g_demand_models[mcid] = usefuldemand::RegisteredModel{wn, whash};
+                            if (fresh) g_demand_models[mcid] = usefuldemand::RegisteredModel{wn, whash, gamma, beta};
                         }
                         char mh[65], nh[65];
                         usefuldemand::cid_to_hex(mcid, mh);
                         for (int k = 0; k < 32; ++k) std::snprintf(nh + k*2, 3, "%02x", whash[k]);
-                        char rbuf[1024];
+                        char rbuf[1400];
                         std::snprintf(rbuf, sizeof(rbuf),
                             "{\"model_cid\":\"%s\",\"weights_sha256\":\"%s\",\"n\":%u,"
-                            "\"registered\":true,\"fresh\":%s,"
-                            "\"law\":\"sha256('HSMA/POUW/MODEL/v1'||le32(n)||a_bytes) (DEF-427 P1)\","
-                            "\"honest_scope\":\"proves the weights bytes are bound to this cid; does NOT prove the model is real, trained, demanded, or that the registrar is accountable (Sybil-open until the P1.5 identity/bond step)\"}",
-                            mh, nh, wn, fresh ? "true" : "false");
+                            "\"registered\":true,\"fresh\":%s,\"affine\":%s,"
+                            "\"law\":\"%s\","
+                            "\"honest_scope\":\"proves the weights bytes (and, when present, the gamma/beta bytes) are bound to this cid; does NOT prove the model is real, trained, demanded, or that the registrar is accountable (Sybil-open until the P1.5 identity/bond step)\"}",
+                            mh, nh, wn, fresh ? "true" : "false", g_has ? "true" : "false",
+                            g_has ? "sha256('HSMA/POUW/MODEL/v2'||le32(n)||a_bytes||gamma_bytes||beta_bytes) (DEF-435 affine LayerNorm parameters ride the model commitment)"
+                                  : "sha256('HSMA/POUW/MODEL/v1'||le32(n)||a_bytes) (DEF-427 P1)");
                         body = rbuf;
                         content_type = "application/json";
+                        }
                     }
                 }
             }

@@ -1829,6 +1829,24 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                 //     quantized-softmax (P14, DEF-431).
                                 if (uw > 0 && !w.result_bytes.empty()) {
                                     const usefulwork::ContentId pcid = usefulwork::content_identity(gn, w.ic);
+                                    // P18 (DEF-435): the parent model's affine
+                                    // LayerNorm parameters — fetched BEFORE the
+                                    // chain lock (lock order: never demand ->
+                                    // chain inside chain). Null when the model
+                                    // is affine-free (the affine digest then
+                                    // stays zero -> AFFINE_UNBOUND at the edge).
+                                    const std::int64_t *aff_g = nullptr, *aff_b = nullptr;
+                                    std::vector<std::int64_t> g_hold, b_hold;
+                                    if (w.demand_declared) {
+                                        std::lock_guard<std::mutex> lk(explorer::g_demand_mutex);
+                                        const auto mit = explorer::g_demand_models.find(w.demand_model_cid);
+                                        if (mit != explorer::g_demand_models.end() && mit->second.has_affine(gn)) {
+                                            g_hold = mit->second.gamma;
+                                            b_hold = mit->second.beta;
+                                            aff_g = g_hold.data();
+                                            aff_b = b_hold.data();
+                                        }
+                                    }
                                     const char* refuse = nullptr;
                                     {   std::lock_guard<std::mutex> lk(explorer::g_chain_mutex);
                                         const auto adm = usefulchain::chain_admission(
@@ -1844,23 +1862,13 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                                 ++explorer::g_chain_refused_quota;
                                         } else if (explorer::g_chain_commits.find(pcid)
                                                    == explorer::g_chain_commits.end()) {
-                                            usefulchain::ChainCommit cc{};
-                                            std::vector<std::uint8_t> opb;
-                                            usefulchain::apply_op(usefulchain::ChainOp::IDENTITY, gC, gn, opb);
-                                            cc.identity = usefulchain::chain_commitment(usefulchain::ChainOp::IDENTITY, gn, opb.data(), opb.size());
-                                            usefulchain::apply_op(usefulchain::ChainOp::RELU, gC, gn, opb);
-                                            cc.relu = usefulchain::chain_commitment(usefulchain::ChainOp::RELU, gn, opb.data(), opb.size());
-                                            usefulchain::apply_op(usefulchain::ChainOp::TRANSPOSE, gC, gn, opb);
-                                            cc.transpose = usefulchain::chain_commitment(usefulchain::ChainOp::TRANSPOSE, gn, opb.data(), opb.size());
-                                            usefulchain::apply_op(usefulchain::ChainOp::SOFTMAX, gC, gn, opb);
-                                            cc.softmax = usefulchain::chain_commitment(usefulchain::ChainOp::SOFTMAX, gn, opb.data(), opb.size());
-                                            // P17: the FIFTH op rides the settlement too —
-                                            // layernorm(verified C) commits alongside the rest
-                                            // (DEF-433 v2/DEF-434; a settlement without it
-                                            // would refuse every layernorm edge as MISMATCH —
-                                            // the live LN-chain run caught exactly that)
-                                            usefulchain::apply_op(usefulchain::ChainOp::LAYERNORM, gC, gn, opb);
-                                            cc.layernorm = usefulchain::chain_commitment(usefulchain::ChainOp::LAYERNORM, gn, opb.data(), opb.size());
+                                            // EVERY committed derivation of the verified result —
+                                            // identity/relu/transpose (P13, DEF-428), softmax (P14,
+                                            // DEF-431), the row-wise layernorm (P15, DEF-433 v2/DEF-434),
+                                            // the per-sample layernorm (P18, DEF-435) and, when the
+                                            // parent's model carries gamma/beta, its affine form
+                                            usefulchain::ChainCommit cc =
+                                                usefulchain::chain_commit_all(gC, gn, aff_g, aff_b);
                                             explorer::g_chain_commits[pcid] = cc;   // first-write-wins
                                             explorer::g_chain_epochs[pcid] = explorer::g_chain_epoch;
                                             ++explorer::g_chain_admitted_epoch;

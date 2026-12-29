@@ -57,3 +57,6 @@ node.log
 # CLI's hex handoff files + claim bodies) — regenerable, never evidence ──
 examples/pouw_experiment/split_*.hex
 examples/pouw_experiment/split_claim*.json
+
+# P18: the sanitizer build tree is a BUILD tree (never tracked — it slipped in at P16)
+build-san/
