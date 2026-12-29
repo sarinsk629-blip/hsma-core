@@ -1543,7 +1543,13 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                         // not run here (gemm_us/prove_us are 0 BY DESIGN in
                         // the metrics — the verifier is not the worker).
                         std::uint64_t gemm_us = 0, prove_us = 0, verify_us = 0;
-                        std::size_t proof_wire_bytes = 0, proof_rounds = 0;
+                        // P16 (the review's receipt-terminology note): the two
+                        // sizes are DIFFERENT numbers — the in-memory STRUCT
+                        // (sizeof(GemmProofV2), the 512 B class) vs the
+                        // SERIALIZED wire blob (the proofserde v1 transport,
+                        // ~2.5 KB at n=65). v1 conflated them; the fields now
+                        // carry their own names (CA-R400).
+                        std::size_t proof_struct_bytes = 0, proof_wire_bytes = 0, proof_rounds = 0;
                         bool gvok = false;
                         const auto wt0 = std::chrono::steady_clock::now();   // the [work] line's span
                         if (explorer::g_verify_mode == "external-proof" && w.ext_proof
@@ -1558,6 +1564,7 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                 gvok = pouw::verify_gemm_v2(pr.P, gA, gB, w.C_in);
                                 const auto tv1 = std::chrono::steady_clock::now();
                                 verify_us = (std::uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(tv1 - tv0).count();
+                                proof_struct_bytes = sizeof(pr.P);
                                 proof_wire_bytes = w.proof_blob.size();
                                 proof_rounds = pr.P.T.evals.size();
                                 if (!gvok)
@@ -1584,25 +1591,27 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                             gvok = pouw::verify_gemm_v2(GPP, gA, gB, gC);
                             const auto tv1 = std::chrono::steady_clock::now();
                             verify_us = (std::uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(tv1 - tp1).count();
-                            proof_wire_bytes = sizeof(GPP);
+                            proof_struct_bytes = sizeof(GPP);
+                            proof_wire_bytes = 0;   // verified in-process: the proof is never serialized
                             proof_rounds = GPP.T.evals.size();
                         }
                         {   explorer::ProofMetrics pm;
                             pm.work_id = w.id; pm.n = gn;
                             pm.gemm_us = gemm_us; pm.prove_us = prove_us; pm.verify_us = verify_us;
-                            pm.proof_struct_bytes = proof_wire_bytes;
+                            pm.proof_struct_bytes = proof_struct_bytes;
+                            pm.proof_wire_bytes = proof_wire_bytes;
                             pm.proof_rounds = proof_rounds;
                             std::lock_guard<std::mutex> lk(explorer::g_proof_metrics_mutex);
                             explorer::g_last_proof_metrics = pm;
                         }
                         std::printf("[proof] work_id %llu (n=%u): gemm %llu.%03llu ms, prove %llu.%03llu ms, "
-                            "verify %llu.%03llu ms, proof %zu B (%zu rounds)%s\n",
+                            "verify %llu.%03llu ms, proof struct %zu B / wire %zu B (%zu rounds)%s\n",
                             (unsigned long long)w.id, gn,
                             (unsigned long long)(gemm_us / 1000ull), (unsigned long long)(gemm_us % 1000ull),
                             (unsigned long long)(prove_us / 1000ull), (unsigned long long)(prove_us % 1000ull),
                             (unsigned long long)(verify_us / 1000ull), (unsigned long long)(verify_us % 1000ull),
-                            proof_wire_bytes, proof_rounds,
-                            explorer::g_verify_mode == "external-proof" ? " [external-proof wire size]" : "");
+                            proof_struct_bytes, proof_wire_bytes, proof_rounds,
+                            explorer::g_verify_mode == "external-proof" ? " [struct | external-proof WIRE]" : "");
         if (w.has_inputs) gvok = gvok && w.commitment_checked;
                         w.status = gvok ? WorkStatus::DONE : WorkStatus::FAILED;
                         w.verified = gvok;

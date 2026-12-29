@@ -168,7 +168,8 @@ def main():
     pm = v.get("proof_metrics", {})
     pm_zero = (pm.get("gemm_ms") == 0 and pm.get("prove_ms") == 0 and pm.get("verify_ms", 0) >= 0)
     print(f"   /verifier proof_metrics: gemm={pm.get('gemm_ms')} ms prove={pm.get('prove_ms')} ms "
-          f"verify={pm.get('verify_ms')} ms wire={pm.get('proof_struct_bytes')} B")
+          f"verify={pm.get('verify_ms')} ms wire={pm.get('proof_wire_bytes')} B "
+          f"struct={pm.get('proof_struct_bytes')} B")
 
     # the node log names the external wire size
     log_text = ""
@@ -179,7 +180,8 @@ def main():
         pass
     if re.search(r"hsma_[0-9a-f]{20,}", log_text):
         raise SystemExit("FATAL: API key in node log read path")
-    ext_log_line = "[external-proof wire size]" in log_text
+    ext_log_line = ("[struct | external-proof WIRE]" in log_text
+                    or "[external-proof wire size]" in log_text)
     settled_main = re.search(rf"work_id {wid} settled ({FULL}) MACs", log_text) is not None
 
     print("== [5/5] the probes: tampered C / tampered proof / missing fields / chain parent ==")
@@ -306,7 +308,7 @@ def main():
         ("G7 a claim WITHOUT c/proof is a loud 400 naming external-proof (no work id)", g7),
         ("G8 the EXTERNALLY-settled result becomes a chain parent: the relu child "
          "re-derives and verifies (DEF-428 over proof-verified bytes)", g8),
-        ("G9 the node log names [external-proof wire size] "
+        ("G9 the node log names struct vs WIRE "
          f"({worker_wire} B wire vs the 512 B structural size — CA-R400 honesty)", g9),
     ]
     ok = all(vv for _, vv in gates)
@@ -316,12 +318,14 @@ def main():
                               experiment_cmd=" ".join(sys.argv))
     provenance.guard(prov)
     receipt = {
-        "experiment": "hsma_p14_worker_verifier_split",
+        "experiment": "hsma_p15_worker_verifier_split",
         "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "node": args.node, "software_commit": prov["git_commit"],
         "policy": "strict; --verify-mode external-proof; shape law "
                   f"{st.get('shape_law')}",
-        "milestone": "P14 (CA-R405): the worker/verifier split — the computing role "
+        "milestone": "P15 PARSER-REGRESSION regeneration of the P14 CA-R405 experiment "
+                     "(the DEF-432 parser law changed the admission path — the honest wire "
+                     "format re-proven end-to-end at the P15 commit): the worker/verifier split — the computing role "
                      "(a separate process, a different binary) computes C and proves; "
                      "the verifying role NEVER performs the n^3 recompute, it verifies "
                      "the worker's proof (the FULL v2 chain) and settles on it",
@@ -347,7 +351,7 @@ def main():
         "settled_zeros_named": zeros[:6],
         "demand_counters": dem,
         "gates": [{"gate": g[0], "pass": g[1]} for g in gates],
-        "verdict": ("P14 SPLIT VERIFIED: an independent worker process computed and "
+        "verdict": ("P15 SPLIT VERIFIED (the P14 experiment, parser-regression regenerated): an independent worker process computed and "
                     "proved; the verifier settled the claim with gemm_ms=0 and "
                     "prove_ms=0 — it NEVER recomputed — and the full law stack "
                     "(strict demand, DEF-428/431 chain, DEF-429 shape) held over the "

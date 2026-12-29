@@ -472,6 +472,21 @@ set_tests_properties(step80_conformance PROPERTIES TIMEOUT 120)
 # computing side; the node verifies its proof without the n^3 recompute)
 add_executable(claim_worker tools/claim_worker.cpp)
 target_include_directories(claim_worker PRIVATE include generated)
+
+# ---- P16: the CONTINUOUS fuzzing harness (clang + libFuzzer only; OFF by
+# default so the standard gate never depends on clang). Build:
+#   cmake -B build-fuzz -DCMAKE_CXX_COMPILER=clang++ #         -DCMAKE_CXX_FLAGS="-fsanitize=address,fuzzer" -DHSMA_BUILD_FUZZERS=ON
+#   cmake --build build-fuzz --target fuzz_proofserde
+option(HSMA_BUILD_FUZZERS "Build the libFuzzer harnesses (clang + libFuzzer required)" OFF)
+if(HSMA_BUILD_FUZZERS)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "HSMA_BUILD_FUZZERS requires clang++ (libFuzzer)")
+    endif()
+    add_executable(fuzz_proofserde tools/fuzz_proofserde.cpp)
+    target_include_directories(fuzz_proofserde PRIVATE include generated)
+    target_compile_options(fuzz_proofserde PRIVATE -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all)
+    target_link_options(fuzz_proofserde PRIVATE -fsanitize=fuzzer,address,undefined)
+endif()
 add_test(NAME step40_conformance COMMAND test_step40)
 add_test(NAME step41_conformance COMMAND test_step41)
 add_test(NAME step42_conformance COMMAND test_step42)

@@ -293,7 +293,8 @@ struct ProofMetrics {
     std::uint64_t work_id = 0;
     unsigned n = 0;
     std::uint64_t gemm_us = 0, prove_us = 0, verify_us = 0;
-    std::size_t proof_struct_bytes = 0;
+    std::size_t proof_struct_bytes = 0;   // the IN-MEMORY sizeof(GemmProofV2) (512 B class)
+    std::size_t proof_wire_bytes = 0;     // P16: the SERIALIZED transport size (the proofserde v1 blob; 0 = never serialized, i.e. the recompute path verifies in-process)
     std::size_t proof_rounds = 0;
 };
 inline ProofMetrics g_last_proof_metrics;
@@ -969,7 +970,11 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                     return;
                 }
             }
-            std::uint64_t wid = g_next_work_id.fetch_add(1);
+            // P16 (the review's queue-admission note): the work id is
+            // allocated ONLY after the claim is admitted (inside the queue
+            // lock below) — the v1 flow allocated the id at the top, so a
+            // queue-full 429 left a gap in the id space while claiming "no
+            // work id consumed"; the law's words and the counter now agree.
             // DEF-426: the duplicate-work GATE — ingested content is checked
             // against the canonical content registry (already SETTLED) and
             // the live queue (IN-FLIGHT) BEFORE the work is queued. A
@@ -1125,13 +1130,16 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                     return;
                 }
             }
+            std::uint64_t wid = 0;   // P16: allocated INSIDE the lock, only on admission
             {
                 std::lock_guard<std::mutex> lk(g_work_mutex);
                 // P15 (DEF-432): the queue-admission bound — checked INSIDE
                 // the queue lock so the count and the push are atomic. At
-                // cap: a loud 429 named QUEUE_FULL, NO work id consumed
-                // (the wid counter above has already advanced — the honest
-                // note names that the id was allocated but not consumed).
+                // cap: a loud 429 named QUEUE_FULL, and NO work id is
+                // consumed — the id is allocated BELOW, only after the
+                // admission succeeded (the P16 review note: v1's early
+                // allocation left id-space gaps while claiming "no id
+                // consumed"; words and counter now agree).
                 if (g_queue_cap != 0) {
                     std::size_t queued = 0;
                     for (const auto& q : g_work_queue)
@@ -1149,6 +1157,7 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                         return;
                     }
                 }
+                wid = g_next_work_id.fetch_add(1);   // admitted: the id is consumed HERE
                 g_work_queue.push_back({wid, (std::uint64_t)n, WorkStatus::QUEUED,
                 (std::uint64_t)time(nullptr), 0, false,
                 has_in, std::move(Ain), std::move(Bin), tag_a, tag_b});
@@ -1644,13 +1653,16 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                 "\"shape\":{\"law\":\"%s\",\"semantic_claims\":%llu,\"semantic_macs\":%llu,"
                 "\"law_ref\":\"DEF-429\"},"
                 "\"proof_metrics\":{\"work_id\":%llu,\"n\":%u,\"gemm_ms\":%llu.%03llu,"
-                "\"prove_ms\":%llu.%03llu,\"verify_ms\":%llu.%03llu,\"proof_struct_bytes\":%zu,"
+                "\"prove_ms\":%llu.%03llu,\"verify_ms\":%llu.%03llu,"
+                "\"proof_struct_bytes\":%zu,\"proof_wire_bytes\":%zu,"
                 "\"proof_rounds\":%zu,"
-                "\"note\":\"the claim proof's WIRE serialization rides the epoch fold "
-                "(P1-13); the structural size is reported, transport accounting is not "
-                "guessed (CA-R400/CA-R403); under --verify-mode external-proof gemm_ms/"
-                "prove_ms are 0 BY DESIGN — the node never recomputes or proves, it "
-                "verifies the worker's proof (CA-R405)\"}}",
+                "\"note\":\"proof_struct_bytes is the IN-MEMORY sizeof(GemmProofV2); "
+                "proof_wire_bytes is the SERIALIZED transport (the proofserde v1 blob; "
+                "0 on the recompute path, where the proof is verified in-process and "
+                "never serialized) — the two numbers are DIFFERENT and both are named "
+                "(CA-R400/CA-R403; the P16 review note fixed the v1 conflation); under "
+                "--verify-mode external-proof gemm_ms/prove_ms are 0 BY DESIGN — the "
+                "node never recomputes or proves, it verifies the worker's proof (CA-R405)\"}}",
                 chain_parents,
                 (unsigned long long)g_chain_edges_settled,
                 (unsigned long long)g_chain_zero_broken,
@@ -1671,7 +1683,7 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                 (unsigned long long)(pm.gemm_us / 1000ull), (unsigned long long)(pm.gemm_us % 1000ull),
                 (unsigned long long)(pm.prove_us / 1000ull), (unsigned long long)(pm.prove_us % 1000ull),
                 (unsigned long long)(pm.verify_us / 1000ull), (unsigned long long)(pm.verify_us % 1000ull),
-                pm.proof_struct_bytes, pm.proof_rounds);
+                pm.proof_struct_bytes, pm.proof_wire_bytes, pm.proof_rounds);
             body = body.substr(0, body.size() - 1) + ps;
         }
         content_type = "application/json";

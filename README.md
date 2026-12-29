@@ -101,7 +101,7 @@ This is deliberately NOT an FP16/FP32 GPU benchmark and must never be read as on
 | ReLU hop | DEF-428 | derived from the **node-verified** result — committed under identity/relu/transpose at settlement |
 | Attention Q/K/V + scores | DEF-428 | BOTH chain edges node-enforced (transpose + identity); tamper, op-confusion, duplicates all rejected |
 | **Softmax hop** | **DEF-431** | the certified quantized-softmax (exact integer law, float-free) **re-derived BY THE NODE** — P13's client-pinned residual closed |
-| **LayerNorm hop** | **DEF-433** | the certified integer LayerNorm — the fifth committed op, stated in the header before implementation |
+| **LayerNorm hop** | **DEF-433 v2 / DEF-434** | the certified integer LayerNorm — CORRECTED to the conventional algebra (per-row std; the external audit's math finding owned, the commitment domain versioned to /v2) — the fifth committed op |
 | **Worker ≠ Verifier** | CA-R405 | an independent worker process computes + proves; the node in `--verify-mode external-proof` runs the FULL v2 chain and **never recomputes** (gemm_ms=0, prove_ms=0 BY DESIGN) |
 | **Parser & resources** | DEF-432 | the transcript dims are DERIVED from the shape (a ~213 B blob once demanded ~687 GB — fixed, fuzz-walled, survived by a live node); 1 MiB blob cap; bounded queue |
 | **Registry bounds** | DEF-430 | commitment follows credit; cap + per-epoch quota + retention — loud refusals, /verifier counters |

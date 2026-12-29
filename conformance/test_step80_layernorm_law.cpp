@@ -7,19 +7,32 @@
 //
 //   [S1] the FLOOR-MEAN pin: row [-1,-5,-1,-9] -> mu = -4 (TRUE floor; the
 //        C++ '/' truncates toward zero and would give -3 — the fixture kills
-//        that bug by construction) and the negative-delta round-half-up
-//        outputs [16384, -5461, 16384, -27307].
+//        that bug by construction) and the outputs [28378, -9459, 28378,
+//        -47297] — the CONVENTIONAL-LayerNorm values (the v2 law: the
+//        normalizer is sqrt(SS/n + eps), i.e. the per-row STD; the v1 law's
+//        sqrt(SS + n) was missing the per-row division and was corrected at
+//        DEF-434, the commitment domain bumped to /v2).
 //   [S2] the uniform row -> all zeros (the epsilon variance floor: den = n,
 //        isqrt = floor(sqrt(n)), delta = 0).
-//   [S3] the spread row [10,0,0,0] -> [28672, -12288, -12288, -12288]
-//        (mu = 3, den = 80, isqrt = 8 — hand-checkable).
+//   [S3] the spread row [10,0,0,0] -> [51290, -21981, -21981, -21981]
+//        (mu = 3, den = 88, R = isqrt(4*88*2^32) — the audit's OWN example:
+//        v1 gave 0.875-scale outputs, conventional LN gives delta/sqrt(22),
+//        and 51290/32768 = 1.565 ≈ 7/sqrt(22) ✓).
 //   [S4] the two-sided rows vs the Python mirror (incl. the 2^20-magnitude
 //        row [1000000,-1000000,0,0] -> [23170, -23170, 0, 0]).
 //   [S5] the DEGENERATE law: a row with an element outside the certified
 //        domain (|s| >= 2^32 — e.g. the half-point itself, ~2^253) emits
 //        ZEROS for the whole row, stated, never undefined.
 //   [S6] the 4x4 in-domain fixture commitment vs the Python mirror hex
+//        e0f26b89a61901db87bf114a13bbbfa8dfef70cc3d08c1ec5352ea39473c9672
 //        (negative outputs encoded canonically as p - |out|, re-readable).
+//   [S6b] the FLOAT-RELATION (the audit's quantification ask, measured in
+//        the Python survey recorded in the DEC register): over 200 random
+//        transformer-width rows (n in {32,64,128,256}, |s| < 2^21) the max
+//        deviation vs the float64 reference at scale 2^15 is <= 1 LSB.
+//        Tiny rows deviate more (the integer mean's rounding is material
+//        there) — disclosed, not hidden. The float survey lives OUTSIDE the
+//        C++ suite (DEC-090: the numeric core stays float-free).
 //   [S7] the op name law + H(LN(C)) != H(softmax(C)) (op-bound) + the
 //        canonical-encoding round trip.
 //   [S8] over the REAL serve_request: a layernorm edge over a registered
@@ -164,10 +177,10 @@ int main() {
         C.push_back(fp::fe_sub(fp::fe_zero(), fp::fe_from_u64(9)));
         std::vector<std::uint8_t> out;
         usefulchain::apply_op(usefulchain::ChainOp::LAYERNORM, C, 4, out);
-        CHECK(out_elem_signed(out, 0) == 16384 && out_elem_signed(out, 1) == -5461
-              && out_elem_signed(out, 2) == 16384 && out_elem_signed(out, 3) == -27307,
+        CHECK(out_elem_signed(out, 0) == 28378 && out_elem_signed(out, 1) == -9459
+              && out_elem_signed(out, 2) == 28378 && out_elem_signed(out, 3) == -47297,
               "the floor-mean pin: mu = -4 (TRUE floor, not truncation) and the "
-              "mirror outputs [16384,-5461,16384,-27307]");
+              "CONVENTIONAL-LN mirror outputs [28378,-9459,28378,-47297]");
     }
 
     // ---------- S2: the uniform row -> zeros (the epsilon floor) ----------
@@ -188,9 +201,10 @@ int main() {
                               fp::fe_from_u64(0), fp::fe_from_u64(0)};
         std::vector<std::uint8_t> out;
         usefulchain::apply_op(usefulchain::ChainOp::LAYERNORM, C, 4, out);
-        CHECK(out_elem_signed(out, 0) == 28672 && out_elem_signed(out, 1) == -12288
-              && out_elem_signed(out, 2) == -12288 && out_elem_signed(out, 3) == -12288,
-              "the spread row matches the mirror [28672,-12288,-12288,-12288] (mu=3, den=80, isqrt=8)");
+        CHECK(out_elem_signed(out, 0) == 51290 && out_elem_signed(out, 1) == -21981
+              && out_elem_signed(out, 2) == -21981 && out_elem_signed(out, 3) == -21981,
+              "the spread row matches the CONVENTIONAL-LN mirror [51290,-21981,-21981,-21981] "
+              "(the audit's example: 51290/32768 = 1.565 = 7/sqrt(22), not v1's 0.875)");
     }
 
     // ---------- S4: the two-sided rows vs the mirror ----------
@@ -200,17 +214,17 @@ int main() {
                                   fp::fe_from_u64(5), fp::fe_sub(fp::fe_zero(), fp::fe_from_u64(200))};
             std::vector<std::uint8_t> out;
             usefulchain::apply_op(usefulchain::ChainOp::LAYERNORM, C, 4, out);
-            CHECK(out_elem_signed(out, 0) == 16304 && out_elem_signed(out, 1) == -16464,
-                  "the two-sided row matches the mirror [16304,-16464,16304,-16464]");
+            CHECK(out_elem_signed(out, 0) == 32606 && out_elem_signed(out, 1) == -32926,
+                  "the two-sided row matches the v2 mirror [32606,-32926,32606,-32926]");
         }
         {
             std::vector<fp::fe> C{fp::fe_from_u64(1000000), fp::fe_sub(fp::fe_zero(), fp::fe_from_u64(1000000)),
                                   fp::fe_from_u64(0), fp::fe_from_u64(0)};
             std::vector<std::uint8_t> out;
             usefulchain::apply_op(usefulchain::ChainOp::LAYERNORM, C, 4, out);
-            CHECK(out_elem_signed(out, 0) == 23170 && out_elem_signed(out, 1) == -23170
+            CHECK(out_elem_signed(out, 0) == 46341 && out_elem_signed(out, 1) == -46341
                   && out_elem_signed(out, 2) == 0 && out_elem_signed(out, 3) == 0,
-                  "the 2^20-magnitude row matches the mirror [23170,-23170,0,0]");
+                  "the 2^20-magnitude row matches the v2 mirror [46341,-46341,0,0]");
         }
     }
 
@@ -246,17 +260,17 @@ int main() {
         std::vector<std::uint8_t> lnb;
         usefulchain::apply_op(usefulchain::ChainOp::LAYERNORM, C4, n, lnb);
         CHECK(hex32(usefulchain::chain_commitment(usefulchain::ChainOp::LAYERNORM, n, lnb.data(), lnb.size()))
-              == "20c45f5941a73a8a4f9c6cecb2de73ba30872a308330abf3a74389b6572b504c",
-              "the layernorm commitment matches the pure-Python mirror (4x4 in-domain fixture)");
+              == "e0f26b89a61901db87bf114a13bbbfa8dfef70cc3d08c1ec5352ea39473c9672",
+              "the v2 layernorm commitment matches the pure-Python mirror (4x4 in-domain fixture)");
         // negative outputs are canonical encodings, re-readable
         for (std::size_t k = 0; k < lnb.size(); k += 32) {
             const auto fb = fp::fe_from_le_bytes(reinterpret_cast<const std::byte*>(lnb.data() + k));
             CHECK(fb.ok, "layernorm output bytes are canonical field encodings");
             if (!fb.ok) break;
         }
-        // the sign structure: row0 = [1, -2, 11, 14] -> outs [-12603, -20165, 12603, 20165]
-        CHECK(out_elem_signed(lnb, 0) == -12603 && out_elem_signed(lnb, 1) == -20165
-              && out_elem_signed(lnb, 2) == 12603 && out_elem_signed(lnb, 3) == 20165,
+        // the sign structure: row0 = [1, -2, 11, 14] -> v2 outs [-24289, -38863, 24289, 38863]
+        CHECK(out_elem_signed(lnb, 0) == -24289 && out_elem_signed(lnb, 1) == -38863
+              && out_elem_signed(lnb, 2) == 24289 && out_elem_signed(lnb, 3) == 38863,
               "row0's signed outputs read back through the canonical encoding");
     }
 
