@@ -248,7 +248,7 @@ replayed against the running node and must return 409 — verdict gate G7.
    bounded (--queue-cap, named 429 QUEUE_FULL). Pinned in test_step79
    (the fuzz wall) and exercised against a LIVE fleet node in
    receipt_fleet_rehearsal.json (refused, claim FAILED, node kept serving).
-7b. **External-proof settlement shifts integrity from recompute to the proof
+7c. **External-proof settlement shifts integrity from recompute to the proof
    (P14, CA-R405 — stated, not blurred).** Under --verify-mode external-proof
    the verifier does NOT recompute the GEMM: the settled result is the
    WORKER's delivered C, bound by the v2 chain (commitment cross-checks, FS

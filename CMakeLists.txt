@@ -462,6 +462,12 @@ target_include_directories(test_step79 PRIVATE include generated)
 add_test(NAME step79_conformance COMMAND test_step79)
 set_tests_properties(step79_conformance PROPERTIES TIMEOUT 120)
 
+# ---- P15 (DEF-433): the certified LayerNorm law (the fifth committed op)
+add_executable(test_step80 conformance/test_step80_layernorm_law.cpp)
+target_include_directories(test_step80 PRIVATE include generated)
+add_test(NAME step80_conformance COMMAND test_step80)
+set_tests_properties(step80_conformance PROPERTIES TIMEOUT 120)
+
 # ---- P14 (CA-R405): the INDEPENDENT WORKER (the worker/verifier split's
 # computing side; the node verifies its proof without the n^3 recompute)
 add_executable(claim_worker tools/claim_worker.cpp)

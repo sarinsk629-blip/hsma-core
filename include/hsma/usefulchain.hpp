@@ -188,6 +188,14 @@ inline void limbs_add(const std::array<std::uint64_t, 4>& a,
     }
     d[4] = carry;
 }
+// canonical i128 -> Montgomery fe (for the LayerNorm law's signed outputs;
+// the law bounds |out| < 2^47, far below p, so the conversion is exact)
+inline fp::fe fe_from_canonical_i128(__int128 v) noexcept {
+    // v in [0, p): split to two u64 limbs
+    std::uint64_t lo = (std::uint64_t)(std::uint64_t)v;
+    std::uint64_t hi = (std::uint64_t)((unsigned __int128)v >> 64);
+    return fp::fe_from_canonical_limbs(std::array<std::uint64_t, 4>{lo, hi, 0ull, 0ull});
+}
 // the signed decomposition: neg = v < 0 (canonical c > half), mag = |v|
 inline void signed_decompose(const fp::fe& x, bool& neg,
                              std::array<std::uint64_t, 4>& mag) noexcept {
@@ -305,13 +313,14 @@ inline bool softmax_row_bytes(const std::vector<fp::fe>& C, std::size_t row0,
 // commitment rather than a client promise. The relation to the float64
 // reference (numpy softmax * 2^15 rounded) is |certified - float64| <= 1 per
 // element — asserted by the experiment, disclosed in the receipt.
-enum class ChainOp : std::uint8_t { IDENTITY = 0, RELU = 1, TRANSPOSE = 2, SOFTMAX = 3 };
+enum class ChainOp : std::uint8_t { IDENTITY = 0, RELU = 1, TRANSPOSE = 2, SOFTMAX = 3, LAYERNORM = 4 };
 
 inline const char* chain_op_name(ChainOp op) noexcept {
     switch (op) {
         case ChainOp::RELU:      return "relu";
         case ChainOp::TRANSPOSE: return "transpose";
         case ChainOp::SOFTMAX:   return "softmax";
+        case ChainOp::LAYERNORM: return "layernorm";
         default:                 return "identity";
     }
 }
@@ -322,7 +331,101 @@ inline bool chain_op_from_name(const char* s, std::size_t len, ChainOp& out) noe
     if (len == 4 && std::memcmp(s, "relu", 4) == 0)     { out = ChainOp::RELU;      return true; }
     if (len == 9 && std::memcmp(s, "transpose", 9) == 0){ out = ChainOp::TRANSPOSE; return true; }
     if (len == 7 && std::memcmp(s, "softmax", 7) == 0)  { out = ChainOp::SOFTMAX;   return true; }
+    if (len == 9 && std::memcmp(s, "layernorm", 9) == 0){ out = ChainOp::LAYERNORM; return true; }
     return false;
+}
+
+// ── P15 (DEF-433): the CERTIFIED LAYERNORM op — the fifth committed
+// derivation, added per Q7's law-first rule. THE LAW, stated exactly,
+// float-free (DEC-090):
+//
+//   Input : one ROW of n canonical field elements, each read under the SAME
+//           signed interpretation as relu/softmax.
+//   Domain: the CERTIFIED domain is |s_i| < 2^32 for every element (the
+//           model band: pixels x int8 accumulations stay under ~2^21). A row
+//           outside the domain is DEGENERATE: every output is 0 (stated,
+//           like softmax's d > 64 — never undefined behavior).
+//   Step 1: T = sum_i s_i (exact, fits easily in the certified domain).
+//   Step 2: mu = floor((2*T + n) / (2*n)) — the mean rounded HALF-UP, with
+//           TRUE floor for negatives (C++ '/' truncates toward zero; the
+//           fixture [-1,-5,-1,-9] pins the difference: mu = -4, not -3).
+//   Step 3: delta_i = s_i - mu (exact).
+//   Step 4: SS = sum delta_i^2 ; den = SS + n (the variance floor: epsilon
+//           = 1 per element — stated, so a constant row normalizes to 0
+//           rather than dividing by zero).
+//   Step 5: isqrt = floor_sqrt(den) (the integer Newton square root, floor;
+//           pinned against Python math.isqrt in test_step80).
+//   Step 6: out_i = floor((2 * 2^15 * delta_i + isqrt) / (2 * isqrt)) — the
+//           round-half-up division with TRUE floor semantics for negative
+//           deltas — a SIGNED integer encoded canonically (negative out as
+//           p - |out|, the same encoding the relu input side reads).
+//
+//   Properties: the uniform row normalizes to all zeros; the sign of each
+//   output is the sign of its delta; the law is EXACT integer arithmetic —
+//   client and node re-derive the same bytes bit-for-bit.
+inline bool layernorm_row_bytes(const std::vector<fp::fe>& C, std::size_t row0,
+                                unsigned n, std::uint8_t* out32) noexcept {
+    if (n == 0 || row0 + n > C.size()) return false;
+    constexpr __int128 DOMAIN_MAX = (__int128)1 << 32;
+    constexpr __int128 SCALE = (__int128)1 << 15;
+    // pass 1: the signed values (certified domain) + the sum
+    std::vector<__int128> s((std::size_t)n);
+    __int128 tot = 0;
+    for (unsigned k = 0; k < n; ++k) {
+        bool neg = false;
+        std::array<std::uint64_t, 4> mag{};
+        signed_decompose(C[row0 + k], neg, mag);
+        __int128 v = 0;
+        for (int i = 3; i >= 0; --i) v = (v << 64) | mag[(std::size_t)i];
+        if (neg) v = -v;
+        s[k] = v;
+        tot += v;
+        if (v >= DOMAIN_MAX || v <= -DOMAIN_MAX) {
+            // DEGENERATE (stated): the whole row outputs zero
+            for (unsigned t = 0; t < n; ++t) {
+                const fp::fe z = fp::fe_zero();
+                fp::fe_to_le_bytes(z, reinterpret_cast<std::byte*>(out32 + (std::size_t)t * 32));
+            }
+            return true;
+        }
+    }
+    // step 2: the mean with TRUE floor (C++ '/' truncates toward zero)
+    const __int128 num = 2 * tot + (__int128)n;
+    const __int128 mu = (num >= 0) ? (num / ((__int128)n * 2)) : -(((-num) + ((__int128)n * 2 - 1)) / ((__int128)n * 2));
+    // steps 3-5: deltas, SS, the epsilon floor, the integer sqrt
+    __int128 ss = 0;
+    for (unsigned k = 0; k < n; ++k) ss += (s[k] - mu) * (s[k] - mu);
+    const __int128 den = ss + (__int128)n;
+    __int128 isq = den > 0 ? den : 1;
+    while (true) {   // Newton, floor-pinned against math.isqrt in step80
+        const __int128 nxt = (isq + den / isq) / 2;
+        if (nxt >= isq) break;
+        isq = nxt;
+    }
+    if (isq < 1) isq = 1;
+    // step 6: round-half-up scaling with TRUE floor for negative deltas
+    for (unsigned k = 0; k < n; ++k) {
+        const __int128 dlt = s[k] - mu;
+        const __int128 num2 = 2 * SCALE * dlt + isq;
+        const __int128 den2 = 2 * isq;
+        __int128 out_i = (num2 >= 0) ? (num2 / den2) : -(((-num2) + den2 - 1) / den2);
+        if (out_i < 0) {
+            // canonical encode: negative out as p - |out| (the relu-input
+            // signed reading recovers it exactly)
+            const __int128 mag = -out_i;
+            std::array<std::uint64_t, 4> ml{
+                (std::uint64_t)(std::uint64_t)mag,
+                (std::uint64_t)((unsigned __int128)mag >> 64), 0ull, 0ull};
+            std::array<std::uint64_t, 4> enc{};
+            limbs_negate(ml, enc);   // enc = p - |out|
+            const fp::fe ofe = fp::fe_from_canonical_limbs(enc);
+            fp::fe_to_le_bytes(ofe, reinterpret_cast<std::byte*>(out32 + (std::size_t)k * 32));
+            continue;
+        }
+        const fp::fe ofe = fe_from_canonical_i128(out_i);
+        fp::fe_to_le_bytes(ofe, reinterpret_cast<std::byte*>(out32 + (std::size_t)k * 32));
+    }
+    return true;
 }
 
 // apply op to the verified result matrix -> canonical LE bytes
@@ -346,6 +449,13 @@ inline void apply_op(ChainOp op, const std::vector<fp::fe>& C, unsigned n,
         for (unsigned i = 0; i < n; ++i)
             (void)softmax_row_bytes(C, (std::size_t)i * n, n,
                                     out.data() + (std::size_t)i * n * 32);
+    } else if (op == ChainOp::LAYERNORM) {
+        // DEF-433: row-wise certified LayerNorm over the VERIFIED matrix.
+        // Degenerate rows (outside the certified domain) emit ZERO — stated,
+        // fail-closed at the child edge either way.
+        for (unsigned i = 0; i < n; ++i)
+            (void)layernorm_row_bytes(C, (std::size_t)i * n, n,
+                                      out.data() + (std::size_t)i * n * 32);
     } else {   // TRANSPOSE: out[i*n + j] = C[j*n + i]
         for (unsigned i = 0; i < n; ++i)
             for (unsigned j = 0; j < n; ++j)
@@ -362,10 +472,12 @@ inline usefulwork::ContentId chain_commitment(ChainOp op, unsigned n,
     static const char DOM_RE[]  = "HSMA/POUW/CHAIN-RELU/v1";       // 23 chars
     static const char DOM_TR[]  = "HSMA/POUW/CHAIN-TRANSPOSE/v1";  // 28 chars
     static const char DOM_SM[]  = "HSMA/POUW/CHAIN-SOFTMAX/v1";    // 26 chars (P14, DEF-431)
+    static const char DOM_LN[]  = "HSMA/POUW/CHAIN-LAYERNORM/v1";  // 28 chars (P15, DEF-433)
     const char* dom; std::size_t dlen;
     if (op == ChainOp::RELU)           { dom = DOM_RE; dlen = sizeof(DOM_RE) - 1; }
     else if (op == ChainOp::TRANSPOSE) { dom = DOM_TR; dlen = sizeof(DOM_TR) - 1; }
     else if (op == ChainOp::SOFTMAX)   { dom = DOM_SM; dlen = sizeof(DOM_SM) - 1; }
+    else if (op == ChainOp::LAYERNORM) { dom = DOM_LN; dlen = sizeof(DOM_LN) - 1; }
     else                               { dom = DOM_ID; dlen = sizeof(DOM_ID) - 1; }
     std::vector<std::uint8_t> cat;
     cat.reserve(dlen + 4 + len);
@@ -391,6 +503,7 @@ struct ChainCommit {
     usefulwork::ContentId relu{};       // elementwise signed-relu bytes
     usefulwork::ContentId transpose{};  // row-major transpose bytes
     usefulwork::ContentId softmax{};    // DEF-431: the certified quantized-softmax bytes
+    usefulwork::ContentId layernorm{};  // DEF-433: the certified LayerNorm bytes (P15)
 };
 
 // (6) the edge check: does the claim's operand side equal op(parent's
@@ -434,6 +547,7 @@ inline EdgeStatus edge_check(const ChainRegistryView& v,
         case ChainOp::RELU:      ok = (got == it->second.relu);     break;
         case ChainOp::TRANSPOSE: ok = (got == it->second.transpose); break;
         case ChainOp::SOFTMAX:   ok = (got == it->second.softmax);   break;
+        case ChainOp::LAYERNORM: ok = (got == it->second.layernorm); break;
         default:                 ok = (got == it->second.identity);  break;
     }
     return ok ? EdgeStatus::OK : EdgeStatus::MISMATCH;
