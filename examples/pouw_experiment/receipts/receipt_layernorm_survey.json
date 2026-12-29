@@ -1,7 +1,7 @@
 {
  "experiment": "hsma_p16_layernorm_numerical_survey",
- "timestamp_utc": "2026-12-29T12:37:30Z",
- "software_commit": "847836304e18",
+ "timestamp_utc": "2026-12-29T12:51:20Z",
+ "software_commit": "9eee2549040a",
  "law": "DEF-433 v2 / DEF-434: conventional affine-free LayerNorm, exact integers (mu floor-half-up; den = SS + n, epsilon = 1 per element; R = isqrt(n*den*2^32); out = round-half-up(2^15 * d_i * n * 2^16 / R))",
  "claim_under_survey": "max deviation vs the float64 reference <= 1 LSB at scale 2^15 over transformer-width rows",
  "domain_surveyed": {
@@ -1056,8 +1056,8 @@
  },
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "847836304e18",
-  "git_commit_full": "847836304e18304a946e0e9840d937d31340105b",
+  "git_commit": "9eee2549040a",
+  "git_commit_full": "9eee2549040aa097dad0ddaaac7af42576a41f6f",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
@@ -1073,7 +1073,7 @@
    "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2026-12-29T12:37:30Z",
+  "generated_at_utc": "2026-12-29T12:51:20Z",
   "survey": {
    "seed": 7,
    "runs": 200,

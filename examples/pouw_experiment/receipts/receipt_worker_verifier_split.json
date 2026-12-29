@@ -1,16 +1,16 @@
 {
  "experiment": "hsma_p15_worker_verifier_split",
- "timestamp_utc": "2026-12-29T10:18:57Z",
+ "timestamp_utc": "2026-12-29T12:50:29Z",
  "node": "http://localhost:33233",
- "software_commit": "5b366883d1b6",
+ "software_commit": "9eee2549040a",
  "policy": "strict; --verify-mode external-proof; shape law exact",
  "milestone": "P15 PARSER-REGRESSION regeneration of the P14 CA-R405 experiment (the DEF-432 parser law changed the admission path \u2014 the honest wire format re-proven end-to-end at the P15 commit): the worker/verifier split \u2014 the computing role (a separate process, a different binary) computes C and proves; the verifying role NEVER performs the n^3 recompute, it verifies the worker's proof (the FULL v2 chain) and settles on it",
  "roles": {
   "worker": {
    "binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/claim_worker",
-   "pid": 2055,
-   "gemm_us": 17957,
-   "prove_us": 342358,
+   "pid": 2085,
+   "gemm_us": 17162,
+   "prove_us": 342774,
    "proof_wire_bytes": 2429,
    "self_checked": "the worker verifies its own proof before delivery"
   },
@@ -21,7 +21,7 @@
     "n": 65,
     "gemm_ms": 0.0,
     "prove_ms": 0.0,
-    "verify_ms": 325.314,
+    "verify_ms": 338.18,
     "proof_struct_bytes": 512,
     "proof_wire_bytes": 2429,
     "proof_rounds": 7,
@@ -121,20 +121,20 @@
   "api_key": "REDACTED (policy: never stored or logged)"
  },
  "timing": {
-  "total_s": 61.5,
-  "worker_prove_s": 0.71
+  "total_s": 62.7,
+  "worker_prove_s": 0.712
  },
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "5b366883d1b6",
-  "git_commit_full": "5b366883d1b61d9e50199124daf4444b5f31301e",
+  "git_commit": "9eee2549040a",
+  "git_commit_full": "9eee2549040aa097dad0ddaaac7af42576a41f6f",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
   "build_type": "MinSizeRel",
   "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
   "node_binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node",
-  "node_binary_sha256": "c11005f97aa81da26c0ccd5eb0769261068d1b1c83104cd672abc4f23a2ffd08",
+  "node_binary_sha256": "1ec3352bb30049376a3992c8c5a15a3d4ecc90d538340b15d92f9246e7e3a383",
   "node_cmd": "HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact --verify-mode external-proof",
   "experiment_cmd": "worker_verifier_split.py --repo /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core --node http://localhost:33233 --node-bin /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact --verify-mode external-proof --receipt receipts/receipt_worker_verifier_split.json --worker-bin /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/claim_worker",
   "host": {
@@ -143,6 +143,6 @@
    "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2026-12-29T10:18:57Z"
+  "generated_at_utc": "2026-12-29T12:50:29Z"
  }
 }

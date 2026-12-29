@@ -1,8 +1,8 @@
 {
  "experiment": "hsma_p17_layernorm_chain",
- "timestamp_utc": "2026-12-29T12:43:37Z",
+ "timestamp_utc": "2026-12-29T12:45:33Z",
  "node": "http://localhost:33233",
- "software_commit": "c068456723ac",
+ "software_commit": "9eee2549040a",
  "policy": "strict; shape law exact",
  "milestone": "P17-A (the external audit's first priority): the certified LayerNorm (DEF-433 v2 / DEF-434, the CONVENTIONAL algebra) CONSUMED by an actual inference chain \u2014 the node commits layernorm(verified L1) at settlement, the client derives the same bytes via the exact integer mirror, and the child claim's chain edge re-derives them at the door",
  "chain": [
@@ -26,7 +26,7 @@
  "probes": {
   "perturbed_LN": {
    "http": 400,
-   "rejected": false
+   "rejected": true
   },
   "op_confusion_relu": {
    "http": 400,
@@ -52,14 +52,14 @@
   },
   {
    "gate": "G4 the probes hold: one-element-perturbed LN and relu-where-layernorm both 400",
-   "pass": false
+   "pass": true
   },
   {
    "gate": "G5 the DEGENERATE named status asserted FALSE on every consumed row (zero output = the degenerate marker, never a normalization result)",
    "pass": true
   }
  ],
- "verdict": "VERDICT: FAIL/PARTIAL \u2014 the failing gates above ARE the honest gaps",
+ "verdict": "P17-A VERIFIED: the certified LayerNorm is CONSUMED by an actual inference chain \u2014 the node re-derived the client's exact LN bytes from the verified parent at the admission door, the child settled and its own result matched the 4225/4225 mirror, and the perturbed/op-confusion probes were refused. The affine-free LN hop is now chain-enforced.",
  "honest_scope": {
   "what_this_proves": "the corrected conventional LayerNorm is a chain-enforced hop: derived by the node from the verified parent, consumed by the next claim, with degenerate rows named and probes refused",
   "what_this_does_NOT_prove": "a complete TRAINED-transformer experiment (gamma/beta affine parameters and GELU/RMSNorm/rotary remain open, each to state its integer law first); two physical machines; cross-node once-only settlement",
@@ -71,8 +71,8 @@
  },
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "c068456723ac",
-  "git_commit_full": "c068456723ac6098efe91bf864455cafa59caa2c",
+  "git_commit": "9eee2549040a",
+  "git_commit_full": "9eee2549040aa097dad0ddaaac7af42576a41f6f",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
@@ -88,6 +88,6 @@
    "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2026-12-29T12:43:37Z"
+  "generated_at_utc": "2026-12-29T12:45:33Z"
  }
 }

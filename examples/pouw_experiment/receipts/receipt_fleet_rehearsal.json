@@ -1,7 +1,7 @@
 {
  "experiment": "hsma_p15_fleet_rehearsal",
- "timestamp_utc": "2026-12-29T06:55:48Z",
- "software_commit": "9699e73527c7",
+ "timestamp_utc": "2026-12-29T12:51:11Z",
+ "software_commit": "9eee2549040a",
  "fleet": {
   "topology": "A (seed, recompute) <- B (external-proof) + C (recompute, queue-cap 1)",
   "nodes": [
@@ -11,7 +11,7 @@
     "main_port": 32233,
     "explorer_port": 33233,
     "boot_flags": "--demand-policy strict --shape-law exact",
-    "pid": 2858
+    "pid": 2145
    },
    {
     "name": "B",
@@ -19,7 +19,7 @@
     "main_port": 32234,
     "explorer_port": 33234,
     "boot_flags": "--demand-policy strict --shape-law exact --verify-mode external-proof --seed 127.0.0.1:32233",
-    "pid": 2870
+    "pid": 2148
    },
    {
     "name": "C",
@@ -27,7 +27,7 @@
     "main_port": 32235,
     "explorer_port": 33235,
     "boot_flags": "--demand-policy open --shape-law exact --queue-cap 1 --seed 127.0.0.1:32233",
-    "pid": 2873
+    "pid": 2151
    }
   ],
   "node_cmds": {
@@ -46,10 +46,11 @@
     "n": 65,
     "gemm_ms": 0.0,
     "prove_ms": 0.0,
-    "verify_ms": 325.004,
-    "proof_struct_bytes": 2429,
+    "verify_ms": 323.427,
+    "proof_struct_bytes": 512,
+    "proof_wire_bytes": 2429,
     "proof_rounds": 7,
-    "note": "the claim proof's WIRE serialization rides the epoch fold (P1-13); the structural size is reported, transport accounting is not guessed (CA-R400/CA-R403); under --verify-mode external-proof gemm_ms/prove_ms are 0 BY DESIGN \u2014 the node never recomputes or proves, it verifies the worker's proof (CA-R405)"
+    "note": "proof_struct_bytes is the IN-MEMORY sizeof(GemmProofV2); proof_wire_bytes is the SERIALIZED transport (the proofserde v1 blob; 0 on the recompute path, where the proof is verified in-process and never serialized) \u2014 the two numbers are DIFFERENT and both are named (CA-R400/CA-R403; the P16 review note fixed the v1 conflation); under --verify-mode external-proof gemm_ms/prove_ms are 0 BY DESIGN \u2014 the node never recomputes or proves, it verifies the worker's proof (CA-R405)"
    }
   },
   "same_content_on_A": {
@@ -109,19 +110,19 @@
   "api_key": "REDACTED (policy: never stored or logged)"
  },
  "timing": {
-  "total_s": 32.3
+  "total_s": 32.0
  },
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "9699e73527c7",
-  "git_commit_full": "9699e73527c7c53aed15ddd0da6b7554d1bb3cb9",
+  "git_commit": "9eee2549040a",
+  "git_commit_full": "9eee2549040aa097dad0ddaaac7af42576a41f6f",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
   "build_type": "MinSizeRel",
   "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
   "node_binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node",
-  "node_binary_sha256": "d93ea37b092bdb76b2c67a0930ae5f4c1b0420d9b2bb9f6b0103d3d682851916",
+  "node_binary_sha256": "1ec3352bb30049376a3992c8c5a15a3d4ecc90d538340b15d92f9246e7e3a383",
   "node_cmd": "three epoch_node processes on 127.0.0.1:32233 (seed, recompute) / 127.0.0.2:32234 (external-proof) / 127.0.0.3:32235 (queue-cap 1), HSMA_TESTNET_CPU_FOLD=1",
   "experiment_cmd": "fleet_rehearsal.py --repo /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core --node-bin /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node --worker-bin /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/claim_worker --build-type MinSizeRel --node-cmd three epoch_node processes on 127.0.0.1:32233 (seed, recompute) / 127.0.0.2:32234 (external-proof) / 127.0.0.3:32235 (queue-cap 1), HSMA_TESTNET_CPU_FOLD=1",
   "host": {
@@ -130,6 +131,6 @@
    "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2026-12-29T06:55:48Z"
+  "generated_at_utc": "2026-12-29T12:51:11Z"
  }
 }
