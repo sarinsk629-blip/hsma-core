@@ -1,16 +1,16 @@
 {
- "experiment": "hsma_p14_worker_verifier_split",
- "timestamp_utc": "2026-12-29T06:57:10Z",
+ "experiment": "hsma_p15_worker_verifier_split",
+ "timestamp_utc": "2026-12-29T10:18:57Z",
  "node": "http://localhost:33233",
- "software_commit": "9699e73527c7",
+ "software_commit": "5b366883d1b6",
  "policy": "strict; --verify-mode external-proof; shape law exact",
- "milestone": "P14 (CA-R405): the worker/verifier split \u2014 the computing role (a separate process, a different binary) computes C and proves; the verifying role NEVER performs the n^3 recompute, it verifies the worker's proof (the FULL v2 chain) and settles on it",
+ "milestone": "P15 PARSER-REGRESSION regeneration of the P14 CA-R405 experiment (the DEF-432 parser law changed the admission path \u2014 the honest wire format re-proven end-to-end at the P15 commit): the worker/verifier split \u2014 the computing role (a separate process, a different binary) computes C and proves; the verifying role NEVER performs the n^3 recompute, it verifies the worker's proof (the FULL v2 chain) and settles on it",
  "roles": {
   "worker": {
    "binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/claim_worker",
-   "pid": 2925,
-   "gemm_us": 17227,
-   "prove_us": 341571,
+   "pid": 2055,
+   "gemm_us": 17957,
+   "prove_us": 342358,
    "proof_wire_bytes": 2429,
    "self_checked": "the worker verifies its own proof before delivery"
   },
@@ -21,10 +21,11 @@
     "n": 65,
     "gemm_ms": 0.0,
     "prove_ms": 0.0,
-    "verify_ms": 319.43,
-    "proof_struct_bytes": 2429,
+    "verify_ms": 325.314,
+    "proof_struct_bytes": 512,
+    "proof_wire_bytes": 2429,
     "proof_rounds": 7,
-    "note": "the claim proof's WIRE serialization rides the epoch fold (P1-13); the structural size is reported, transport accounting is not guessed (CA-R400/CA-R403); under --verify-mode external-proof gemm_ms/prove_ms are 0 BY DESIGN \u2014 the node never recomputes or proves, it verifies the worker's proof (CA-R405)"
+    "note": "proof_struct_bytes is the IN-MEMORY sizeof(GemmProofV2); proof_wire_bytes is the SERIALIZED transport (the proofserde v1 blob; 0 on the recompute path, where the proof is verified in-process and never serialized) \u2014 the two numbers are DIFFERENT and both are named (CA-R400/CA-R403; the P16 review note fixed the v1 conflation); under --verify-mode external-proof gemm_ms/prove_ms are 0 BY DESIGN \u2014 the node never recomputes or proves, it verifies the worker's proof (CA-R405)"
    },
    "gemm_recompute": "NEVER (gemm_ms=0, prove_ms=0 BY DESIGN)",
    "work": "O(n^2) witness fold + the sum-check identity, not the n^3 multiply"
@@ -38,7 +39,7 @@
    "settled_macs": 274625
   },
   "relu_child_of_external_parent": {
-   "work_id": 5,
+   "work_id": 4,
    "http": 200,
    "verified": true
   }
@@ -108,11 +109,11 @@
    "pass": true
   },
   {
-   "gate": "G9 the node log names [external-proof wire size] (2429 B wire vs the 512 B structural size \u2014 CA-R400 honesty)",
+   "gate": "G9 the node log names struct vs WIRE (2429 B wire vs the 512 B structural size \u2014 CA-R400 honesty)",
    "pass": true
   }
  ],
- "verdict": "P14 SPLIT VERIFIED: an independent worker process computed and proved; the verifier settled the claim with gemm_ms=0 and prove_ms=0 \u2014 it NEVER recomputed \u2014 and the full law stack (strict demand, DEF-428/431 chain, DEF-429 shape) held over the proof-verified bytes, killing a one-byte C tamper, a one-byte proof tamper, a missing-fields claim, and re-deriving a relu child against the externally-settled parent.",
+ "verdict": "P15 SPLIT VERIFIED (the P14 experiment, parser-regression regenerated): an independent worker process computed and proved; the verifier settled the claim with gemm_ms=0 and prove_ms=0 \u2014 it NEVER recomputed \u2014 and the full law stack (strict demand, DEF-428/431 chain, DEF-429 shape) held over the proof-verified bytes, killing a one-byte C tamper, a one-byte proof tamper, a missing-fields claim, and re-deriving a relu child against the externally-settled parent.",
  "honest_scope": {
   "what_this_proves": "the ARCHITECTURE split: computing and verifying are different programs; the verifier's work is O(n^2) + sum-check, never the n^3 multiply; the integrity of the settled result rests on the proof (deviation polynomial soundness <= 2(n-1)/p), not on recompute",
   "what_this_does_NOT_prove": "TWO PHYSICAL MACHINES (one host, two processes \u2014 the owned milestone); succinct no-submission binding (the verifier still receives the O(n^2) operand arrays, disclosed bandwidth; P1-22); cross-node anything",
@@ -120,20 +121,20 @@
   "api_key": "REDACTED (policy: never stored or logged)"
  },
  "timing": {
-  "total_s": 62.8,
-  "worker_prove_s": 0.716
+  "total_s": 61.5,
+  "worker_prove_s": 0.71
  },
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "9699e73527c7",
-  "git_commit_full": "9699e73527c7c53aed15ddd0da6b7554d1bb3cb9",
+  "git_commit": "5b366883d1b6",
+  "git_commit_full": "5b366883d1b61d9e50199124daf4444b5f31301e",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
   "build_type": "MinSizeRel",
   "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
   "node_binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node",
-  "node_binary_sha256": "d93ea37b092bdb76b2c67a0930ae5f4c1b0420d9b2bb9f6b0103d3d682851916",
+  "node_binary_sha256": "c11005f97aa81da26c0ccd5eb0769261068d1b1c83104cd672abc4f23a2ffd08",
   "node_cmd": "HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact --verify-mode external-proof",
   "experiment_cmd": "worker_verifier_split.py --repo /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core --node http://localhost:33233 --node-bin /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact --verify-mode external-proof --receipt receipts/receipt_worker_verifier_split.json --worker-bin /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/claim_worker",
   "host": {
@@ -142,6 +143,6 @@
    "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2026-12-29T06:57:10Z"
+  "generated_at_utc": "2026-12-29T10:18:57Z"
  }
 }
