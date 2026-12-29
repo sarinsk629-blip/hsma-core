@@ -1854,6 +1854,13 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                             cc.transpose = usefulchain::chain_commitment(usefulchain::ChainOp::TRANSPOSE, gn, opb.data(), opb.size());
                                             usefulchain::apply_op(usefulchain::ChainOp::SOFTMAX, gC, gn, opb);
                                             cc.softmax = usefulchain::chain_commitment(usefulchain::ChainOp::SOFTMAX, gn, opb.data(), opb.size());
+                                            // P17: the FIFTH op rides the settlement too —
+                                            // layernorm(verified C) commits alongside the rest
+                                            // (DEF-433 v2/DEF-434; a settlement without it
+                                            // would refuse every layernorm edge as MISMATCH —
+                                            // the live LN-chain run caught exactly that)
+                                            usefulchain::apply_op(usefulchain::ChainOp::LAYERNORM, gC, gn, opb);
+                                            cc.layernorm = usefulchain::chain_commitment(usefulchain::ChainOp::LAYERNORM, gn, opb.data(), opb.size());
                                             explorer::g_chain_commits[pcid] = cc;   // first-write-wins
                                             explorer::g_chain_epochs[pcid] = explorer::g_chain_epoch;
                                             ++explorer::g_chain_admitted_epoch;

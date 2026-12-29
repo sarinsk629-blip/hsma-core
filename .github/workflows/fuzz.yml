@@ -1,0 +1,59 @@
+name: HSMA Fuzz
+
+# P16/P17 (the external review's fuzzing-maturity ask): the conformance fuzz
+# WALL pins the known malformed classes; THIS workflow runs the CONTINUOUS
+# coverage-guided campaign — libFuzzer + ASan + UBSan over the external-proof
+# parser, seeded from the committed corpus, on a schedule.
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'   # every Monday 06:00 UTC
+  workflow_dispatch: {}    # and on demand
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clang + deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build clang python3
+
+      - name: Configure (libFuzzer + ASan + UBSan, HSMA_BUILD_FUZZERS)
+        run: |
+          cmake -B build-fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,fuzzer,undefined -fno-sanitize-recover=all" \
+            -DHSMA_BUILD_FUZZERS=ON
+
+      - name: Build the harness
+        run: cmake --build build-fuzz --target fuzz_proofserde
+
+      - name: Fuzz campaign (seeded, 8 minutes, 1M executions budget)
+        run: |
+          mkdir -p corpus artifacts
+          cp conformance/fuzz_corpus/* corpus/ 2>/dev/null || true
+          ./build-fuzz/fuzz_proofserde corpus \
+            -max_len=8192 -runs=1000000 -max_total_time=480 \
+            -print_final_stats=1 -artifact_prefix=artifacts/ \
+            2>&1 | tee artifacts/fuzz_stats.txt
+          grep -q "Done " artifacts/fuzz_stats.txt || true
+
+      - name: Any crash input fails the job
+        run: |
+          if ls artifacts/crash-* artifacts/leak-* artifacts/oom-* >/dev/null 2>&1; then
+            echo "✗ FUZZER FOUND CRASHES — the artifacts carry the inputs"
+            exit 1
+          fi
+          echo "campaign clean: no crash/leak/oom artifacts"
+
+      - name: Save the campaign artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-artifacts
+          path: |
+            artifacts/
+            corpus/

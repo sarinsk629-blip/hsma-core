@@ -378,6 +378,45 @@ inline bool chain_op_from_name(const char* s, std::size_t len, ChainOp& out) noe
 //   THE AFFINE PARAMETERS (gamma/beta): the law is the AFFINE-FREE form;
 //   per-model gamma/beta would ride the model commitment — future work,
 //   stated.
+//   THE WORST-CASE ARITHMETIC BOUNDS (the external audit's formal-bounds
+//   ask, stated NEXT to the implementation; the certified domain makes each
+//   bound closed-form, and every step below fits __int128 with margin):
+//     |s_i|          < 2^32                    (the certified domain)
+//     |mu|           <= 2^32                   (a mean of in-domain values)
+//     |delta_i|      < 2^33                    (s_i - mu)
+//     SS             < n * 2^66  <= 2^74       (n <= 2^8 in the claim band)
+//     den = SS + n   < 2^74 + 2^8  < 2^75
+//     r_arg          = n * den * 2^32 < 2^8 * 2^75 * 2^32 = 2^115  (i128 OK)
+//     R              = isqrt(r_arg) < 2^58
+//     |num2|         = |2 * 2^15 * delta_i * n * 2^16| + R < 2^16*2^33*2^8*2^16 + 2^58 = 2^73 + 2^58  (i128 OK)
+//     |out_i|        <= 2^15 * |delta_i| * sqrt(n) / sqrt(den)
+//                    <= 2^15 * sqrt(n)            <= 2^23 for n <= 2^16
+//     encoding       |out_i| < 2^23 << p, so p - |out| and the canonical
+//                    conversion are exact (no modular wrap in any case).
+//   DEGENERATE ROWS ARE NAMED (the audit's status ask): an out-of-domain row
+//   is detected by layernorm_row_degenerate() BEFORE the derivation — a
+//   client MUST assert non-degenerate rows; a committed all-zero LN output
+//   is the DEGENERATE marker, never an ordinary normalization result.
+// DEF-433 v2/DEF-434 (the audit's named-status ask): is this row DEGENERATE
+// (outside the certified domain |s| < 2^32)? A degenerate row's LN output is
+// the all-zero marker — clients and experiment receipts MUST call this
+// BEFORE consuming the derivation: zero output is the degenerate marker,
+// never an ordinary normalization result.
+inline bool layernorm_row_degenerate(const std::vector<fp::fe>& C, std::size_t row0,
+                                     unsigned n) noexcept {
+    if (n == 0 || row0 + n > C.size()) return true;   // malformed = degenerate
+    constexpr __int128 DOMAIN_MAX = (__int128)1 << 32;
+    for (unsigned k = 0; k < n; ++k) {
+        bool neg = false;
+        std::array<std::uint64_t, 4> mag{};
+        signed_decompose(C[row0 + k], neg, mag);
+        __int128 v = 0;
+        for (int i = 3; i >= 0; --i) v = (v << 64) | mag[(std::size_t)i];
+        if (neg) v = -v;
+        if (v >= DOMAIN_MAX || v <= -DOMAIN_MAX) return true;
+    }
+    return false;
+}
 inline bool layernorm_row_bytes(const std::vector<fp::fe>& C, std::size_t row0,
                                 unsigned n, std::uint8_t* out32) noexcept {
     if (n == 0 || row0 + n > C.size()) return false;

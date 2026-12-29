@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """
-HSMA :: worker_verifier_split.py - P14 (CA-R405): the WORKER/VERIFIER SPLIT.
+HSMA :: worker_verifier_split.py - P15 (CA-R405, PARSER-REGRESSION regeneration
+of the P14 experiment — the DEF-432 parser law changed the admission path, so
+the honest wire format is re-proven end-to-end at the P15/P16 commit): the
+WORKER/VERIFIER SPLIT.
 
 The P13 architecture had the node doing BOTH jobs: it received (a, b),
 recomputed C = a x b itself (the n^3 multiply), generated a proof, and

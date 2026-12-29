@@ -1,6 +1,6 @@
 # HSMA — Protocol Review Packet
 
-**Status:** P15. **Purpose:** the entry point for an INDEPENDENT cryptographic/protocol reviewer, as required by the project's own discipline (DEF-427's scope note, CA-R398 lineage, the external review's priority 4: "Introduce an independent cryptographic/protocol reviewer... claim-decree payload, epoch commitment, and agreement gate changes must be reviewed BEFORE implementation").
+**Status:** P16 (DEF-434: the LayerNorm v1->v2 mathematical correction owned — see 5.7). **Purpose:** the entry point for an INDEPENDENT cryptographic/protocol reviewer, as required by the project's own discipline (DEF-427's scope note, CA-R398 lineage, the external review's priority 4: "Introduce an independent cryptographic/protocol reviewer... claim-decree payload, epoch commitment, and agreement gate changes must be reviewed BEFORE implementation").
 
 **The deal this packet offers a reviewer:** the deferred 5.1-5.4 fleet path (cross-node content dedup) touches the consensus-adjacent payload law. HSMA has deliberately NOT implemented it without independent review. This packet gives the reviewer everything needed to review the CURRENT law and the PLANNED diffs: file:line anchors, the exact payload layouts, the invariants, the conformance entry points, and the specific questions HSMA wants attacked.
 
