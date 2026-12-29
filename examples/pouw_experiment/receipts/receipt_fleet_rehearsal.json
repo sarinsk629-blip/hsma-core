@@ -1,0 +1,135 @@
+{
+ "experiment": "hsma_p15_fleet_rehearsal",
+ "timestamp_utc": "2026-12-29T06:55:48Z",
+ "software_commit": "9699e73527c7",
+ "fleet": {
+  "topology": "A (seed, recompute) <- B (external-proof) + C (recompute, queue-cap 1)",
+  "nodes": [
+   {
+    "name": "A",
+    "ip": "127.0.0.1",
+    "main_port": 32233,
+    "explorer_port": 33233,
+    "boot_flags": "--demand-policy strict --shape-law exact",
+    "pid": 2858
+   },
+   {
+    "name": "B",
+    "ip": "127.0.0.2",
+    "main_port": 32234,
+    "explorer_port": 33234,
+    "boot_flags": "--demand-policy strict --shape-law exact --verify-mode external-proof --seed 127.0.0.1:32233",
+    "pid": 2870
+   },
+   {
+    "name": "C",
+    "ip": "127.0.0.3",
+    "main_port": 32235,
+    "explorer_port": 33235,
+    "boot_flags": "--demand-policy open --shape-law exact --queue-cap 1 --seed 127.0.0.1:32233",
+    "pid": 2873
+   }
+  ],
+  "node_cmds": {
+   "A": "cd /tmp/hsma_fleet/node_A && HSMA_TESTNET_CPU_FOLD=1 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32233 --demand-policy strict --shape-law exact  # explorer :33233",
+   "B": "cd /tmp/hsma_fleet/node_B && HSMA_TESTNET_CPU_FOLD=1 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32234 --demand-policy strict --shape-law exact --verify-mode external-proof --seed 127.0.0.1:32233  # explorer :33234",
+   "C": "cd /tmp/hsma_fleet/node_C && HSMA_TESTNET_CPU_FOLD=1 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32235 --demand-policy open --shape-law exact --queue-cap 1 --seed 127.0.0.1:32233  # explorer :33235"
+  }
+ },
+ "claims": {
+  "split_on_B": {
+   "work_id": 1,
+   "verified": true,
+   "mirror": "4225/4225",
+   "proof_metrics": {
+    "work_id": 1,
+    "n": 65,
+    "gemm_ms": 0.0,
+    "prove_ms": 0.0,
+    "verify_ms": 325.004,
+    "proof_struct_bytes": 2429,
+    "proof_rounds": 7,
+    "note": "the claim proof's WIRE serialization rides the epoch fold (P1-13); the structural size is reported, transport accounting is not guessed (CA-R400/CA-R403); under --verify-mode external-proof gemm_ms/prove_ms are 0 BY DESIGN \u2014 the node never recomputes or proves, it verifies the worker's proof (CA-R405)"
+   }
+  },
+  "same_content_on_A": {
+   "work_id": 1,
+   "verified": true
+  },
+  "parser_attack_on_B": {
+   "http": 200,
+   "work_id": 2,
+   "claim_failed": true
+  },
+  "chain_edge_on_B": {
+   "http": 400
+  },
+  "chain_edge_on_A": {
+   "http": 200
+  }
+ },
+ "gates": [
+  {
+   "gate": "F1 three independent nodes, three self-serve operator keys, three dirs",
+   "pass": true
+  },
+  {
+   "gate": "F2 FLEET FORMATION: B and C peer to the seed A (the P2P identity law)",
+   "pass": true
+  },
+  {
+   "gate": "F3 the worker/verifier split on fleet member B: gemm_ms=0, prove_ms=0, 4225/4225 mirror",
+   "pass": true
+  },
+  {
+   "gate": "F4 the CROSS-NODE double-count (T3) measured LIVE: the same content settles FULL credit on both A and B \u2014 the honest boundary",
+   "pass": true
+  },
+  {
+   "gate": "F5 the chain registry's NODE-LOCAL boundary measured live: the edge against A's parent is 400 UNKNOWN_PARENT on B, ACCEPTED on A",
+   "pass": true
+  },
+  {
+   "gate": "F6 the PARSER ATTACK (tnv=2^32-1, the ~687 GB blob) survived by live node B: refused at the DEF-432 law, claim FAILED, node kept serving",
+   "pass": true
+  },
+  {
+   "gate": "F7 the QUEUE-ADMISSION bound live: C at --queue-cap 1 names 429 QUEUE_FULL on the second concurrent claim",
+   "pass": true
+  },
+  {
+   "gate": "F8 all three /api surfaces announce queue_cap + chain_bounds + verify_mode (the fleet states its own bounds)",
+   "pass": true
+  }
+ ],
+ "verdict": "P15 FLEET REHEARSAL VERIFIED: three independent node processes formed a fleet (peered), the worker/verifier split settled on a fleet member with zero recompute, the cross-node double-count (T3) and the chain registry's node-locality were measured LIVE and honestly, a live node SURVIVED the critical parser attack (DEF-432), and the queue bound named its 429 \u2014 the strongest multi-node evidence one host permits.",
+ "honest_scope": {
+  "what_this_proves": "three-node fleet formation + the split on a fleet member + T3 and registry-locality measured live + parser-attack survival",
+  "what_this_does_NOT_prove": "three PHYSICAL machines (loopback aliases on one host); independent human operators; adversarial network conditions; fleet-wide dedup (T3 stays OPEN by design until 5.1-5.4)",
+  "api_key": "REDACTED (policy: never stored or logged)"
+ },
+ "timing": {
+  "total_s": 32.3
+ },
+ "provenance": {
+  "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
+  "git_commit": "9699e73527c7",
+  "git_commit_full": "9699e73527c7c53aed15ddd0da6b7554d1bb3cb9",
+  "git_dirty": false,
+  "git_dirty_files": [],
+  "git_dirty_allowed": false,
+  "build_type": "MinSizeRel",
+  "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
+  "node_binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node",
+  "node_binary_sha256": "d93ea37b092bdb76b2c67a0930ae5f4c1b0420d9b2bb9f6b0103d3d682851916",
+  "node_cmd": "three epoch_node processes on 127.0.0.1:32233 (seed, recompute) / 127.0.0.2:32234 (external-proof) / 127.0.0.3:32235 (queue-cap 1), HSMA_TESTNET_CPU_FOLD=1",
+  "experiment_cmd": "fleet_rehearsal.py --repo /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core --node-bin /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node --worker-bin /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/claim_worker --build-type MinSizeRel --node-cmd three epoch_node processes on 127.0.0.1:32233 (seed, recompute) / 127.0.0.2:32234 (external-proof) / 127.0.0.3:32235 (queue-cap 1), HSMA_TESTNET_CPU_FOLD=1",
+  "host": {
+   "arch": "x86_64",
+   "cpus": 2,
+   "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
+   "python": "3.12.16"
+  },
+  "generated_at_utc": "2026-12-29T06:55:48Z"
+ }
+}
