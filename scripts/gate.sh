@@ -46,7 +46,7 @@ echo "── [2/4] build (CLEAN-FIRST — no ghosts survive) ──"
 # P7 (DEF-415/CA-R381): the comment promised CLEAN-FIRST for years while
 # the command never passed --clean-first — stale binaries could masquerade
 # as green builds (the exact masquerade class this gate exists to kill).
-cmake --build build --clean-first 2>&1 | tee /dev/stderr | tee build/.gate_build.log | grep -q "ninja: build stopped" && { echo "✗ BUILD FAILED (CA-R151)"; exit 1; }
+cmake --build build --clean-first --parallel "$(nproc)" 2>&1 | tee /dev/stderr | tee build/.gate_build.log | grep -q "ninja: build stopped" && { echo "✗ BUILD FAILED (CA-R151)"; exit 1; }
 grep -q "FAILED:" build/.gate_build.log && { echo "✗ FAILED TARGET in build (CA-R191: any FAILED target fails the gate)"; exit 1; }
 for t in test_step17 test_step33 test_step34; do
   [ -x "build/$t" ] || { echo "✗ BUILD INCOMPLETE: $t missing (CA-R151)"; exit 1; }
@@ -59,6 +59,21 @@ grep -q "canonical-at-rest" "$dg5" || { echo "✗ DEC-123 VIOLATED"; exit 1; }
 grep -q "DIAG6:VERDICT ALL-OK" "$dg6" || { echo "✗ DIAG6 FAULT";  exit 1; }
 echo "   authentic + healthy"
 
-echo "── [4/4] conformance suite ──────────────────────"
-ctest --test-dir build --output-on-failure
+echo "── [4/4] conformance suite (parallel; a global 900 s net over any test missing its property) ──"
+# P15 (the CI gate upgrade): the suite is PARALLEL (the conformance tests are
+# independent processes — in-process socketpairs, no shared state; proven by
+# every -j2 batch run) and carries a global --timeout net so a hung test can
+# never eat the job: the two measured-heavy tests (step50/step57, ~350 s on
+# the reference box) own 900 s properties and the net matches them.
+ctest --test-dir build --output-on-failure -j "$(nproc)" --timeout 900 2>&1 | tee build/.gate_ctest.log
+CTEST_EXIT=${PIPESTATUS[0]}
+grep -q "tests passed" build/.gate_ctest.log || { echo "✗ CTEST SUMMARY MISSING"; exit 1; }
+grep -q "100% tests passed" build/.gate_ctest.log || { echo "✗ NOT ALL TESTS PASSED (CA-R151: any failing test fails the gate)"; exit 1; }
+[ "$CTEST_EXIT" -eq 0 ] || { echo "✗ CTEST EXIT $CTEST_EXIT"; exit 1; }
 echo "═══════════ GATE GREEN ═══════════"
+# the receipt the CI workflow's summary step reads WITHOUT re-running the suite
+{
+  echo "GATE GREEN"
+  echo "tests: $(ctest --test-dir build -N 2>/dev/null | tail -1)"
+  echo "compiler: ${CXX:-unknown}"
+} > build/gate_receipt.txt

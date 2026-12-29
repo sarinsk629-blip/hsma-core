@@ -5,31 +5,29 @@ on: [push, pull_request]
 jobs:
   gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # P15 (the CI gate upgrade): the OLD 30-minute limit killed the gate
+    # mid-suite even with every test passing — the gate's honest work
+    # (clean-first build + diag5/diag6 + the 78-test conformance suite with
+    # two measured-heavy network simulations) needs room on shared CI
+    # runners. 90 minutes is the budget that fits with margin; the gate
+    # itself still fails on any test failure, hang (the 900 s per-test net),
+    # or build defect — the timeout is runway, not a pass criterion.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build python3 python3-pip
+          sudo apt-get install -y cmake ninja-build python3
 
-      - name: Generate goldens
-        run: |
-          mkdir -p generated
-          python3 scripts/gen_run_new.py --out generated 2>&1 | tail -5
-
-      - name: Configure build
-        run: |
-          cmake -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_CXX_COMPILER=clang++ \
-            -DCMAKE_CXX_FLAGS="-std=c++20"
-
-      - name: Build
-        run: cmake --build build --parallel 2
-
-      - name: Run the full gate
+      # P15 (the CI gate upgrade): the OLD workflow generated, configured
+      # (clang/Release) and BUILT the tree here — and then scripts/gate.sh
+      # re-generated, re-configured (MinSizeRel) and CLEAN-FIRST-rebuilt the
+      # whole thing, wasting a full duplicate build of every CI run. The
+      # gate script is the single source of truth (CA-R151/DEF-415: the
+      # clean-first build is THE build); the workflow now runs it directly.
+      - name: Run the full gate (generate + clean-first build + diag + conformance)
         run: ./scripts/gate.sh
 
       - name: Gate receipt
@@ -37,6 +35,6 @@ jobs:
         run: |
           echo "═══════════════════════════════"
           echo "  HSMA Gate: $(tail -1 build/gate_receipt.txt 2>/dev/null || echo 'check the log above')"
-          echo "  Goldens: $(ls generated/ | wc -l) headers"
-          echo "  Tests: $(ctest --test-dir build 2>/dev/null | grep -o '[0-9]*% tests passed' || echo 'see above')"
+          echo "  Goldens: $(ls generated/ 2>/dev/null | wc -l) headers"
+          echo "  Tests: $(grep -o '[0-9]*% tests passed' build/.gate_ctest.log 2>/dev/null || echo 'see the gate log above')"
           echo "═══════════════════════════════"
