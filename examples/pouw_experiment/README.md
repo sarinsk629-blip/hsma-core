@@ -394,3 +394,42 @@ NEVER performs the n^3 recompute:
   H(certified_softmax(S)); the CTX claim declares the softmax edge; relu-where-
   softmax is a 400 MISMATCH). Max deviation vs the float64 reference: <= 1
   quantization step at scale 2^15, asserted in the experiment.
+
+## Actual results — the P15 FLEET REHEARSAL (three peered nodes, one host)
+
+`fleet_rehearsal.py` (P15, the external review's Priority 2 at one-host honest
+scope): THREE independent node processes — A (seed, recompute, strict+exact),
+B (external-proof, strict+exact), C (recompute, `--queue-cap 1`) — on THREE
+loopback addresses (127.0.0.1/.2/.3), THREE working directories, THREE
+independent self-serve keys, B and C peered to the seed via `--seed`:
+
+- F1/F2: three independent operator keys; fleet formation over the P2P
+  identity law (`[peer] connected to seed` in both peering logs).
+- F3: the worker/verifier split on fleet member B — gemm_ms=0, prove_ms=0,
+  4225/4225 elementwise mirror.
+- F4: the CROSS-NODE double-count (T3) measured LIVE: the same (a, b)
+  content settled FULL credit on BOTH A and B — the node-local registries
+  cannot see each other; the boundary measured, not blurred.
+- F5: the chain registry's node-locality measured live — the edge against
+  A's parent is a 400 UNKNOWN_PARENT on B; the SAME edge is ACCEPTED on A.
+- F6: the PARSER ATTACK — the P14-critical malformed proof (tnv = 2^32-1,
+  the ~687 GB allocation blob) submitted to live node B — refused at the
+  DEF-432 dimension law, the claim FAILED, B kept serving.
+- F7: the QUEUE-ADMISSION bound — C at `--queue-cap 1` named 429 QUEUE_FULL.
+- Verdict 8/8 gates PASS; `receipt_fleet_rehearsal.json`.
+- HONEST SCOPE: three PROCESSES on ONE host with loopback aliases — not
+  three physical machines, not independent human operators, not adversarial
+  network conditions. The two-PHYSICAL-machine run stays owned.
+
+## P15 — THE PROOF-PARSER LAW (DEF-432) and the fuzz wall
+
+The external audit's CRITICAL finding (independently confirmed): the P14
+parser resized its transcript vectors from the UNTRUSTED `tnv` — a ~213-byte
+blob declaring tnv = 2^32-1 demanded ~687 GB and could OOM-kill the verifier.
+The law now: `tnv == kdim(inner)` (derived from the shape), degree pinned to
+2, the blob length bounded BEFORE any allocation and then an EXACT pure
+function of the dims (`221 + 32*(5*tnv + 4*onv + 6)`); the ingestion layer
+caps the blob at 1 MiB; the work queue is bounded (`--queue-cap`, named 429).
+`test_step79_proof_parser_fuzz.cpp` is the wall: the honest-format round trip
+(a real prover's blob parses, verifies, and matches the length law
+byte-exactly) + every malformed class refused.

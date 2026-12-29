@@ -456,6 +456,12 @@ target_include_directories(test_step78 PRIVATE include generated)
 add_test(NAME step78_conformance COMMAND test_step78)
 set_tests_properties(step78_conformance PROPERTIES TIMEOUT 120)
 
+# ---- P15 (DEF-432): the proof-parser transcript-dimension law + the fuzz wall
+add_executable(test_step79 conformance/test_step79_proof_parser_fuzz.cpp)
+target_include_directories(test_step79 PRIVATE include generated)
+add_test(NAME step79_conformance COMMAND test_step79)
+set_tests_properties(step79_conformance PROPERTIES TIMEOUT 120)
+
 # ---- P14 (CA-R405): the INDEPENDENT WORKER (the worker/verifier split's
 # computing side; the node verifies its proof without the n^3 recompute)
 add_executable(claim_worker tools/claim_worker.cpp)

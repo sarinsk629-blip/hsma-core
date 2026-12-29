@@ -234,7 +234,21 @@ replayed against the running node and must return 409 — verdict gate G7.
    them is honestly client-pinned and disclosed; each future op must state
    its integer law exactly as DEF-431 did BEFORE implementation (the Q7
    rule), and stays OUT of any security claim until it lands.
-7. **External-proof settlement shifts integrity from recompute to the proof
+7a. **The proof PARSER is an attack surface (P15, DEF-432 — the external
+   review's CRITICAL finding, fixed).** The P14 parser resized its
+   transcript vectors from the UNTRUSTED tnv before any shape check: a
+   ~213-byte blob declaring tnv = 2^32-1 demanded ~687 GB of allocation and
+   could OOM-kill the verifier (independently confirmed: resize
+   value-initializes, so 128 GiB of zero-fill precedes the first claim
+   byte; the trailing-byte check fired only after the allocations). THE
+   FIX: the transcript rounds are DERIVED from the shape (tnv ==
+   kdim(inner) <= 24), the degree is pinned to 2, the blob length is
+   bounded before any allocation and then an EXACT pure function of the
+   dims; the ingestion layer caps the blob at 1 MiB; the work queue is
+   bounded (--queue-cap, named 429 QUEUE_FULL). Pinned in test_step79
+   (the fuzz wall) and exercised against a LIVE fleet node in
+   receipt_fleet_rehearsal.json (refused, claim FAILED, node kept serving).
+7b. **External-proof settlement shifts integrity from recompute to the proof
    (P14, CA-R405 — stated, not blurred).** Under --verify-mode external-proof
    the verifier does NOT recompute the GEMM: the settled result is the
    WORKER's delivered C, bound by the v2 chain (commitment cross-checks, FS

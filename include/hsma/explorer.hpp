@@ -264,6 +264,15 @@ inline std::uint64_t g_chain_ineligible_skipped = 0; // 0-credit claims NOT comm
 // claim without them (fail-closed, no silent modes).
 inline std::string g_verify_mode = "recompute";
 
+// P15 (DEF-432): the QUEUE-ADMISSION bound — a proof-verifying node skips
+// the n^3 recompute but still pays O(n^2) + sum-check per claim, so an
+// unbounded queue is a CPU/memory DoS surface (the external review's
+// "bounded queue admission"). --queue-cap N (default 64 QUEUED items;
+// 0 = explicitly unbounded): at cap a new claim is a LOUD 429 named
+// QUEUE_FULL with no work id consumed — the rate limit bounds one key's
+// request rate, this bounds the node's total admitted backlog.
+inline std::uint64_t g_queue_cap = 64;
+
 // P13 (DEF-429): the shape law — "padded" (default: the historical n^3 law
 // bit-for-bit unchanged) | "exact" (rows_m claims pay the SEMANTIC m*n*n and
 // the tail law extends to the 65^2 per-claim floor). A LOUD boot flag
@@ -358,6 +367,7 @@ inline std::string build_json(const NodeState& ns) noexcept {
         "  \"shape_law\": \"%s\",\n"
         "  \"verify_mode\": \"%s\",\n"
         "  \"chain_bounds\": {\"cap\": %llu, \"quota_epoch\": %llu, \"retention_epochs\": %llu, \"law\": \"DEF-430\"},\n"
+        "  \"queue_cap\": %llu,\n"
         "  \"demand_law\": \"DEF-427 (P1 registered models + P2 dataset provenance; docs/ECONOMIC_USEFULNESS_DESIGN.md)\",\n"
         "  \"chain_law\": \"DEF-428 node-enforced verified-artifact chain edges + DEF-431 the certified quantized-softmax op (docs/PROTOCOL_REVIEW_PACKET.md)\"\n"
         "}",
@@ -369,7 +379,8 @@ inline std::string build_json(const NodeState& ns) noexcept {
         g_demand_policy.c_str(), g_shape_law.c_str(), g_verify_mode.c_str(),
         (unsigned long long)g_chain_cap,
         (unsigned long long)g_chain_quota_epoch,
-        (unsigned long long)g_chain_retention_epochs);
+        (unsigned long long)g_chain_retention_epochs,
+        (unsigned long long)g_queue_cap);
     return std::string(buf);
 }
 
@@ -1082,6 +1093,15 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                     const auto craw = hexbytes2(post_body, cp);
                     proofblob = hexbytes2(post_body, pp2);
                     const std::size_t need = (std::size_t)n * n * 32;
+                    // DEF-432: the WIRE-SIZE admission law — the legal proof
+                    // size is a pure function of the shape (the parser's
+                    // exact-length check enforces it structurally); this
+                    // generous 1 MiB ingestion cap is defense in depth so an
+                    // oversized blob never even reaches the parser.
+                    if (proofblob.size() > (std::size_t)1 << 20) {
+                        reject("external proof REFUSED: the proof blob exceeds the 1 MiB admission cap (DEF-432)");
+                        return;
+                    }
                     if (craw.size() != need || proofblob.empty()) {
                         reject("external proof malformed: \"c\" must be hex of n*n canonical 32-byte field elements and \"proof\" must be non-empty");
                         return;
@@ -1107,6 +1127,28 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
             }
             {
                 std::lock_guard<std::mutex> lk(g_work_mutex);
+                // P15 (DEF-432): the queue-admission bound — checked INSIDE
+                // the queue lock so the count and the push are atomic. At
+                // cap: a loud 429 named QUEUE_FULL, NO work id consumed
+                // (the wid counter above has already advanced — the honest
+                // note names that the id was allocated but not consumed).
+                if (g_queue_cap != 0) {
+                    std::size_t queued = 0;
+                    for (const auto& q : g_work_queue)
+                        if (q.status == WorkStatus::QUEUED) ++queued;
+                    if (queued >= (std::size_t)g_queue_cap) {
+                        const std::string eb = std::string("{\"error\":\"QUEUE_FULL: the node's admitted backlog (")
+                            + std::to_string(queued) + " QUEUED claims) is at --queue-cap "
+                            + std::to_string(g_queue_cap) + " — retry after the queue drains\","
+                              "\"law\":\"DEF-432 queue admission (loud, bounded, no work consumed)\","
+                              "\"queue_cap\":" + std::to_string(g_queue_cap) + "}";
+                        const std::string er = "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nRetry-After: 30\r\nContent-Length: "
+                            + std::to_string(eb.size()) + "\r\nConnection: close\r\n\r\n" + eb;
+                        send(fd, er.c_str(), er.size(), 0);
+                        close(fd);
+                        return;
+                    }
+                }
                 g_work_queue.push_back({wid, (std::uint64_t)n, WorkStatus::QUEUED,
                 (std::uint64_t)time(nullptr), 0, false,
                 has_in, std::move(Ain), std::move(Bin), tag_a, tag_b});

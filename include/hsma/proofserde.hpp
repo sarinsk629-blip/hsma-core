@@ -128,8 +128,38 @@ inline ParseResult parse_gemm_proof_v2(const std::uint8_t* data, std::size_t len
         out.error = "truncated commitments"; return out;
     }
     std::uint32_t tnv = 0, td = 0;
-    if (!R.take_u32(tnv) || !R.take_u32(td) || (td != 1 && td != 2)) {
+    if (!R.take_u32(tnv) || !R.take_u32(td)) {
         out.error = "bad transcript header"; return out;
+    }
+    // ── DEF-432: the TRANSCRIPT-DIMENSION LAW — enforced BEFORE any
+    // allocation. The P14 parser resized the transcript vectors from the
+    // UNTRUSTED tnv before any check tied it to the shape: a 20-byte
+    // malformed proof declaring tnv = 2^32-1 demanded a ~370 GB allocation
+    // and could kill the verifier (the external review's critical finding).
+    // The law, now: the transcript round count is DERIVED from the shape
+    // (nv = kdim(inner): ceil(log2(inner)) rounds of the degree-2 sum-check),
+    // the degree IS 2 (the sum-check's d), and the total blob length is a
+    // PURE FUNCTION of the dims — a blob that disagrees with its own shape
+    // is refused without allocating a single element.
+    //   expected_len = 1 (version) + 12 (dims) + 192 (6 fe) + 8 (T hdr)
+    //                + 32 * ((tnv+1) claims + 3*tnv evals + tnv r + 2 fa/fb)
+    //                + 8 (O hdr) + 32 * ((onv+1) claims + 3*onv evals + 2 fa/fb)
+    //                = 221 + 32 * (5*tnv + 4*onv + 6)
+    {
+        const unsigned expect_nv = pouw::kdim(inner);
+        if (td != 2u) { out.error = "the sum-check degree must be 2 (DEF-432)"; return out; }
+        if (tnv != expect_nv) {
+            out.error = "transcript rounds inconsistent with the declared shape (DEF-432)"; return out;
+        }
+        if (expect_nv > 24u) { out.error = "implausible transcript depth (DEF-432)"; return out; }
+        // the length bound BEFORE the T vectors allocate: with tnv pinned,
+        // onv can add at most 4*tnv*32 bytes; a blob outside this window is
+        // refuse-without-allocate
+        const std::uint64_t len_min = 221ull + 32ull * (5ull * tnv + 4ull * 2ull + 6ull);
+        const std::uint64_t len_max = 221ull + 32ull * (9ull * tnv + 6ull);
+        if ((std::uint64_t)len < len_min || (std::uint64_t)len > len_max) {
+            out.error = "proof length inconsistent with the declared shape (DEF-432)"; return out;
+        }
     }
     out.P.T.nv = tnv; out.P.T.d = td;
     out.P.T.claims.resize((std::size_t)tnv + 1);
@@ -145,8 +175,21 @@ inline ParseResult parse_gemm_proof_v2(const std::uint8_t* data, std::size_t len
         out.error = "truncated transcript tail"; return out;
     }
     std::uint32_t onv = 0, od = 0;
-    if (!R.take_u32(onv) || !R.take_u32(od) || (od != 1 && od != 2) || onv != tnv) {
+    if (!R.take_u32(onv) || !R.take_u32(od)) {
         out.error = "bad opening header"; return out;
+    }
+    // DEF-432: the opening is the SAME transcript fixed point — same rounds,
+    // same degree; and with both round counts pinned the blob length is a
+    // pure function of the shape: any residue is a malleability or a
+    // truncation, refused either way (no trailing-byte tolerance).
+    if (od != 2u || onv != tnv) {
+        out.error = "opening dims inconsistent with the transcript (DEF-432)"; return out;
+    }
+    {
+        const std::uint64_t expect_len = 221ull + 32ull * (5ull * tnv + 4ull * onv + 6ull);
+        if ((std::uint64_t)len != expect_len) {
+            out.error = "proof length is not a pure function of the shape (DEF-432)"; return out;
+        }
     }
     out.P.O.nv = onv; out.P.O.d = od;
     out.P.O.claims.resize((std::size_t)onv + 1);

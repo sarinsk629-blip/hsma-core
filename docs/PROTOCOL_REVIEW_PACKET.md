@@ -1,6 +1,6 @@
 # HSMA — Protocol Review Packet
 
-**Status:** P14. **Purpose:** the entry point for an INDEPENDENT cryptographic/protocol reviewer, as required by the project's own discipline (DEF-427's scope note, CA-R398 lineage, the external review's priority 4: "Introduce an independent cryptographic/protocol reviewer... claim-decree payload, epoch commitment, and agreement gate changes must be reviewed BEFORE implementation").
+**Status:** P15. **Purpose:** the entry point for an INDEPENDENT cryptographic/protocol reviewer, as required by the project's own discipline (DEF-427's scope note, CA-R398 lineage, the external review's priority 4: "Introduce an independent cryptographic/protocol reviewer... claim-decree payload, epoch commitment, and agreement gate changes must be reviewed BEFORE implementation").
 
 **The deal this packet offers a reviewer:** the deferred 5.1-5.4 fleet path (cross-node content dedup) touches the consensus-adjacent payload law. HSMA has deliberately NOT implemented it without independent review. This packet gives the reviewer everything needed to review the CURRENT law and the PLANNED diffs: file:line anchors, the exact payload layouts, the invariants, the conformance entry points, and the specific questions HSMA wants attacked.
 
@@ -91,6 +91,13 @@ Construction: `tools/epoch_node.cpp` ~1604-1626. The layout today (43 bytes):
 - **CA-R404 (the receipt provenance law), `examples/pouw_experiment/provenance.py`:** every receipt binds the full/short commit SHA, the dirty-tree flag + file list, build config, compiler, node-binary SHA256, the experiment command, the node boot command, and the host. The GUARD refuses a dirty-tree receipt unless HSMA_ALLOW_DIRTY=1 (loudly recorded). Evidence discipline: code commit FIRST, run on the clean checkout, receipts commit SECOND — the P13 gap (receipts naming f9218d8e0def) is structurally closed.
 - **P14 evidence:** conformance/test_step77_registry_bounds.cpp (S1-S4) + conformance/test_step78_softmax_law.cpp (S1-S4, incl. the certified-table Python-mirror pins and the round-half-up direction pinned at 31140); receipts (all CA-R404-bound, two-commit discipline): receipt_worker_verifier_split.json (9/9), receipt_attention_path.json (9/9 — the P14 softmax gates), receipt_complete_model_v2.json + receipt_pouw_benchmark_v2.json (regenerated at the P14 commit).
 
+### 5.7 (P15, IMPLEMENTED — review the implementation) — the parser law, the resource bounds, the fleet rehearsal
+
+- **DEF-432 (the transcript-dimension law), `include/hsma/proofserde.hpp` — the external review's CRITICAL finding fixed:** the P14 parser resized its transcript vectors from the UNTRUSTED tnv (a ~213-byte blob declaring tnv = 2^32-1 demanded ~687 GB; resize value-initializes, so the zero-fill precedes the first claim byte; the trailing-byte check fired only after — independently confirmed before the fix). The law: tnv == kdim(inner) (derived from the shape), onv == tnv, td == od == 2, expect_nv <= 24, the length bounded to a window BEFORE the T vectors allocate and then EXACTLY len == 221 + 32*(5*tnv + 4*onv + 6); the ingestion layer caps the blob at 1 MiB. **Reviewer question Q10 (NEW):** the exact-length law makes the wire format strictly shape-determined — is there ANY legitimate proof whose serialized length is not a pure function of (rows, cols, inner)? If a future transcript format varies (a batching aggregation, a different degree), the law must be versioned explicitly (a proofserde v2), never relaxed in place.
+- **THE RESOURCE BOUNDS:** the HTTP body was already capped at 16 MB with per-recv SO_RCVTIMEO (CA-R296); the proof blob gains the 1 MiB admission cap; the work queue gains --queue-cap (default 64, loud 429 QUEUE_FULL with the count, checked inside the queue lock). Per-identity rate limiting EXISTS (10 req/min/key); fleet-level per-identity bounds are the 5.1-5.4 reviewer's domain.
+- **THE FLEET REHEARSAL (the review's Priority 2, one-host honest scope), `examples/pouw_experiment/fleet_rehearsal.py`:** three peered nodes on three loopback addresses, three independent keys; measured LIVE: the split on fleet member B (gemm=0/prove=0), the T3 cross-node double-count (the same content settled FULL on both nodes — the honest boundary, measured), the chain registry's node-locality (the edge is 400 UNKNOWN_PARENT on B, accepted on A), the parser attack survived (DEF-432 named in the node log, node kept serving), the queue bound named its 429. **Q11 (NEW):** the T3 measurement is the fleet evidence the 5.1-5.4 design must answer — does the reviewer agree the correct interim fleet law is LOUD MEASUREMENT of the boundary (this receipt) rather than a partial dedup that could silently fork consensus?
+- **P15 evidence:** conformance/test_step79_proof_parser_fuzz.cpp (the honest-format round trip + the fuzz wall); receipt_fleet_rehearsal.json (F1-F8); the split receipt regenerated at the P15 commit (the wire format re-proven under the new law).
+
 ## 4. Conformance entry points (what already pins the current law)
 
 | Law | Conformance | Live receipt |
@@ -102,6 +109,8 @@ Construction: `tools/epoch_node.cpp` ~1604-1626. The layout today (43 bytes):
 | Registry bounds (DEF-430, P14) | `conformance/test_step77*.cpp` (eligibility/cap/quota/retention, REAL serve_request) | `receipt_worker_verifier_split.json` + the /verifier chain_bounds counters |
 | Certified softmax (DEF-431, P14) | `conformance/test_step78*.cpp` incl. the certified-table Python mirrors | `receipt_attention_path.json` (G7/G9: the node-enforced softmax hop + op confusion) |
 | Worker/verifier split (CA-R405, P14) | `include/hsma/proofserde.hpp` (fail-closed parse) + `tools/claim_worker.cpp` | `receipt_worker_verifier_split.json` (gemm_ms=0/prove_ms=0 at the verifier) |
+| Parser transcript law (DEF-432, P15) | `conformance/test_step79*.cpp` (the fuzz wall) | `receipt_fleet_rehearsal.json` F6 (the live attack survived) |
+| Fleet rehearsal (P15) | `examples/pouw_experiment/fleet_rehearsal.py` | `receipt_fleet_rehearsal.json` (T3 measured, registry locality measured, queue bound live) |
 | Complete-model chain (client-pinned) | `examples/pouw_experiment/complete_model_experiment.py` | `receipt_complete_model.json` |
 | Complete-model chain NODE-ENFORCED + semantic credit | `examples/pouw_experiment/complete_model_v2.py` | `receipt_complete_model_v2.json` |
 | Verification economics (end-to-end) | `examples/pouw_experiment/pouw_benchmark.py` | `receipt_pouw_benchmark.json` |
@@ -128,7 +137,8 @@ The pure-Python identity mirrors (hashlib one-liners) are pinned INSIDE the conf
 1. Attack the 5.1-5.4 payloads/invariants in section 3 — malleability, migration, empty-set, dispute.
 2. Answer Q1-Q4 explicitly (agree/disagree with the designed answers; the register records the outcome either way).
 3. Answer the P14 questions: Q5.1/Q5.2 (the DEF-430 bounds on the fleet path), Q7.1 (the softmax house law + the drift boundary), Q8/Q9 (the external-proof soundness boundary and its graph propagation).
-4. Name anything in sections 2, 3, and 5.5-5.6 whose threat model is WRONG (not just incomplete).
-5. Judge whether `cid_v2`'s dataset exclusion (CA-R397) survives 5.3's header commitment.
+4. Answer the P15 questions: Q10 (the exact-length law and its versioning for future transcript formats), Q11 (loud T3 measurement as the interim fleet law).
+5. Name anything in sections 2, 3, and 5.5-5.7 whose threat model is WRONG (not just incomplete).
+6. Judge whether `cid_v2`'s dataset exclusion (CA-R397) survives 5.3's header commitment.
 
 The project's commitment: every review finding lands in `docs/DECISIONS.md` as DEF-*/CA-* with evidence, fix, and a generalizable law — the same treatment every external review has received since P7. No consensus/decree/header rule changes land before this review's outcome is recorded.

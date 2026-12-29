@@ -960,6 +960,12 @@ int main(int argc, char* argv[]) {
         } else if (std::strcmp(argv[i], "--chain-retention-epochs") == 0 && i + 1 < argc) {
             explorer::g_chain_retention_epochs = std::strtoull(argv[i + 1], nullptr, 10);
             ++i;
+        } else if (std::strcmp(argv[i], "--queue-cap") == 0 && i + 1 < argc) {
+            // P15 (DEF-432): the QUEUE-ADMISSION bound (0 = explicitly
+            // unbounded) — a proof-verifying node is still O(n^2)+sum-check
+            // per claim; the backlog must be a named, bounded surface.
+            explorer::g_queue_cap = std::strtoull(argv[i + 1], nullptr, 10);
+            ++i;
         }
     }
     std::printf("[demand] policy: %s (%s)\n", explorer::g_demand_policy.c_str(),
@@ -979,6 +985,8 @@ int main(int argc, char* argv[]) {
         explorer::g_verify_mode == "external-proof"
             ? "EXTERNAL-PROOF: workers submit C + proof; this node verifies the proof and NEVER recomputes the GEMM — CA-R405, the worker/verifier split"
             : "RECOMPUTE: the node computes, proves and verifies its own work (the P13 law) — set --verify-mode external-proof for the worker/verifier split");
+    std::printf("[queue] admission bound: cap=%llu QUEUED claims (0 = explicitly unbounded) — DEF-432\n",
+        (unsigned long long)explorer::g_queue_cap);
     if (argc > 1 && argv[1][0] != '-') my_port = (unsigned)atoi(argv[1]);
     if (g_k_entries != K_ENTRIES)
         std::printf("[fold] production k wired: %u entries/epoch (DEF-400)\n", g_k_entries);
