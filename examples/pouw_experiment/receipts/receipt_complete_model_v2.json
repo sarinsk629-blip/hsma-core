@@ -1,8 +1,8 @@
 {
  "experiment": "hsma_p13_complete_model_v2",
- "timestamp_utc": "2026-12-28T14:07:07Z",
+ "timestamp_utc": "2026-12-29T15:04:53Z",
  "node": "http://localhost:33233",
- "software_commit": "0a4a5ff923c7",
+ "software_commit": "317f99a14eba",
  "policy": "strict (--demand-policy strict) + EXACT (--shape-law exact; DEF-429)",
  "milestone": "P13: node-enforced graph integrity (DEF-428) + semantic credit (DEF-429)",
  "model": {
@@ -403,12 +403,13 @@
  "proof_metrics_last_claim": {
   "work_id": 20,
   "n": 65,
-  "gemm_ms": 16.103,
-  "prove_ms": 351.724,
-  "verify_ms": 354.114,
+  "gemm_ms": 15.892,
+  "prove_ms": 331.312,
+  "verify_ms": 331.166,
   "proof_struct_bytes": 512,
+  "proof_wire_bytes": 0,
   "proof_rounds": 7,
-  "note": "the claim proof's WIRE serialization rides the epoch fold (P1-13); the structural size is reported, transport accounting is not guessed (CA-R400/CA-R403); under --verify-mode external-proof gemm_ms/prove_ms are 0 BY DESIGN \u2014 the node never recomputes or proves, it verifies the worker's proof (CA-R405)"
+  "note": "proof_struct_bytes is the IN-MEMORY sizeof(GemmProofV2); proof_wire_bytes is the SERIALIZED transport (the proofserde v1 blob; 0 on the recompute path, where the proof is verified in-process and never serialized) \u2014 the two numbers are DIFFERENT and both are named (CA-R400/CA-R403; the P16 review note fixed the v1 conflation); under --verify-mode external-proof gemm_ms/prove_ms are 0 BY DESIGN \u2014 the node never recomputes or proves, it verifies the worker's proof (CA-R405)"
  },
  "pool_receipt": {
   "pool": {
@@ -493,23 +494,23 @@
  },
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "0a4a5ff923c7",
-  "git_commit_full": "0a4a5ff923c73acc3ac7347a3bdc471c9fd2b6f5",
+  "git_commit": "317f99a14eba",
+  "git_commit_full": "317f99a14eba881e92e9548498da48a99a5da631",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
   "build_type": "MinSizeRel",
   "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
-  "node_binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node",
-  "node_binary_sha256": "e16dac38b3011b43cdfd44e172d47e9ae62a9ff2d6c58449bbb5625d8014c5b6",
+  "node_binary": "../../build/epoch_node",
+  "node_binary_sha256": "2981edf4f52077b33be6b498e5d0055617c825f8553d544c259f02c85a07dec2",
   "node_cmd": "HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
-  "experiment_cmd": "complete_model_v2.py --repo /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core --node http://localhost:33233 --node-bin /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact --receipt receipts/receipt_complete_model_v2.json",
+  "experiment_cmd": "complete_model_v2.py --node http://localhost:33233 --node-log /tmp/hsma_p18_node/node.log --receipt /tmp/p18_receipts/receipt_complete_model_v2.json --repo ../.. --node-bin ../../build/epoch_node --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
   "host": {
    "arch": "x86_64",
    "cpus": 2,
-   "kernel": "5.10.134-013.15.kangaroo.al8.x86_64",
+   "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2026-12-28T14:07:07Z"
+  "generated_at_utc": "2026-12-29T15:04:53Z"
  }
 }

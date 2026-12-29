@@ -1,7 +1,7 @@
 {
  "experiment": "hsma_p15_fleet_rehearsal",
- "timestamp_utc": "2026-12-29T12:51:11Z",
- "software_commit": "9eee2549040a",
+ "timestamp_utc": "2026-12-29T15:10:43Z",
+ "software_commit": "317f99a14eba",
  "fleet": {
   "topology": "A (seed, recompute) <- B (external-proof) + C (recompute, queue-cap 1)",
   "nodes": [
@@ -11,7 +11,7 @@
     "main_port": 32233,
     "explorer_port": 33233,
     "boot_flags": "--demand-policy strict --shape-law exact",
-    "pid": 2145
+    "pid": 7696
    },
    {
     "name": "B",
@@ -19,7 +19,7 @@
     "main_port": 32234,
     "explorer_port": 33234,
     "boot_flags": "--demand-policy strict --shape-law exact --verify-mode external-proof --seed 127.0.0.1:32233",
-    "pid": 2148
+    "pid": 7699
    },
    {
     "name": "C",
@@ -27,7 +27,7 @@
     "main_port": 32235,
     "explorer_port": 33235,
     "boot_flags": "--demand-policy open --shape-law exact --queue-cap 1 --seed 127.0.0.1:32233",
-    "pid": 2151
+    "pid": 7704
    }
   ],
   "node_cmds": {
@@ -46,7 +46,7 @@
     "n": 65,
     "gemm_ms": 0.0,
     "prove_ms": 0.0,
-    "verify_ms": 323.427,
+    "verify_ms": 323.407,
     "proof_struct_bytes": 512,
     "proof_wire_bytes": 2429,
     "proof_rounds": 7,
@@ -110,27 +110,27 @@
   "api_key": "REDACTED (policy: never stored or logged)"
  },
  "timing": {
-  "total_s": 32.0
+  "total_s": 32.2
  },
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "9eee2549040a",
-  "git_commit_full": "9eee2549040aa097dad0ddaaac7af42576a41f6f",
+  "git_commit": "317f99a14eba",
+  "git_commit_full": "317f99a14eba881e92e9548498da48a99a5da631",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
   "build_type": "MinSizeRel",
   "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
   "node_binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node",
-  "node_binary_sha256": "1ec3352bb30049376a3992c8c5a15a3d4ecc90d538340b15d92f9246e7e3a383",
-  "node_cmd": "three epoch_node processes on 127.0.0.1:32233 (seed, recompute) / 127.0.0.2:32234 (external-proof) / 127.0.0.3:32235 (queue-cap 1), HSMA_TESTNET_CPU_FOLD=1",
-  "experiment_cmd": "fleet_rehearsal.py --repo /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core --node-bin /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node --worker-bin /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/claim_worker --build-type MinSizeRel --node-cmd three epoch_node processes on 127.0.0.1:32233 (seed, recompute) / 127.0.0.2:32234 (external-proof) / 127.0.0.3:32235 (queue-cap 1), HSMA_TESTNET_CPU_FOLD=1",
+  "node_binary_sha256": "2981edf4f52077b33be6b498e5d0055617c825f8553d544c259f02c85a07dec2",
+  "node_cmd": "cd /tmp/hsma_fleet/node_A && HSMA_TESTNET_CPU_FOLD=1 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32233 --demand-policy strict --shape-law exact  # explorer :33233 | cd /tmp/hsma_fleet/node_B && HSMA_TESTNET_CPU_FOLD=1 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32234 --demand-policy strict --shape-law exact --verify-mode external-proof --seed 127.0.0.1:32233  # explorer :33234 | cd /tmp/hsma_fleet/node_C && HSMA_TESTNET_CPU_FOLD=1 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32235 --demand-policy open --shape-law exact --queue-cap 1 --seed 127.0.0.1:32233  # explorer :33235",
+  "experiment_cmd": "fleet_rehearsal.py --node-bin /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node --worker-bin /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/claim_worker --repo ../.. --receipt /tmp/p18_receipts/receipt_fleet_rehearsal.json",
   "host": {
    "arch": "x86_64",
    "cpus": 2,
    "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2026-12-29T12:51:11Z"
+  "generated_at_utc": "2026-12-29T15:10:43Z"
  }
 }

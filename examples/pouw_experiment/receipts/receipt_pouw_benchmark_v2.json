@@ -1,8 +1,8 @@
 {
  "experiment": "hsma_p13_pouw_benchmark_v2",
- "timestamp_utc": "2026-12-28T14:08:35Z",
+ "timestamp_utc": "2026-12-29T15:06:16Z",
  "node": "http://localhost:33233",
- "software_commit": "0a4a5ff923c7",
+ "software_commit": "317f99a14eba",
  "backend": "solo node, CPU receipt band (HSMA_TESTNET_CPU_FOLD=1), open policy",
  "milestone": "P13 (CA-R403): proof-generation cost, proof size and verification cost measured SEPARATELY",
  "honesty": {
@@ -16,17 +16,17 @@
    "macs_per_claim": 274625,
    "claims": 3,
    "verified": 3,
-   "median_verify_latency_s": 1.244,
-   "median_verifier_mac_rate": 220795,
+   "median_verify_latency_s": 1.178,
+   "median_verifier_mac_rate": 233149,
    "wire_bytes_median": 540822,
    "result_matrix_bytes": 135200,
    "auditor_cpu_s": 0.05,
-   "auditor_mac_rate": 5581938,
+   "auditor_mac_rate": 5654387,
    "auditor_match_modp": true,
    "proof_economics": {
-    "gemm_recompute_ms_median": 21.876,
-    "prove_ms_median": 352.528,
-    "verify_crypto_ms_median": 351.532,
+    "gemm_recompute_ms_median": 20.372,
+    "prove_ms_median": 324.385,
+    "verify_crypto_ms_median": 323.441,
     "proof_struct_bytes": 512,
     "proof_rounds": 7,
     "dominant_cost": "proof_generation"
@@ -36,17 +36,17 @@
    "macs_per_claim": 884736,
    "claims": 3,
    "verified": 3,
-   "median_verify_latency_s": 2.122,
-   "median_verifier_mac_rate": 416953,
+   "median_verify_latency_s": 1.979,
+   "median_verifier_mac_rate": 447034,
    "wire_bytes_median": 1179670,
    "result_matrix_bytes": 294912,
    "auditor_cpu_s": 0.15,
-   "auditor_mac_rate": 5742228,
+   "auditor_mac_rate": 5783197,
    "auditor_match_modp": true,
    "proof_economics": {
-    "gemm_recompute_ms_median": 70.615,
-    "prove_ms_median": 769.91,
-    "verify_crypto_ms_median": 772.878,
+    "gemm_recompute_ms_median": 65.822,
+    "prove_ms_median": 706.117,
+    "verify_crypto_ms_median": 708.167,
     "proof_struct_bytes": 512,
     "proof_rounds": 7,
     "dominant_cost": "proof_generation"
@@ -56,17 +56,17 @@
    "macs_per_claim": 2097152,
    "claims": 3,
    "verified": 3,
-   "median_verify_latency_s": 3.394,
-   "median_verifier_mac_rate": 617942,
+   "median_verify_latency_s": 3.125,
+   "median_verifier_mac_rate": 671186,
    "wire_bytes_median": 2097175,
    "result_matrix_bytes": 524288,
-   "auditor_cpu_s": 0.36,
-   "auditor_mac_rate": 5806355,
+   "auditor_cpu_s": 0.37,
+   "auditor_mac_rate": 5691860,
    "auditor_match_modp": true,
    "proof_economics": {
-    "gemm_recompute_ms_median": 166.087,
-    "prove_ms_median": 1352.225,
-    "verify_crypto_ms_median": 1375.708,
+    "gemm_recompute_ms_median": 156.33,
+    "prove_ms_median": 1253.691,
+    "verify_crypto_ms_median": 1256.328,
     "proof_struct_bytes": 512,
     "proof_rounds": 7,
     "dominant_cost": "proof_generation"
@@ -81,23 +81,23 @@
    "verified": true,
    "submit_encode_s": 0.0018,
    "wire_bytes": 540822,
-   "submit_rtt_s": 0.0099,
-   "verify_latency_s": 1.039,
+   "submit_rtt_s": 0.0092,
+   "verify_latency_s": 1.092,
    "result_matrix_bytes": 135200,
    "proof": {
     "bound_to_claim": true,
-    "gemm_recompute_ms": 22.678,
-    "prove_ms": 355.209,
-    "verify_ms": 353.823,
+    "gemm_recompute_ms": 20.431,
+    "prove_ms": 323.888,
+    "verify_ms": 322.903,
     "proof_struct_bytes": 512,
     "proof_rounds": 7,
     "decomposition_ok": true,
-    "proof_work_total_ms": 731.71
+    "proof_work_total_ms": 667.222
    },
    "auditor_cpu_s": 0.05,
    "auditor_match_modp": true,
-   "verifier_mac_rate": 264289,
-   "auditor_mac_rate": 5581938
+   "verifier_mac_rate": 251439,
+   "auditor_mac_rate": 5654387
   },
   {
    "n": 65,
@@ -106,22 +106,22 @@
    "verified": true,
    "submit_encode_s": 0.0018,
    "wire_bytes": 540822,
-   "submit_rtt_s": 0.0093,
-   "verify_latency_s": 1.244,
+   "submit_rtt_s": 0.0094,
+   "verify_latency_s": 1.178,
    "result_matrix_bytes": 135200,
    "proof": {
     "bound_to_claim": true,
-    "gemm_recompute_ms": 21.876,
-    "prove_ms": 352.528,
-    "verify_ms": 351.532,
+    "gemm_recompute_ms": 20.372,
+    "prove_ms": 324.823,
+    "verify_ms": 323.441,
     "proof_struct_bytes": 512,
     "proof_rounds": 7,
     "decomposition_ok": true,
-    "proof_work_total_ms": 725.936
+    "proof_work_total_ms": 668.636
    },
    "auditor_cpu_s": null,
    "auditor_match_modp": null,
-   "verifier_mac_rate": 220795,
+   "verifier_mac_rate": 233149,
    "auditor_mac_rate": null
   },
   {
@@ -131,22 +131,22 @@
    "verified": true,
    "submit_encode_s": 0.0018,
    "wire_bytes": 540822,
-   "submit_rtt_s": 0.0094,
-   "verify_latency_s": 1.246,
+   "submit_rtt_s": 0.0092,
+   "verify_latency_s": 1.188,
    "result_matrix_bytes": 135200,
    "proof": {
     "bound_to_claim": true,
-    "gemm_recompute_ms": 21.756,
-    "prove_ms": 350.031,
-    "verify_ms": 350.852,
+    "gemm_recompute_ms": 20.265,
+    "prove_ms": 324.385,
+    "verify_ms": 323.761,
     "proof_struct_bytes": 512,
     "proof_rounds": 7,
     "decomposition_ok": true,
-    "proof_work_total_ms": 722.639
+    "proof_work_total_ms": 668.411
    },
    "auditor_cpu_s": null,
    "auditor_match_modp": null,
-   "verifier_mac_rate": 220352,
+   "verifier_mac_rate": 231213,
    "auditor_mac_rate": null
   },
   {
@@ -156,47 +156,47 @@
    "verified": true,
    "submit_encode_s": 0.0041,
    "wire_bytes": 1179670,
-   "submit_rtt_s": 0.0225,
-   "verify_latency_s": 2.125,
+   "submit_rtt_s": 0.0211,
+   "verify_latency_s": 1.979,
    "result_matrix_bytes": 294912,
    "proof": {
     "bound_to_claim": true,
-    "gemm_recompute_ms": 70.933,
-    "prove_ms": 769.91,
-    "verify_ms": 772.053,
+    "gemm_recompute_ms": 65.647,
+    "prove_ms": 705.142,
+    "verify_ms": 703.243,
     "proof_struct_bytes": 512,
     "proof_rounds": 7,
     "decomposition_ok": true,
-    "proof_work_total_ms": 1612.896
+    "proof_work_total_ms": 1474.032
    },
    "auditor_cpu_s": 0.15,
    "auditor_match_modp": true,
-   "verifier_mac_rate": 416279,
-   "auditor_mac_rate": 5742228
+   "verifier_mac_rate": 447034,
+   "auditor_mac_rate": 5783197
   },
   {
    "n": 96,
    "claim": 1,
    "work_id": 5,
    "verified": true,
-   "submit_encode_s": 0.0046,
+   "submit_encode_s": 0.004,
    "wire_bytes": 1179670,
-   "submit_rtt_s": 0.019,
-   "verify_latency_s": 1.979,
+   "submit_rtt_s": 0.0197,
+   "verify_latency_s": 1.832,
    "result_matrix_bytes": 294912,
    "proof": {
     "bound_to_claim": true,
-    "gemm_recompute_ms": 70.615,
-    "prove_ms": 783.662,
-    "verify_ms": 772.878,
+    "gemm_recompute_ms": 66.627,
+    "prove_ms": 711.055,
+    "verify_ms": 708.167,
     "proof_struct_bytes": 512,
     "proof_rounds": 7,
     "decomposition_ok": true,
-    "proof_work_total_ms": 1627.155
+    "proof_work_total_ms": 1485.849
    },
    "auditor_cpu_s": null,
    "auditor_match_modp": null,
-   "verifier_mac_rate": 447040,
+   "verifier_mac_rate": 482898,
    "auditor_mac_rate": null
   },
   {
@@ -204,24 +204,24 @@
    "claim": 2,
    "work_id": 6,
    "verified": true,
-   "submit_encode_s": 0.0038,
+   "submit_encode_s": 0.0037,
    "wire_bytes": 1179670,
-   "submit_rtt_s": 0.019,
-   "verify_latency_s": 2.122,
+   "submit_rtt_s": 0.0191,
+   "verify_latency_s": 1.998,
    "result_matrix_bytes": 294912,
    "proof": {
     "bound_to_claim": true,
-    "gemm_recompute_ms": 70.518,
-    "prove_ms": 763.867,
-    "verify_ms": 774.664,
+    "gemm_recompute_ms": 65.822,
+    "prove_ms": 706.117,
+    "verify_ms": 721.442,
     "proof_struct_bytes": 512,
     "proof_rounds": 7,
     "decomposition_ok": true,
-    "proof_work_total_ms": 1609.049
+    "proof_work_total_ms": 1493.381
    },
    "auditor_cpu_s": null,
    "auditor_match_modp": null,
-   "verifier_mac_rate": 416953,
+   "verifier_mac_rate": 442782,
    "auditor_mac_rate": null
   },
   {
@@ -231,23 +231,23 @@
    "verified": true,
    "submit_encode_s": 0.0075,
    "wire_bytes": 2097175,
-   "submit_rtt_s": 0.0343,
-   "verify_latency_s": 3.394,
+   "submit_rtt_s": 0.0341,
+   "verify_latency_s": 3.261,
    "result_matrix_bytes": 524288,
    "proof": {
     "bound_to_claim": true,
-    "gemm_recompute_ms": 166.087,
-    "prove_ms": 1352.225,
-    "verify_ms": 1375.708,
+    "gemm_recompute_ms": 167.933,
+    "prove_ms": 1344.955,
+    "verify_ms": 1262.366,
     "proof_struct_bytes": 512,
     "proof_rounds": 7,
     "decomposition_ok": true,
-    "proof_work_total_ms": 2894.02
+    "proof_work_total_ms": 2775.254
    },
-   "auditor_cpu_s": 0.36,
+   "auditor_cpu_s": 0.37,
    "auditor_match_modp": true,
-   "verifier_mac_rate": 617942,
-   "auditor_mac_rate": 5806355
+   "verifier_mac_rate": 643174,
+   "auditor_mac_rate": 5691860
   },
   {
    "n": 128,
@@ -256,22 +256,22 @@
    "verified": true,
    "submit_encode_s": 0.007,
    "wire_bytes": 2097175,
-   "submit_rtt_s": 0.0326,
-   "verify_latency_s": 3.061,
+   "submit_rtt_s": 0.0324,
+   "verify_latency_s": 2.784,
    "result_matrix_bytes": 524288,
    "proof": {
     "bound_to_claim": true,
-    "gemm_recompute_ms": 165.534,
-    "prove_ms": 1354.415,
-    "verify_ms": 1409.365,
+    "gemm_recompute_ms": 156.33,
+    "prove_ms": 1253.691,
+    "verify_ms": 1256.328,
     "proof_struct_bytes": 512,
     "proof_rounds": 7,
     "decomposition_ok": true,
-    "proof_work_total_ms": 2929.314
+    "proof_work_total_ms": 2666.349
    },
    "auditor_cpu_s": null,
    "auditor_match_modp": null,
-   "verifier_mac_rate": 685070,
+   "verifier_mac_rate": 753315,
    "auditor_mac_rate": null
   },
   {
@@ -279,29 +279,29 @@
    "claim": 2,
    "work_id": 9,
    "verified": true,
-   "submit_encode_s": 0.0066,
+   "submit_encode_s": 0.0067,
    "wire_bytes": 2097175,
-   "submit_rtt_s": 0.0339,
-   "verify_latency_s": 4.12,
+   "submit_rtt_s": 0.0341,
+   "verify_latency_s": 3.125,
    "result_matrix_bytes": 524288,
    "proof": {
     "bound_to_claim": true,
-    "gemm_recompute_ms": 166.853,
-    "prove_ms": 1345.927,
-    "verify_ms": 1365.338,
+    "gemm_recompute_ms": 156.193,
+    "prove_ms": 1249.637,
+    "verify_ms": 1248.628,
     "proof_struct_bytes": 512,
     "proof_rounds": 7,
     "decomposition_ok": true,
-    "proof_work_total_ms": 2878.118
+    "proof_work_total_ms": 2654.458
    },
    "auditor_cpu_s": null,
    "auditor_match_modp": null,
-   "verifier_mac_rate": 508968,
+   "verifier_mac_rate": 671186,
    "auditor_mac_rate": null
   }
  ],
  "node_log": {
-  "settled_macs_total_run": 9769539
+  "settled_macs_total_run": 0
  },
  "gates": [
   {
@@ -325,23 +325,23 @@
  "api_key": "REDACTED (policy: never stored or logged)",
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "0a4a5ff923c7",
-  "git_commit_full": "0a4a5ff923c73acc3ac7347a3bdc471c9fd2b6f5",
+  "git_commit": "317f99a14eba",
+  "git_commit_full": "317f99a14eba881e92e9548498da48a99a5da631",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
   "build_type": "MinSizeRel",
   "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
-  "node_binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node",
-  "node_binary_sha256": "e16dac38b3011b43cdfd44e172d47e9ae62a9ff2d6c58449bbb5625d8014c5b6",
-  "node_cmd": "HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy open",
-  "experiment_cmd": "pouw_benchmark_v2.py --repo /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core --node http://localhost:33233 --node-bin /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy open --receipt receipts/receipt_pouw_benchmark_v2.json",
+  "node_binary": "../../build/epoch_node",
+  "node_binary_sha256": "2981edf4f52077b33be6b498e5d0055617c825f8553d544c259f02c85a07dec2",
+  "node_cmd": "HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
+  "experiment_cmd": "pouw_benchmark_v2.py --node http://localhost:33233 --node-log /tmp/hsma_p18_node/node.log --receipt /tmp/p18_receipts/receipt_pouw_benchmark_v2.json --repo ../.. --node-bin ../../build/epoch_node --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
   "host": {
    "arch": "x86_64",
    "cpus": 2,
-   "kernel": "5.10.134-013.15.kangaroo.al8.x86_64",
+   "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2026-12-28T14:08:35Z"
+  "generated_at_utc": "2026-12-29T15:06:16Z"
  }
 }

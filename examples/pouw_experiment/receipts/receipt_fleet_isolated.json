@@ -1,0 +1,1496 @@
+{
+ "experiment": "hsma_p18_fleet_isolated",
+ "timestamp_utc": "2026-12-29T15:13:27Z",
+ "software_commit": "317f99a14eba",
+ "aborted": null,
+ "isolation_model": {
+  "outer_namespace": {
+   "netns_id": "net:[4026532260]",
+   "userns": "user:[4026532255]",
+   "loopback_up": true,
+   "bridge": "br0",
+   "bridge_cidr": "10.0.0.1/24",
+   "outer_links_after_bridge": [
+    "lo",
+    "br0"
+   ]
+  },
+  "how": "the launcher runs inside ONE outer user+net namespace (unshare -Urn); every node has a namespace HOLDER (unshare -Urn -m sleep) and the node binary is entered into the holder's network and mount namespaces with nsenter -t <holder> -n -m; the node's working dir is a private tmpfs mounted over /tmp inside its mount namespace; nodes reach each other ONLY through their veth end on a virtual bridge in the outer namespace (10.0.0.0/24); links are severed and impaired from the outer namespace",
+  "user_namespace_note": "the holder of every node owns a distinct user namespace, but the node PROCESS runs as uid 0 of the OUTER user namespace: joining the holder's user namespace with nsenter -U is refused on this host ('setgroups failed: Operation not permitted'). A compromised node process would therefore still hold capabilities over the other nodes' links. The receipt records both user-namespace inodes per node.",
+  "cpu_pinning": "A pinned to cpu 0, B pinned to cpu 1, C and D unpinned (the host has 2 CPUs)",
+  "worker": "build/claim_worker runs in the OUTER namespace as a separate process",
+  "client": "this script (the client) runs in the outer namespace and talks to every node at its 10.0.0.x address across the bridge"
+ },
+ "fleet": {
+  "topology": "A (seed 10.0.0.2, recompute) <- B (external-proof, cpu 1) + C (open, queue-cap 1) + D (strict); all links via br0 10.0.0.1/24",
+  "bridge": {
+   "name": "br0",
+   "cidr": "10.0.0.1/24"
+  },
+  "nodes": [
+   {
+    "name": "A",
+    "ip": "10.0.0.2",
+    "p2p_port": 32233,
+    "explorer_port": 33233,
+    "boot_flags": "--demand-policy strict --shape-law exact",
+    "cpu_pinning": "cpu 0",
+    "cpu_allowed_list_seen": "0",
+    "holder_pid": 7746,
+    "node_pids": [
+     7786
+    ],
+    "launch_command_inside_namespaces": "cd /tmp/hsma_isolated/node_A && exec taskset -c 0 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32233 --demand-policy strict --shape-law exact",
+    "launch_command_outer": "nsenter --target <holder 7746> --net --mount -- bash -c 'cd /tmp/hsma_isolated/node_A && exec taskset -c 0 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32233 --demand-policy strict --shape-law exact'  # env HSMA_TESTNET_CPU_FOLD=1; cwd (private tmpfs) /tmp/hsma_isolated/node_A; explorer :33233",
+    "netns_id": "net:[4026532362]",
+    "holder_userns": "user:[4026532359]",
+    "node_process_userns": "user:[4026532255]",
+    "mount_namespace": "mnt:[4026532360]",
+    "interfaces_inside": [
+     "lo",
+     "vA"
+    ],
+    "addresses_inside": [
+     "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever",
+     "1: lo    inet6 ::1/128 scope host \\       valid_lft forever preferred_lft forever",
+     "4: vA    inet 10.0.0.2/24 scope global vA\\       valid_lft forever preferred_lft forever",
+     "4: vA    inet6 fe80::2cbd:1ff:fe41:f679/64 scope link \\       valid_lft forever preferred_lft forever"
+    ],
+    "routes_inside": [
+     "10.0.0.0/24 dev vA proto kernel scope link src 10.0.0.2"
+    ],
+    "uid_seen_inside": "0",
+    "private_tmpfs": {
+     "mountinfo": [
+      "274 270 0:58 / /tmp rw,relatime - tmpfs tmpfs rw,uid=1001,gid=1001"
+     ],
+     "device": "0:58",
+     "mount_id": "274",
+     "data_dir": "/tmp/hsma_isolated/node_A"
+    },
+    "veth_pair": {
+     "node_end": "vA",
+     "bridge_end": "vA0"
+    },
+    "node_log_outer_path": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/scratch_fleet_isolated/node_A.log",
+    "rss": "4144 kB"
+   },
+   {
+    "name": "B",
+    "ip": "10.0.0.3",
+    "p2p_port": 32234,
+    "explorer_port": 33234,
+    "boot_flags": "--demand-policy strict --shape-law exact --verify-mode external-proof --seed 10.0.0.2:32233",
+    "cpu_pinning": "cpu 1",
+    "cpu_allowed_list_seen": "1",
+    "holder_pid": 7756,
+    "node_pids": [
+     7796
+    ],
+    "launch_command_inside_namespaces": "cd /tmp/hsma_isolated/node_B && exec taskset -c 1 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32234 --demand-policy strict --shape-law exact --verify-mode external-proof --seed 10.0.0.2:32233",
+    "launch_command_outer": "nsenter --target <holder 7756> --net --mount -- bash -c 'cd /tmp/hsma_isolated/node_B && exec taskset -c 1 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32234 --demand-policy strict --shape-law exact --verify-mode external-proof --seed 10.0.0.2:32233'  # env HSMA_TESTNET_CPU_FOLD=1; cwd (private tmpfs) /tmp/hsma_isolated/node_B; explorer :33234",
+    "netns_id": "net:[4026532465]",
+    "holder_userns": "user:[4026532462]",
+    "node_process_userns": "user:[4026532255]",
+    "mount_namespace": "mnt:[4026532463]",
+    "interfaces_inside": [
+     "lo",
+     "vB"
+    ],
+    "addresses_inside": [
+     "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever",
+     "1: lo    inet6 ::1/128 scope host \\       valid_lft forever preferred_lft forever",
+     "6: vB    inet 10.0.0.3/24 scope global vB\\       valid_lft forever preferred_lft forever",
+     "6: vB    inet6 fe80::2c22:c4ff:fe40:3377/64 scope link \\       valid_lft forever preferred_lft forever"
+    ],
+    "routes_inside": [
+     "10.0.0.0/24 dev vB proto kernel scope link src 10.0.0.3"
+    ],
+    "uid_seen_inside": "0",
+    "private_tmpfs": {
+     "mountinfo": [
+      "329 325 0:59 / /tmp rw,relatime - tmpfs tmpfs rw,uid=1001,gid=1001"
+     ],
+     "device": "0:59",
+     "mount_id": "329",
+     "data_dir": "/tmp/hsma_isolated/node_B"
+    },
+    "veth_pair": {
+     "node_end": "vB",
+     "bridge_end": "vB0"
+    },
+    "node_log_outer_path": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/scratch_fleet_isolated/node_B.log",
+    "rss": "3692 kB"
+   },
+   {
+    "name": "C",
+    "ip": "10.0.0.4",
+    "p2p_port": 32235,
+    "explorer_port": 33235,
+    "boot_flags": "--demand-policy open --shape-law exact --queue-cap 1 --seed 10.0.0.2:32233",
+    "cpu_pinning": "unpinned",
+    "cpu_allowed_list_seen": "0-1",
+    "holder_pid": 7766,
+    "node_pids": [
+     7799
+    ],
+    "launch_command_inside_namespaces": "cd /tmp/hsma_isolated/node_C && exec /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32235 --demand-policy open --shape-law exact --queue-cap 1 --seed 10.0.0.2:32233",
+    "launch_command_outer": "nsenter --target <holder 7766> --net --mount -- bash -c 'cd /tmp/hsma_isolated/node_C && exec /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32235 --demand-policy open --shape-law exact --queue-cap 1 --seed 10.0.0.2:32233'  # env HSMA_TESTNET_CPU_FOLD=1; cwd (private tmpfs) /tmp/hsma_isolated/node_C; explorer :33235",
+    "netns_id": "net:[4026532568]",
+    "holder_userns": "user:[4026532565]",
+    "node_process_userns": "user:[4026532255]",
+    "mount_namespace": "mnt:[4026532566]",
+    "interfaces_inside": [
+     "lo",
+     "vC"
+    ],
+    "addresses_inside": [
+     "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever",
+     "1: lo    inet6 ::1/128 scope host \\       valid_lft forever preferred_lft forever",
+     "8: vC    inet 10.0.0.4/24 scope global vC\\       valid_lft forever preferred_lft forever",
+     "8: vC    inet6 fe80::6437:56ff:feca:3e27/64 scope link \\       valid_lft forever preferred_lft forever"
+    ],
+    "routes_inside": [
+     "10.0.0.0/24 dev vC proto kernel scope link src 10.0.0.4"
+    ],
+    "uid_seen_inside": "0",
+    "private_tmpfs": {
+     "mountinfo": [
+      "384 380 0:60 / /tmp rw,relatime - tmpfs tmpfs rw,uid=1001,gid=1001"
+     ],
+     "device": "0:60",
+     "mount_id": "384",
+     "data_dir": "/tmp/hsma_isolated/node_C"
+    },
+    "veth_pair": {
+     "node_end": "vC",
+     "bridge_end": "vC0"
+    },
+    "node_log_outer_path": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/scratch_fleet_isolated/node_C.log",
+    "rss": "3796 kB"
+   },
+   {
+    "name": "D",
+    "ip": "10.0.0.5",
+    "p2p_port": 32236,
+    "explorer_port": 33236,
+    "boot_flags": "--demand-policy strict --shape-law exact --seed 10.0.0.2:32233",
+    "cpu_pinning": "unpinned",
+    "cpu_allowed_list_seen": "0-1",
+    "holder_pid": 7776,
+    "node_pids": [
+     7802,
+     7993
+    ],
+    "launch_command_inside_namespaces": "cd /tmp/hsma_isolated/node_D && exec /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32236 --demand-policy strict --shape-law exact --seed 10.0.0.2:32233",
+    "launch_command_outer": "nsenter --target <holder 7776> --net --mount -- bash -c 'cd /tmp/hsma_isolated/node_D && exec /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32236 --demand-policy strict --shape-law exact --seed 10.0.0.2:32233'  # env HSMA_TESTNET_CPU_FOLD=1; cwd (private tmpfs) /tmp/hsma_isolated/node_D; explorer :33236",
+    "netns_id": "net:[4026532671]",
+    "holder_userns": "user:[4026532668]",
+    "node_process_userns": "user:[4026532255]",
+    "mount_namespace": "mnt:[4026532669]",
+    "interfaces_inside": [
+     "lo",
+     "vD"
+    ],
+    "addresses_inside": [
+     "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever",
+     "1: lo    inet6 ::1/128 scope host \\       valid_lft forever preferred_lft forever",
+     "10: vD    inet 10.0.0.5/24 scope global vD\\       valid_lft forever preferred_lft forever",
+     "10: vD    inet6 fe80::f06f:43ff:fe14:9599/64 scope link \\       valid_lft forever preferred_lft forever"
+    ],
+    "routes_inside": [
+     "10.0.0.0/24 dev vD proto kernel scope link src 10.0.0.5"
+    ],
+    "uid_seen_inside": "0",
+    "private_tmpfs": {
+     "mountinfo": [
+      "439 435 0:61 / /tmp rw,relatime - tmpfs tmpfs rw,uid=1001,gid=1001"
+     ],
+     "device": "0:61",
+     "mount_id": "439",
+     "data_dir": "/tmp/hsma_isolated/node_D"
+    },
+    "veth_pair": {
+     "node_end": "vD",
+     "bridge_end": "vD0"
+    },
+    "node_log_outer_path": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/scratch_fleet_isolated/node_D.restart.log",
+    "rss": "3776 kB"
+   }
+  ],
+  "node_cmds": {
+   "A": "nsenter --target <holder 7746> --net --mount -- bash -c 'cd /tmp/hsma_isolated/node_A && exec taskset -c 0 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32233 --demand-policy strict --shape-law exact'  # env HSMA_TESTNET_CPU_FOLD=1; cwd (private tmpfs) /tmp/hsma_isolated/node_A; explorer :33233",
+   "B": "nsenter --target <holder 7756> --net --mount -- bash -c 'cd /tmp/hsma_isolated/node_B && exec taskset -c 1 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32234 --demand-policy strict --shape-law exact --verify-mode external-proof --seed 10.0.0.2:32233'  # env HSMA_TESTNET_CPU_FOLD=1; cwd (private tmpfs) /tmp/hsma_isolated/node_B; explorer :33234",
+   "C": "nsenter --target <holder 7766> --net --mount -- bash -c 'cd /tmp/hsma_isolated/node_C && exec /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32235 --demand-policy open --shape-law exact --queue-cap 1 --seed 10.0.0.2:32233'  # env HSMA_TESTNET_CPU_FOLD=1; cwd (private tmpfs) /tmp/hsma_isolated/node_C; explorer :33235",
+   "D": "nsenter --target <holder 7776> --net --mount -- bash -c 'cd /tmp/hsma_isolated/node_D && exec /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32236 --demand-policy strict --shape-law exact --seed 10.0.0.2:32233'  # env HSMA_TESTNET_CPU_FOLD=1; cwd (private tmpfs) /tmp/hsma_isolated/node_D; explorer :33236"
+  },
+  "apis_at_boot": {
+   "A": {
+    "network": "hsma-testnet",
+    "version": "0.1.0",
+    "epoch": 0,
+    "peers": 3,
+    "demand_policy": "strict",
+    "shape_law": "exact",
+    "verify_mode": "recompute",
+    "chain_bounds": {
+     "cap": 65536,
+     "quota_epoch": 4096,
+     "retention_epochs": 0,
+     "law": "DEF-430"
+    },
+    "queue_cap": 64
+   },
+   "B": {
+    "network": "hsma-testnet",
+    "version": "0.1.0",
+    "epoch": 0,
+    "peers": 1,
+    "demand_policy": "strict",
+    "shape_law": "exact",
+    "verify_mode": "external-proof",
+    "chain_bounds": {
+     "cap": 65536,
+     "quota_epoch": 4096,
+     "retention_epochs": 0,
+     "law": "DEF-430"
+    },
+    "queue_cap": 64
+   },
+   "C": {
+    "network": "hsma-testnet",
+    "version": "0.1.0",
+    "epoch": 0,
+    "peers": 1,
+    "demand_policy": "open",
+    "shape_law": "exact",
+    "verify_mode": "recompute",
+    "chain_bounds": {
+     "cap": 65536,
+     "quota_epoch": 4096,
+     "retention_epochs": 0,
+     "law": "DEF-430"
+    },
+    "queue_cap": 1
+   },
+   "D": {
+    "network": "hsma-testnet",
+    "version": "0.1.0",
+    "epoch": 0,
+    "peers": 1,
+    "demand_policy": "strict",
+    "shape_law": "exact",
+    "verify_mode": "recompute",
+    "chain_bounds": {
+     "cap": 65536,
+     "quota_epoch": 4096,
+     "retention_epochs": 0,
+     "law": "DEF-430"
+    },
+    "queue_cap": 64
+   }
+  },
+  "boot": {
+   "order": [
+    "A",
+    "B",
+    "C",
+    "D"
+   ],
+   "api_up_after_s": {
+    "A": 1.0,
+    "B": 1.0,
+    "C": 2.0,
+    "D": 2.0
+   }
+  }
+ },
+ "gate_flags": {
+  "I1": true,
+  "I2": true,
+  "I3": true,
+  "I4": true,
+  "I5": true,
+  "I6": true,
+  "I7": true,
+  "I8": true,
+  "I9": true,
+  "I10": true
+ },
+ "gates": [
+  {
+   "gate": "I1",
+   "name": "ISOLATION EVIDENCE: four distinct kernel network stacks (ids distinct from each other and from the outer stack), each node sees exactly lo + its own veth, uid 0 inside, own loopback unreachable from outside",
+   "pass": true
+  },
+  {
+   "gate": "I2",
+   "name": "PRIVATE STATE: each node's working dir on its own tmpfs, A's marker invisible in B/C/D and in the outer namespace, four distinct API keys (sha256 prefixes), keys refused across nodes",
+   "pass": true
+  },
+  {
+   "gate": "I3",
+   "name": "PEERING ACROSS STACKS: B, C and D each hold an ESTABLISHED TCP session from their OWN stack to the seed at 10.0.0.2:32233 (log line + /proc/net/tcp inside the stack)",
+   "pass": true
+  },
+  {
+   "gate": "I4",
+   "name": "THE SPLIT on isolated node B: an external-proof claim settles with gemm_ms=0 / prove_ms=0 and the 4225/4225 Python mirror",
+   "pass": true
+  },
+  {
+   "gate": "I5",
+   "name": "CROSS-NODE DOUBLE-COUNT measured and recorded (the same (n,a,b) to A and B; the outcome is stated in words, not forced)",
+   "pass": true
+  },
+  {
+   "gate": "I6",
+   "name": "PARTITION: B's link severed from OUTSIDE its namespace, B's API unreachable from the outer namespace (error type recorded), the child claim naming A's parent refused on B with 400 UNKNOWN_PARENT, link healed and B's re-dial to the seed recorded",
+   "pass": true
+  },
+  {
+   "gate": "I7",
+   "name": "DEGRADED LINK: under netem delay 50ms loss 10% (both ends of C's link) a claim on C still settles; settlement times recorded with and without impairment",
+   "pass": true
+  },
+  {
+   "gate": "I8",
+   "name": "CRASH + RESTART measured: D's node process killed and restarted in the SAME namespaces and data dir; the SAME content re-submitted; the outcome stated in words",
+   "pass": true
+  },
+  {
+   "gate": "I9",
+   "name": "THE PARSER ATTACK survives isolation: the DEF-432 blob against B is refused (claim not verified), DEF-432 is named, B keeps serving",
+   "pass": true
+  },
+  {
+   "gate": "I10",
+   "name": "CLEANUP: every node process and namespace holder started by the script is gone (0 survivors) and no veth/bridge remains in the outer namespace",
+   "pass": true
+  }
+ ],
+ "measurements": {
+  "outer": {
+   "netns_id": "net:[4026532260]",
+   "userns": "user:[4026532255]",
+   "loopback_up": true,
+   "bridge": "br0",
+   "bridge_cidr": "10.0.0.1/24",
+   "outer_links_after_bridge": [
+    "lo",
+    "br0"
+   ]
+  },
+  "boot": {
+   "order": [
+    "A",
+    "B",
+    "C",
+    "D"
+   ],
+   "api_up_after_s": {
+    "A": 1.0,
+    "B": 1.0,
+    "C": 2.0,
+    "D": 2.0
+   }
+  },
+  "I1": {
+   "nodes": {
+    "A": {
+     "name": "A",
+     "holder_pid": 7746,
+     "netns_id": "net:[4026532362]",
+     "interfaces": [
+      "lo",
+      "vA"
+     ],
+     "addresses": [
+      "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever",
+      "1: lo    inet6 ::1/128 scope host \\       valid_lft forever preferred_lft forever",
+      "4: vA    inet 10.0.0.2/24 scope global vA\\       valid_lft forever preferred_lft forever",
+      "4: vA    inet6 fe80::2cbd:1ff:fe41:f679/64 scope link \\       valid_lft forever preferred_lft forever"
+     ],
+     "routes": [
+      "10.0.0.0/24 dev vA proto kernel scope link src 10.0.0.2"
+     ],
+     "uid_seen_inside": "0",
+     "holder_userns": "user:[4026532359]",
+     "holder_mntns": "mnt:[4026532360]",
+     "holder_netns_from_outside": "net:[4026532362]",
+     "holder_uid_map": "0 0 1",
+     "node_pid": 7786,
+     "node_process_userns": "user:[4026532255]",
+     "node_process_netns": "net:[4026532362]",
+     "node_process_mntns": "mnt:[4026532360]",
+     "node_rss": "4144 kB",
+     "node_cpu_allowed_list": "0",
+     "tmp_mountinfo": [
+      "274 270 0:58 / /tmp rw,relatime - tmpfs tmpfs rw,uid=1001,gid=1001"
+     ],
+     "tmp_is_private_tmpfs": true,
+     "tmp_mount_id": "274",
+     "tmp_device": "0:58",
+     "tmp_mount_point": "/tmp"
+    },
+    "B": {
+     "name": "B",
+     "holder_pid": 7756,
+     "netns_id": "net:[4026532465]",
+     "interfaces": [
+      "lo",
+      "vB"
+     ],
+     "addresses": [
+      "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever",
+      "1: lo    inet6 ::1/128 scope host \\       valid_lft forever preferred_lft forever",
+      "6: vB    inet 10.0.0.3/24 scope global vB\\       valid_lft forever preferred_lft forever",
+      "6: vB    inet6 fe80::2c22:c4ff:fe40:3377/64 scope link \\       valid_lft forever preferred_lft forever"
+     ],
+     "routes": [
+      "10.0.0.0/24 dev vB proto kernel scope link src 10.0.0.3"
+     ],
+     "uid_seen_inside": "0",
+     "holder_userns": "user:[4026532462]",
+     "holder_mntns": "mnt:[4026532463]",
+     "holder_netns_from_outside": "net:[4026532465]",
+     "holder_uid_map": "0 0 1",
+     "node_pid": 7796,
+     "node_process_userns": "user:[4026532255]",
+     "node_process_netns": "net:[4026532465]",
+     "node_process_mntns": "mnt:[4026532463]",
+     "node_rss": "3692 kB",
+     "node_cpu_allowed_list": "1",
+     "tmp_mountinfo": [
+      "329 325 0:59 / /tmp rw,relatime - tmpfs tmpfs rw,uid=1001,gid=1001"
+     ],
+     "tmp_is_private_tmpfs": true,
+     "tmp_mount_id": "329",
+     "tmp_device": "0:59",
+     "tmp_mount_point": "/tmp"
+    },
+    "C": {
+     "name": "C",
+     "holder_pid": 7766,
+     "netns_id": "net:[4026532568]",
+     "interfaces": [
+      "lo",
+      "vC"
+     ],
+     "addresses": [
+      "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever",
+      "1: lo    inet6 ::1/128 scope host \\       valid_lft forever preferred_lft forever",
+      "8: vC    inet 10.0.0.4/24 scope global vC\\       valid_lft forever preferred_lft forever",
+      "8: vC    inet6 fe80::6437:56ff:feca:3e27/64 scope link \\       valid_lft forever preferred_lft forever"
+     ],
+     "routes": [
+      "10.0.0.0/24 dev vC proto kernel scope link src 10.0.0.4"
+     ],
+     "uid_seen_inside": "0",
+     "holder_userns": "user:[4026532565]",
+     "holder_mntns": "mnt:[4026532566]",
+     "holder_netns_from_outside": "net:[4026532568]",
+     "holder_uid_map": "0 0 1",
+     "node_pid": 7799,
+     "node_process_userns": "user:[4026532255]",
+     "node_process_netns": "net:[4026532568]",
+     "node_process_mntns": "mnt:[4026532566]",
+     "node_rss": "3796 kB",
+     "node_cpu_allowed_list": "0-1",
+     "tmp_mountinfo": [
+      "384 380 0:60 / /tmp rw,relatime - tmpfs tmpfs rw,uid=1001,gid=1001"
+     ],
+     "tmp_is_private_tmpfs": true,
+     "tmp_mount_id": "384",
+     "tmp_device": "0:60",
+     "tmp_mount_point": "/tmp"
+    },
+    "D": {
+     "name": "D",
+     "holder_pid": 7776,
+     "netns_id": "net:[4026532671]",
+     "interfaces": [
+      "lo",
+      "vD"
+     ],
+     "addresses": [
+      "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever",
+      "1: lo    inet6 ::1/128 scope host \\       valid_lft forever preferred_lft forever",
+      "10: vD    inet 10.0.0.5/24 scope global vD\\       valid_lft forever preferred_lft forever",
+      "10: vD    inet6 fe80::f06f:43ff:fe14:9599/64 scope link \\       valid_lft forever preferred_lft forever"
+     ],
+     "routes": [
+      "10.0.0.0/24 dev vD proto kernel scope link src 10.0.0.5"
+     ],
+     "uid_seen_inside": "0",
+     "holder_userns": "user:[4026532668]",
+     "holder_mntns": "mnt:[4026532669]",
+     "holder_netns_from_outside": "net:[4026532671]",
+     "holder_uid_map": "0 0 1",
+     "node_pid": 7802,
+     "node_process_userns": "user:[4026532255]",
+     "node_process_netns": "net:[4026532671]",
+     "node_process_mntns": "mnt:[4026532669]",
+     "node_rss": "3776 kB",
+     "node_cpu_allowed_list": "0-1",
+     "tmp_mountinfo": [
+      "439 435 0:61 / /tmp rw,relatime - tmpfs tmpfs rw,uid=1001,gid=1001"
+     ],
+     "tmp_is_private_tmpfs": true,
+     "tmp_mount_id": "439",
+     "tmp_device": "0:61",
+     "tmp_mount_point": "/tmp"
+    }
+   },
+   "netns_ids": [
+    "net:[4026532362]",
+    "net:[4026532465]",
+    "net:[4026532568]",
+    "net:[4026532671]"
+   ],
+   "outer_netns_id": "net:[4026532260]",
+   "all_netns_distinct": true,
+   "interfaces_exactly_lo_and_own_veth": true,
+   "uid_inside_all_zero": true,
+   "holder_userns_all_distinct": true,
+   "mount_namespaces_distinct": true,
+   "node_process_in_holder_net_and_mount_ns": true,
+   "loopback_privacy": {
+    "from_outer": "ConnectionRefusedError: [Errno 111] Connection refused",
+    "from_B_stack": "ConnectionRefusedError: [Errno 111] Connection refused",
+    "from_A_stack": "CONNECTED",
+    "listener": "ACCEPTED_FROM 127.0.0.1"
+   },
+   "loopback_private": true
+  },
+  "I2": {
+   "tmpfs_private_per_node": true,
+   "tmpfs_device_ids": [
+    "0:58",
+    "0:59",
+    "0:60",
+    "0:61"
+   ],
+   "marker": {
+    "marker": "marker_from_A",
+    "writer": "A",
+    "visible_in": {
+     "A": true,
+     "B": false,
+     "B_listing": [
+      "hsma_isolated"
+     ],
+     "C": false,
+     "C_listing": [
+      "hsma_isolated"
+     ],
+     "D": false,
+     "D_listing": [
+      "hsma_isolated"
+     ],
+     "OUTER": false
+    },
+    "writer_listing": [
+     "hsma_isolated",
+     "marker_from_A"
+    ]
+   },
+   "marker_invisible_outside_A": true,
+   "api_key_sha256_prefix": {
+    "A": "ff4b571c",
+    "B": "4873be4c",
+    "C": "d59abeac",
+    "D": "d707aa24"
+   },
+   "keys_distinct": true,
+   "cross_node_key_probe": {
+    "A_key_on_B": {
+     "http": 401,
+     "body": "{\"error\":\"invalid API key\"}"
+    },
+    "B_key_on_A": {
+     "http": 401,
+     "body": "{\"error\":\"invalid API key\"}"
+    }
+   },
+   "keys_refused_across_nodes": true,
+   "api_keys_txt_lines_per_node": {
+    "A": "1",
+    "B": "1",
+    "C": "1",
+    "D": "1"
+   },
+   "note": "only the sha256 prefix (8 hex) of each key is recorded; keys are never stored"
+  },
+  "I3": {
+   "peer_log_line": {
+    "B": "[peer] connected to seed",
+    "C": "[peer] connected to seed",
+    "D": "[peer] connected to seed"
+   },
+   "seed_address_line": {
+    "B": [
+     "[seed] 10.0.0.2:32233"
+    ],
+    "C": [
+     "[seed] 10.0.0.2:32233"
+    ],
+    "D": [
+     "[seed] 10.0.0.2:32233"
+    ]
+   },
+   "established_tcp_to_seed_inside_stack": {
+    "B": [
+     {
+      "local": "0300000A:ACC4",
+      "remote": "0200000A:7DE9",
+      "state": "01",
+      "established": true
+     }
+    ],
+    "C": [
+     {
+      "local": "0400000A:9046",
+      "remote": "0200000A:7DE9",
+      "state": "01",
+      "established": true
+     }
+    ],
+    "D": [
+     {
+      "local": "0500000A:AC50",
+      "remote": "0200000A:7DE9",
+      "state": "01",
+      "established": true
+     }
+    ]
+   },
+   "established": {
+    "B": true,
+    "C": true,
+    "D": true
+   },
+   "seed_accept_lines": [
+    "[peer] new connection (fd=6)",
+    "[peer] new connection (fd=7)",
+    "[peer] new connection (fd=8)"
+   ],
+   "seed_joined_lines": [
+    "[committee] peer JOINED: fd=6 weight=30, fleet total=50030",
+    "[committee] peer JOINED: fd=7 weight=30, fleet total=50060",
+    "[committee] peer JOINED: fd=8 weight=30, fleet total=100090"
+   ],
+   "seed_peers_api": 3
+  },
+  "I4": {
+   "B": {
+    "work_id": 1,
+    "http": 200,
+    "verified": true,
+    "status": "DONE",
+    "mirror": "4225/4225",
+    "proof_metrics": {
+     "work_id": 1,
+     "n": 65,
+     "gemm_ms": 0.0,
+     "prove_ms": 0.0,
+     "verify_ms": 324.438,
+     "proof_struct_bytes": 512,
+     "proof_wire_bytes": 2429,
+     "proof_rounds": 7,
+     "note": "proof_struct_bytes is the IN-MEMORY sizeof(GemmProofV2); proof_wire_bytes is the SERIALIZED transport (the proofserde v1 blob; 0 on the recompute path, where the proof is verified in-process and never serialized) \u2014 the two numbers are DIFFERENT and both are named (CA-R400/CA-R403; the P16 review note fixed the v1 conflation); under --verify-mode external-proof gemm_ms/prove_ms are 0 BY DESIGN \u2014 the node never recomputes or proves, it verifies the worker's proof (CA-R405)"
+    },
+    "settle_s": 0.705,
+    "credit": {
+     "verified_done": true,
+     "settled_macs": 274625,
+     "settle_lines": [
+      "274625"
+     ],
+     "credited": true
+    },
+    "worker": {
+     "worker_pid": 7859,
+     "gemm_us": 31095,
+     "prove_us": 384611,
+     "proof_wire_bytes": 2429,
+     "wall_s": 0.87,
+     "separate_process": true
+    }
+   },
+   "verify_mode": "external-proof"
+  },
+  "I5": {
+   "content_commitment_sha256_a_plus_b": "b15aa142b37f8fb4c3bb23cd567b620ecd1743dbb2008ebddfdd23267bf3b625",
+   "A": {
+    "http": 200,
+    "work_id": 1,
+    "credited": true,
+    "settled_macs": 274625,
+    "commitment_echo": "b15aa142b37f8fb4c3bb23cd567b620ecd1743dbb2008ebddfdd23267bf3b625"
+   },
+   "B": {
+    "http": 200,
+    "work_id": 1,
+    "credited": true,
+    "settled_macs": 274625,
+    "commitment_echo": "b15aa142b37f8fb4c3bb23cd567b620ecd1743dbb2008ebddfdd23267bf3b625"
+   },
+   "double_count_observed": true,
+   "performed": true,
+   "outcome": "the SAME (n, a, b) content was credited FULL credit on BOTH nodes: the node-local settled-content registries cannot see each other (T3, live and unblurred)"
+  },
+  "I6": {
+   "parent_on_A": {
+    "work_id": 2,
+    "verified": true,
+    "settle_s": 1.449,
+    "parent_cid": "e38c9141db18fc43b68dab69f4904d1aa59a07cb6c45906586088146b3e27e99",
+    "batch": "b2 (never submitted to B)"
+   },
+   "child": {
+    "worker": {
+     "worker_pid": 7860,
+     "gemm_us": 30187,
+     "prove_us": 688048,
+     "proof_wire_bytes": 2429,
+     "wall_s": 1.385,
+     "separate_process": true
+    },
+    "chain_a_op": "relu"
+   },
+   "partition": {
+    "severed_for_s": 40.1,
+    "how": "ip link set vB0 down (outer namespace); the node's own end vB loses carrier",
+    "state_after_sever": {
+     "inner_link": "6: vB@if5: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc noqueue state LOWERLAYERDOWN mode DEFAULT group default qlen 1000",
+     "inner_routes": [
+      "10.0.0.0/24 dev vB proto kernel scope link src 10.0.0.3 linkdown"
+     ],
+     "outer_link": "5: vB0@if6: <BROADCAST,MULTICAST> mtu 1500 qdisc noqueue master br0 state DOWN mode DEFAULT group default qlen 1000"
+    },
+    "state_after_heal": {
+     "inner_link": "6: vB@if5: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000"
+    },
+    "outer_to_B_api_probes": [
+     {
+      "t_after_sever_s": 0.0,
+      "status": null,
+      "error": "URLError: <urlopen error timed out>",
+      "took_s": 4.0
+     },
+     {
+      "t_after_sever_s": 6.1,
+      "status": null,
+      "error": "URLError: <urlopen error timed out>",
+      "took_s": 4.0
+     },
+     {
+      "t_after_sever_s": 12.1,
+      "status": null,
+      "error": "URLError: <urlopen error timed out>",
+      "took_s": 4.0
+     },
+     {
+      "t_after_sever_s": 18.1,
+      "status": null,
+      "error": "URLError: <urlopen error timed out>",
+      "took_s": 4.0
+     },
+     {
+      "t_after_sever_s": 24.1,
+      "status": null,
+      "error": "URLError: <urlopen error timed out>",
+      "took_s": 4.0
+     }
+    ],
+    "B_api_unreachable": true,
+    "cross_stack_probes_during_partition": {
+     "from_A_stack_to_B_api": "TimeoutError: timed out",
+     "from_B_stack_to_seed_p2p": "OSError: [Errno 113] No route to host"
+    },
+    "seed_peers_before": 3,
+    "B_peers_before": 1,
+    "seed_peers_during": 3,
+    "B_logged_peer_LEFT_before_heal": false,
+    "seed_logged_peer_LEFT_before_heal": false
+   },
+   "child_edge_on_B": {
+    "submitted": "after the heal (B's API was unreachable while severed)",
+    "http": 400,
+    "error": "chain_a edge REJECTED: field 'a' does not re-derive as op(parent's verified result) [UNKNOWN_PARENT]",
+    "work_id": null
+   },
+   "unknown_parent_on_B": true,
+   "child_edge_on_A_control": {
+    "http": 200,
+    "work_id": 3,
+    "error": null,
+    "verified": true,
+    "settle_s": 0.768
+   },
+   "post_heal": {
+    "observed_s": 74.1,
+    "events_first_seen_after_heal_s": {
+     "B": {
+      "peer_LEFT": 2.0,
+      "reconnect_attempt": 32.0,
+      "reconnected_to_seed": 32.0
+     },
+     "A": {
+      "rate_exceeded_ban": 2.0,
+      "peer_LEFT": 2.0,
+      "banned_refused": 32.0,
+      "peer_JOINED": 62.1
+     }
+    },
+    "timeline": [
+     {
+      "t_after_heal_s": 2.0,
+      "node": "B",
+      "event": "peer_LEFT",
+      "count_so_far": 1
+     },
+     {
+      "t_after_heal_s": 2.0,
+      "node": "A",
+      "event": "rate_exceeded_ban",
+      "count_so_far": 1
+     },
+     {
+      "t_after_heal_s": 2.0,
+      "node": "A",
+      "event": "peer_LEFT",
+      "count_so_far": 1
+     },
+     {
+      "t_after_heal_s": 32.0,
+      "node": "B",
+      "event": "reconnect_attempt",
+      "count_so_far": 1
+     },
+     {
+      "t_after_heal_s": 32.0,
+      "node": "B",
+      "event": "reconnected_to_seed",
+      "count_so_far": 1
+     },
+     {
+      "t_after_heal_s": 32.0,
+      "node": "A",
+      "event": "banned_refused",
+      "count_so_far": 1
+     },
+     {
+      "t_after_heal_s": 62.1,
+      "node": "A",
+      "event": "peer_JOINED",
+      "count_so_far": 1
+     }
+    ],
+    "seed_peers_over_time": [
+     {
+      "t_after_heal_s": 0.0,
+      "peers": 3
+     },
+     {
+      "t_after_heal_s": 2.0,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 4.0,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 6.0,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 8.0,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 10.0,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 12.0,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 14.0,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 16.0,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 18.0,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 20.0,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 22.0,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 24.0,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 26.0,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 28.0,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 30.0,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 32.0,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 34.0,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 36.0,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 38.0,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 40.0,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 42.1,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 44.1,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 46.1,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 48.1,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 50.1,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 52.1,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 54.1,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 56.1,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 58.1,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 60.1,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 62.1,
+      "peers": 2
+     },
+     {
+      "t_after_heal_s": 64.1,
+      "peers": 3
+     },
+     {
+      "t_after_heal_s": 66.1,
+      "peers": 3
+     },
+     {
+      "t_after_heal_s": 68.1,
+      "peers": 3
+     },
+     {
+      "t_after_heal_s": 70.1,
+      "peers": 3
+     },
+     {
+      "t_after_heal_s": 72.1,
+      "peers": 3
+     },
+     {
+      "t_after_heal_s": 74.1,
+      "peers": 3
+     }
+    ],
+    "B_peers_over_time": [
+     {
+      "t_after_heal_s": 0.0,
+      "peers": 1
+     },
+     {
+      "t_after_heal_s": 2.0,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 4.0,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 6.0,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 8.0,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 10.0,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 12.0,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 14.0,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 16.0,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 18.0,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 20.0,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 22.0,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 24.0,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 26.0,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 28.0,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 30.0,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 32.0,
+      "peers": 1
+     },
+     {
+      "t_after_heal_s": 34.0,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 36.0,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 38.0,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 40.0,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 42.1,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 44.1,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 46.1,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 48.1,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 50.1,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 52.1,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 54.1,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 56.1,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 58.1,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 60.1,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 62.1,
+      "peers": 0
+     },
+     {
+      "t_after_heal_s": 64.1,
+      "peers": 1
+     },
+     {
+      "t_after_heal_s": 66.1,
+      "peers": 1
+     },
+     {
+      "t_after_heal_s": 68.1,
+      "peers": 1
+     },
+     {
+      "t_after_heal_s": 70.1,
+      "peers": 1
+     },
+     {
+      "t_after_heal_s": 72.1,
+      "peers": 1
+     },
+     {
+      "t_after_heal_s": 74.1,
+      "peers": 1
+     }
+    ],
+    "peering_restored": true,
+    "lines": {
+     "B": {
+      "reconnect": [
+       "[reconnect] no peers \u2014 attempting reconnect to seed...",
+       "[reconnect] SUCCESS \u2014 reconnected to seed",
+       "[reconnect] no peers \u2014 attempting reconnect to seed...",
+       "[reconnect] SUCCESS \u2014 reconnected to seed"
+      ],
+      "peer_LEFT": [
+       "[committee] peer LEFT: weight 0 removed, fleet total=100000",
+       "[committee] peer LEFT: weight 0 removed, fleet total=100030"
+      ]
+     },
+     "A": {
+      "ban": [
+       "[sec] fd=6 rate exceeded \u2014 ip banned, closing",
+       "[sec] banned peer connection refused (ip=0a000003)"
+      ],
+      "joined_left": [
+       "[committee] peer LEFT: weight 30 removed, fleet total=100060",
+       "[committee] peer JOINED: fd=6 weight=30, fleet total=100090"
+      ]
+     }
+    },
+    "B_redialed_seed": true,
+    "peering_restored_after_heal_s": 64.1,
+    "last_deviation_after_heal_s": 62.1
+   }
+  },
+  "I7": {
+   "netem": {
+    "http": 200,
+    "work_id": 1,
+    "submit_s": 8.515,
+    "poll_s": 2.957,
+    "submit_to_settled_s": 11.474,
+    "result_polls": 1,
+    "status": "DONE",
+    "verified": true,
+    "settled_macs": 274625,
+    "qdisc": {
+     "outer_end": "qdisc netem 800b: root refcnt 2 limit 1000 delay 50ms loss 10%\\",
+     "node_end": "qdisc netem 800c: root refcnt 2 limit 1000 delay 50ms loss 10%\\"
+    },
+    "batch": "b0",
+    "poll_interval_s": 0.25
+   },
+   "clean": {
+    "http": 200,
+    "work_id": 2,
+    "submit_s": 0.008,
+    "poll_s": 1.413,
+    "submit_to_settled_s": 1.423,
+    "result_polls": 4,
+    "status": "DONE",
+    "verified": true,
+    "settled_macs": 274625,
+    "qdisc": {
+     "outer_end": "qdisc noqueue 0: root refcnt 2 \\",
+     "node_end": "qdisc noqueue 0: root refcnt 2 \\"
+    },
+    "batch": "b1",
+    "poll_interval_s": 0.25
+   },
+   "netem_removed_after": {
+    "outer_end": "qdisc noqueue 0: root refcnt 2 \\",
+    "node_end": "qdisc noqueue 0: root refcnt 2 \\"
+   },
+   "ratio_netem_over_clean": 8.06
+  },
+  "I8": {
+   "first_claim": {
+    "http": 200,
+    "work_id": 1,
+    "verified": true,
+    "settle_s": 1.456,
+    "credit": {
+     "verified_done": true,
+     "settled_macs": 274625,
+     "settle_lines": [
+      "274625"
+     ],
+     "credited": true
+    }
+   },
+   "restart": {
+    "killed_node_pid": 7802,
+    "signal": "SIGTERM (node process only)",
+    "holder_pid": 7776,
+    "holder_survived": true,
+    "new_node_pid": 7993,
+    "same_netns": true,
+    "same_mntns": true,
+    "netns_id": "net:[4026532671]",
+    "data_dir": "/tmp/hsma_isolated/node_D",
+    "api_up_after_s": 1.0,
+    "api_key_sha256_prefix_after_restart": "ce4264a4",
+    "old_key_still_valid": true,
+    "old_key_probe_http": 200
+   },
+   "resubmission": {
+    "http": 200,
+    "error": null,
+    "work_id": 1,
+    "status": "DONE",
+    "verified": true,
+    "settle_s": 1.267,
+    "credit": {
+     "verified_done": true,
+     "settled_macs": 274625,
+     "settle_lines": [
+      "274625"
+     ],
+     "credited": true
+    },
+    "key_used": "old (persisted api_keys.txt)"
+   },
+   "credited_again": true,
+   "outcome": "the restarted node credited the SAME content AGAIN (the settled-content registry is process-persistent only: a restart forgets what was settled)",
+   "re_peer": {
+    "D_log_lines": [
+     "[peer] connected to seed"
+    ],
+    "D_peer_LEFT_lines": [],
+    "seed_side": {
+     "seed_events_in_order_after_kill": [
+      "LEFT",
+      "JOINED"
+     ],
+     "last_event": "JOINED",
+     "lines": [
+      "[committee] peer LEFT: weight 30 removed, fleet total=100060",
+      "[committee] peer JOINED: fd=8 weight=30, fleet total=100090"
+     ]
+    },
+    "seed_kept_restarted_session": true,
+    "seed_peers_api": 3,
+    "re_peered": true,
+    "note": "re_peered reflects D's own 'connected to seed' line (TCP + accept on the seed); seed_kept_restarted_session says whether the seed kept that session (its last event after the kill)"
+   },
+   "same_namespaces": true
+  },
+  "I9": {
+   "http": 200,
+   "error": null,
+   "work_id": 2,
+   "claim_status": "FAILED",
+   "claim_verified": false,
+   "def432_log_lines": [
+    "[work] work_id 2: PROOF PARSE REFUSED (transcript rounds inconsistent with the declared shape (DEF-432)) \u2014 FAILED, nothing settles"
+   ],
+   "B_alive_after": true,
+   "attack": "tnv = 0xFFFFFFFF (the ~687 GB allocation blob) with fresh content b2"
+  },
+  "I10": {
+   "survivors": [],
+   "killed": [
+    {
+     "node": "A",
+     "pid": 7746,
+     "role": "holder"
+    },
+    {
+     "node": "A",
+     "pid": 7786,
+     "role": "node"
+    },
+    {
+     "node": "B",
+     "pid": 7756,
+     "role": "holder"
+    },
+    {
+     "node": "B",
+     "pid": 7796,
+     "role": "node"
+    },
+    {
+     "node": "C",
+     "pid": 7766,
+     "role": "holder"
+    },
+    {
+     "node": "C",
+     "pid": 7799,
+     "role": "node"
+    },
+    {
+     "node": "D",
+     "pid": 7776,
+     "role": "holder"
+    },
+    {
+     "node": "D",
+     "pid": 7802,
+     "role": "node"
+    },
+    {
+     "node": "D",
+     "pid": 7993,
+     "role": "node"
+    }
+   ],
+   "outer_links_after": [
+    "lo"
+   ],
+   "veth_or_bridge_remaining": [],
+   "bridge_deleted": true,
+   "errors": [],
+   "tracked_pids": 9
+  }
+ },
+ "findings": [
+  "I5 double-count: the SAME (n, a, b) content was credited FULL credit (274625 MACs) on A AND on B - the settled-content registries are node-local and cannot see each other (the known T3 open problem, now measured across two kernel-isolated stacks).",
+  "I6 partition recovery: during the 40s sever the node process on B had NOT logged 'peer LEFT' before the heal (the seed: had not); at the heal B's queued messages reached the seed as a burst, the seed's per-peer rate limiter (PEER_MSGS_PER_SEC=20, PEER_BAN_SECS=60, peersec.hpp) banned 10.0.0.3 and closed the session, and B's 'reconnected to seed' line was written while the seed was still refusing the banned address. See I6.post_heal.timeline.",
+  "I6 post-heal: peering between the seed and B was restored 64.1s after the heal and stayed at the baseline (3 peers on the seed, 1 on B) for the 10s check; the last deviation from the baseline was at 62.1s (seed peers [2, 3], B peers [0, 1]).",
+  "I8 restart-safe registry: NOT restart-safe - after the node PROCESS was killed and restarted in the same namespaces and data dir, the SAME content was admitted and credited FULL credit again (the settled-content registry is process-persistent only; only api_keys.txt persisted on the private tmpfs)."
+ ],
+ "verdict": "P18 KERNEL-ISOLATED FLEET REHEARSAL VERIFIED on ONE kernel: four nodes in separate network + mount namespaces (own loopbacks, own routing tables, private tmpfs, separate keys and registries) formed a fleet across stacks; the split settled on an isolated node with zero recompute; the cross-node double-count was measured live (double-count observed: true); a real link-down partition made B unreachable and its registry node-local boundary held (400 UNKNOWN_PARENT); a netem-impaired link still settled; a crashed node restarted in the same namespaces and its registry outcome was measured; the parser attack was refused; cleanup left nothing behind. This is NOT a second physical machine.",
+ "honest_scope": {
+  "what_this_is": "ONE Linux kernel: four node processes each in its own NETWORK namespace (own loopback, own routing table, own veth end) and own MOUNT namespace (private tmpfs for keys and data), with separate API keys and separate in-memory registries, connected only through veth links on a virtual bridge; real link-down partitions and real netem impairment applied from OUTSIDE the node's namespace",
+  "what_this_is_NOT": "a second physical machine: the kernel, the RAM, the scheduler and the 2 CPUs are shared; one operator (this script) launches and observes everything; the node processes share the outer user namespace (see isolation_model.user_namespace_note); no adversarial infrastructure beyond the impairments applied here",
+  "open_items": [
+   "the two-PHYSICAL-machine run",
+   "cross-node once-only settlement (T3) - measured here, double-count observed: true",
+   "the independent review"
+  ],
+  "restart_safe_registry_measured": "the restarted node credited the SAME content AGAIN (the settled-content registry is process-persistent only: a restart forgets what was settled)",
+  "api_key": "REDACTED (policy: never stored or logged; only sha256 prefixes are recorded)"
+ },
+ "timing": {
+  "total_s": 153.9,
+  "steps": [
+   {
+    "t_s": 0.0,
+    "title": "[1] outer namespace + bridge + four namespace-isolated nodes (seed first)"
+   },
+   {
+    "t_s": 8.3,
+    "title": "[I1] isolation evidence (collected from inside every namespace)"
+   },
+   {
+    "t_s": 9.7,
+    "title": "[I2] private state: private tmpfs, marker invisibility, distinct keys"
+   },
+   {
+    "t_s": 9.8,
+    "title": "[I3] peering across stacks: B, C, D -> the seed at 10.0.0.2"
+   },
+   {
+    "t_s": 9.8,
+    "title": "[W] the workload: the trained layer (imported law) + three real digit batches"
+   },
+   {
+    "t_s": 10.1,
+    "title": "[I4/I5] the split on isolated node B; the SAME content on A (double-count, measured)"
+   },
+   {
+    "t_s": 13.5,
+    "title": "[I6] partition: sever B's link for 40s from OUTSIDE its namespace"
+   },
+   {
+    "t_s": 131.4,
+    "title": "[I7] degraded link: netem delay 50ms loss 10% on C's link (both ends), then clean"
+   },
+   {
+    "t_s": 144.3,
+    "title": "[I8] crash + restart: kill D's node PROCESS, restart in the SAME namespaces and data dir"
+   },
+   {
+    "t_s": 150.1,
+    "title": "[I9] the parser attack against isolated node B (DEF-432)"
+   }
+  ]
+ },
+ "provenance": {
+  "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
+  "git_commit": "317f99a14eba",
+  "git_commit_full": "317f99a14eba881e92e9548498da48a99a5da631",
+  "git_dirty": false,
+  "git_dirty_files": [],
+  "git_dirty_allowed": false,
+  "build_type": "MinSizeRel",
+  "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
+  "node_binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node",
+  "node_binary_sha256": "2981edf4f52077b33be6b498e5d0055617c825f8553d544c259f02c85a07dec2",
+  "node_cmd": "HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node <port> <flags> \u2014 four namespace-isolated nodes (unshare -Urn -m each, own loopback + veth on a bridge): A 10.0.0.2:32233 seed strict+exact, B 10.0.0.3:32234 strict+exact external-proof --seed 10.0.0.2:32233, C 10.0.0.4:32235 open exact --queue-cap 1 --seed, D 10.0.0.5:32236 strict+exact --seed",
+  "experiment_cmd": "fleet_isolated_rehearsal.py --node-bin /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node --worker-bin /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/claim_worker --repo ../.. --receipt /tmp/p18_receipts/receipt_fleet_isolated.json --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node <port> <flags> \u2014 four namespace-isolated nodes (unshare -Urn -m each, own loopback + veth on a bridge): A 10.0.0.2:32233 seed strict+exact, B 10.0.0.3:32234 strict+exact external-proof --seed 10.0.0.2:32233, C 10.0.0.4:32235 open exact --queue-cap 1 --seed, D 10.0.0.5:32236 strict+exact --seed",
+  "host": {
+   "arch": "x86_64",
+   "cpus": 2,
+   "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
+   "python": "3.12.16"
+  },
+  "generated_at_utc": "2026-12-29T15:13:27Z"
+ }
+}

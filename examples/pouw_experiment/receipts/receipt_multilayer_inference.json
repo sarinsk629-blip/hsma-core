@@ -1,0 +1,137 @@
+{
+ "experiment": "hsma_p18_multilayer_inference",
+ "timestamp_utc": "2026-12-29T14:46:15Z",
+ "node": "http://localhost:33233",
+ "software_commit": "317f99a14eba",
+ "policy": "strict; shape law exact; recompute mode",
+ "milestone": "P18 (the external audit's first priority): a GENUINE multi-layer model inference \u2014 trained W1, a real per-sample LayerNorm hop with gamma/beta BOUND to the model commitment, trained W2, a final readout \u2014 every op consuming the preceding layer's NODE-VERIFIED output, the final logits checked against an independent integer oracle",
+ "model": {
+  "architecture": "z1 = W1 x (65 -> 65, bias folded); h1 = LayerNorm_sample(z1) * gamma + beta (per SAMPLE over the 65 features \u2014 the conventional LayerNorm axis); logits = W2 h1 (10 classes)",
+  "training_law": "numpy SGD, seed 42, 120 epochs (float training is LOCAL CONTEXT only)",
+  "float_test_accuracy": 0.9577777777777777,
+  "integer_law_test_accuracy": 0.9577777777777777,
+  "gamma_range": [
+   1.0009765625,
+   1.267242431640625
+  ],
+  "beta_absmax": 0.01318359375,
+  "model_cid_v2": "ef81769e30b21045dbae34da12e8e81225a37230c13447aa24485d9aecad51c1",
+  "model_cid_v1_same_weights": "d07d1e8e6e0bf1856d272a391d05e208c703f4f17a0db60e02a52436834c80e1",
+  "readout_model_cid": "519e96e41bf1d223d8afa05485af249a077e0fa1d9b2b0567231db0105d98015"
+ },
+ "chain": [
+  "L1 = W1 x Xa^T (claim 1: model-bound v2 + provenanced; node-verified)",
+  "H1 = affine LN_sample(L1) with the MODEL's gamma/beta (node-committed at settlement; the client's exact-integer mirror bytes must equal the node's)",
+  "LG = W2 x H1 (claim 2: chain_b_parent = cid(L1), chain_b_op = layernorm_sample_affine, rows_m = 10 \u2014 node-enforced)"
+ ],
+ "claims": {
+  "layer1_L1": {
+   "work_id": 1,
+   "verified": true,
+   "mirror": "4225/4225"
+  },
+  "readout_LG": {
+   "work_id": 2,
+   "http": 200,
+   "verified": true,
+   "final_logits_vs_oracle": "4225/4225",
+   "zero_tail_rows": true
+  }
+ },
+ "final_output": {
+  "node_logits_equal_independent_oracle": true,
+  "batch_accuracy_node_verified": 0.9538461538461539,
+  "batch_accuracy_oracle": 0.9538461538461539,
+  "batch_size": 65,
+  "oracle": "pure-Python integer forward from the RAW inputs (integer GEMM mod p, LN law with math.isqrt, affine law, integer GEMM mod p)"
+ },
+ "probes": {
+  "P-a perturbed H1": {
+   "http": 400,
+   "expected": "MISMATCH",
+   "rejected": true,
+   "error": "chain_b edge REJECTED: field 'b' does not re-derive as op(parent's verified result) [MISMATCH]"
+  },
+  "P-b affine-free bytes declared affine": {
+   "http": 400,
+   "expected": "MISMATCH",
+   "rejected": true,
+   "error": "chain_b edge REJECTED: field 'b' does not re-derive as op(parent's verified result) [MISMATCH]"
+  },
+  "P-c row-wise (batch-axis) bytes declared per-sample": {
+   "http": 400,
+   "expected": "MISMATCH",
+   "rejected": true,
+   "error": "chain_b edge REJECTED: field 'b' does not re-derive as op(parent's verified result) [MISMATCH]"
+  },
+  "P-d tampered gamma (2x)": {
+   "http": 400,
+   "expected": "MISMATCH",
+   "rejected": true,
+   "error": "chain_b edge REJECTED: field 'b' does not re-derive as op(parent's verified result) [MISMATCH]"
+  },
+  "P-e affine op vs affine-free parent": {
+   "http": 400,
+   "expected": "AFFINE_UNBOUND",
+   "rejected": true,
+   "error": "chain_b edge REJECTED: field 'b' does not re-derive as op(parent's verified result) [AFFINE_UNBOUND]"
+  }
+ },
+ "gates": [
+  {
+   "gate": "G1 the model's gamma/beta are BOUND to the model commitment (v2 cid; the affine-free registration of the same weights is a DIFFERENT model)",
+   "pass": true
+  },
+  {
+   "gate": "G2 layer 1 verified against the integer GEMM oracle (4225/4225)",
+   "pass": true
+  },
+  {
+   "gate": "G3 the client's affine-LN hop over the verified L1 agrees across two independent root algorithms (Newton == isqrt) and no column is degenerate",
+   "pass": true
+  },
+  {
+   "gate": "G4 the readout consumed H1 through the node-enforced chain edge (chain_b_op = layernorm_sample_affine, rows_m = 10)",
+   "pass": true
+  },
+  {
+   "gate": "G5 the FINAL node-verified logits equal the independent integer oracle (4225/4225) and the padded rows are zero",
+   "pass": true
+  },
+  {
+   "gate": "G6 the five probes are refused with the named status (perturbed H1, stage confusion, AXIS confusion, tampered gamma, affine-free parent)",
+   "pass": true
+  }
+ ],
+ "verdict": "P18 VERIFIED: a trained two-layer model with a per-sample LayerNorm whose gamma/beta ride the model commitment runs as a node-enforced claim chain; the final node-verified logits equal the independent integer oracle and every probe (perturbation, stage/axis confusion, tampered gamma, affine-free parent) is refused with a named status.",
+ "honest_scope": {
+  "what_this_proves": "a conventional multi-layer inference (linear -> per-sample LayerNorm with model-bound affine parameters -> linear readout) is a chain-enforced computation on the node, with the FINAL output verified against an independent oracle",
+  "what_this_does_NOT_prove": "a transformer (GELU/RMSNorm/rotary remain open, each to state its integer law first); cross-node once-only settlement; a restart-safe registry; model quality beyond the digits dataset",
+  "scope": "ONE solo node, strict policy, recompute mode, one 65-sample batch",
+  "api_key": "REDACTED (policy: never stored or logged)"
+ },
+ "timing": {
+  "total_s": 71.6
+ },
+ "provenance": {
+  "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
+  "git_commit": "317f99a14eba",
+  "git_commit_full": "317f99a14eba881e92e9548498da48a99a5da631",
+  "git_dirty": false,
+  "git_dirty_files": [],
+  "git_dirty_allowed": false,
+  "build_type": "MinSizeRel",
+  "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
+  "node_binary": "../../build/epoch_node",
+  "node_binary_sha256": "2981edf4f52077b33be6b498e5d0055617c825f8553d544c259f02c85a07dec2",
+  "node_cmd": "HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
+  "experiment_cmd": "multilayer_inference_experiment.py --node http://localhost:33233 --node-log /tmp/hsma_p18_node/node.log --receipt /tmp/p18_receipts/receipt_multilayer_inference.json --repo ../.. --node-bin ../../build/epoch_node --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
+  "host": {
+   "arch": "x86_64",
+   "cpus": 2,
+   "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
+   "python": "3.12.16"
+  },
+  "generated_at_utc": "2026-12-29T14:46:15Z"
+ }
+}

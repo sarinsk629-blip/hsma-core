@@ -1,8 +1,8 @@
 {
  "experiment": "hsma_p14_attention_path",
- "timestamp_utc": "2026-12-28T14:12:29Z",
+ "timestamp_utc": "2026-12-29T15:10:07Z",
  "node": "http://localhost:33233",
- "software_commit": "0a4a5ff923c7",
+ "software_commit": "317f99a14eba",
  "policy": "strict (--demand-policy strict); shape law exact (full-shape claims here)",
  "milestone": "P14: the ATTENTION GEMMs AND the softmax hop ride the external claim path with node-enforced derivation edges \u2014 the P13 client-pinned softmax hop (residual #6) is CLOSED node-side by DEF-431 (the certified quantized-softmax law, stated per Q7's law-first rule, pinned in conformance test_step78)",
  "graph": {
@@ -234,27 +234,27 @@
   "api_key": "REDACTED (policy: never stored or logged)"
  },
  "timing": {
-  "total_s": 226.5
+  "total_s": 226.4
  },
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "0a4a5ff923c7",
-  "git_commit_full": "0a4a5ff923c73acc3ac7347a3bdc471c9fd2b6f5",
+  "git_commit": "317f99a14eba",
+  "git_commit_full": "317f99a14eba881e92e9548498da48a99a5da631",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
   "build_type": "MinSizeRel",
   "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
-  "node_binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node",
-  "node_binary_sha256": "e16dac38b3011b43cdfd44e172d47e9ae62a9ff2d6c58449bbb5625d8014c5b6",
+  "node_binary": "../../build/epoch_node",
+  "node_binary_sha256": "2981edf4f52077b33be6b498e5d0055617c825f8553d544c259f02c85a07dec2",
   "node_cmd": "HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
-  "experiment_cmd": "attention_experiment.py --repo /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core --node http://localhost:33233 --node-bin /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact --receipt receipts/receipt_attention_path.json",
+  "experiment_cmd": "attention_experiment.py --node http://localhost:33233 --node-log /tmp/hsma_p18_node/node.log --receipt /tmp/p18_receipts/receipt_attention_path.json --repo ../.. --node-bin ../../build/epoch_node --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
   "host": {
    "arch": "x86_64",
    "cpus": 2,
-   "kernel": "5.10.134-013.15.kangaroo.al8.x86_64",
+   "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2026-12-28T14:12:29Z"
+  "generated_at_utc": "2026-12-29T15:10:07Z"
  }
 }
