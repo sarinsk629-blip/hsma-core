@@ -88,13 +88,14 @@ def pid_alive(pid):
 class IsolatedNode:
     """One fleet member: its holder, its veth pair, its private tmpfs dir."""
 
-    def __init__(self, name, ip, port, xport, flags, cpu=None):
+    def __init__(self, name, ip, port, xport, flags, cpu=None, tmpfs_size=None):
         self.name = name
         self.ip = ip
         self.port = port
         self.xport = xport          # explorer API = node port + 1000
         self.flags = flags
         self.cpu = cpu              # None = unpinned
+        self.tmpfs_size = tmpfs_size   # e.g. "16k": a SMALL private disk (the disk-full experiment)
         self.veth = f"v{name}"          # the node's end (inside its netns)
         self.veth_outer = f"v{name}0"   # the bridge end (outer netns)
         self.datadir = f"/tmp/hsma_isolated/node_{name}"   # on the PRIVATE tmpfs
@@ -163,7 +164,8 @@ class NetnsFleet:
         self.ns(node, "ip", "addr", "add", f"{node.ip}/{self.prefix}", "dev", node.veth)
         self.ns(node, "ip", "link", "set", node.veth, "up")
         # the PRIVATE tmpfs: mounted over /tmp inside the holder's mount namespace
-        self.ns(node, "mount", "-t", "tmpfs", "tmpfs", "/tmp", mount_ns=True)
+        mount_cmd = ["mount", "-t", "tmpfs"] + (["-o", f"size={node.tmpfs_size}"] if node.tmpfs_size else []) + ["tmpfs", "/tmp"]
+        self.ns(node, *mount_cmd, mount_ns=True)
         self.ns(node, "mkdir", "-p", node.datadir, mount_ns=True)
         self.nodes[node.name] = node
         return node

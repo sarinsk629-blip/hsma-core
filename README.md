@@ -14,21 +14,21 @@ and entire epochs compress into a 5,488-byte recursive proof —
 ## ✅ THE VERIFICATION GATE
 
 [![CI Gate](https://img.shields.io/github/actions/workflow/status/sarinsk629-blip/hsma-core/gate.yml?style=for-the-badge&label=CI%20GATE&logo=githubactions&logoColor=white)](https://github.com/sarinsk629-blip/hsma-core/actions/workflows/gate.yml)
-[![Gate](https://img.shields.io/badge/GATE-79%2F79%20PASSING-brightgreen?style=for-the-badge)](https://github.com/sarinsk629-blip/hsma-core/actions/workflows/gate.yml)
+[![Gate](https://img.shields.io/badge/GATE-83%2F83%20PASSING-brightgreen?style=for-the-badge)](https://github.com/sarinsk629-blip/hsma-core/actions/workflows/gate.yml)
 
 *Every push runs the full gate: a clean-first build, the canonical-at-rest and ALL-OK
-diagnostics, and the complete 81-test conformance suite. Green means it ran on this exact commit.*
+diagnostics, and the complete 83-test conformance suite. Green means it ran on this exact commit.*
 
 <br>
 
-[![Decisions](https://img.shields.io/badge/decisions-175-blue?style=for-the-badge)](docs/DECISIONS.md)
+[![Decisions](https://img.shields.io/badge/decisions-179-blue?style=for-the-badge)](docs/DECISIONS.md)
 [![Defects Owned](https://img.shields.io/badge/defects_owned-135-red?style=for-the-badge)](docs/DECISIONS.md)
-[![Laws](https://img.shields.io/badge/laws-238-orange?style=for-the-badge)](docs/DECISIONS.md)
+[![Laws](https://img.shields.io/badge/laws-242-orange?style=for-the-badge)](docs/DECISIONS.md)
 [![Headers](https://img.shields.io/badge/headers-72-blueviolet?style=for-the-badge)]
 [![π_E](https://img.shields.io/badge/π_E-5,488B_tau_free_measured-brightgreen?style=for-the-badge)]
 [![License](https://img.shields.io/badge/license-MIT-green?style=for-the-badge)]
 
-**Built by one person. 140 defects owned. Zero hiding.**
+**Built by one person. 144 defects owned. Zero hiding.**
 
 > **NUMERICAL QUALIFICATION — read this before any accuracy or economics number.** Every nonlinear hop below is an EXACT INTEGER LAW (float-free, DEC-090). Its output equals the float reference to within **≤ 1 LSB** (LayerNorm/RMSNorm: 1/2^15 of unit scale; GELU: ≤ 0.75 LSB; softmax: the 2^15-scaled rounding) **ONLY inside its certified domain** — row/column inputs |s| < 2^32 for the norms, |s| < 2^28 for the GELU, integer logits with the table ending 64 nats below the maximum for the attention softmax. Outside the domain an op emits its NAMED DEGENERATE marker (an all-zero row/column), never an approximation; a client must assert the domain before consuming a derivation. The attention law's resolution is ONE NAT by construction. The models are quantization-aware-trained under these exact laws (CA-R415), so a verified result is the exact integer forward pass of the trained model — and every accuracy figure on this page is LOCAL CONTEXT (a small digits model), not a benchmark of any commercial model.
 
@@ -67,7 +67,7 @@ cd hsma-core
 ```
 → golden headers generated (determinism-proven: two-run byte-identical)
 → clean-first parallel build · diag5 canonical-at-rest · diag6 ALL-OK
-→ 81-test conformance suite (parallel, per-test timeout nets) — GATE GREEN
+→ 83-test conformance suite (parallel, per-test timeout nets) — GATE GREEN
 ```
 
 > If the gate runs GREEN on your machine, star the repo — that is how independent research gets seen.
@@ -108,6 +108,9 @@ This is deliberately NOT an FP16/FP32 GPU benchmark and must never be read as on
 | **tanh-GELU / RMSNorm / rotary** | **DEF-438** | exact integer laws (deviation ≤ 0.75 LSB from float64 inside the certified domain; a named DEGENERATE marker outside it) on the ROW or the SAMPLE axis; rotary positions from certified tables; all re-derived BY THE NODE from the verified parent |
 | **Attention softmax + residual** | **DEF-438** | softmax(⌊S/2^32⌋) + I: the certified DEF-431 law over INTEGER logits (one nat of resolution BY LAW) with the identity residual as a unary op |
 | **A transformer block, trained under the laws** | **DEF-438 / CA-R415** | embedding → Q/K → rotary → scores → softmax+I → RMSNorm(γ1,β1) → GELU MLP → RMSNorm(γ2,β2) → pooling → readout as NINE node-enforced claims on the recompute node AND the external-proof verifier, every result equal to an independent integer oracle; the model is quantization-aware-trained so the verified integer model IS the trained model |
+| **Durable journal, fail-closed** | **DEF-443** | every write/flush/sync checked; the chain advances only after fsync; ONE record per settlement written BEFORE any registry; a failed record refuses credit and poisons the journal; compaction by one atomic snapshot; a full disk measured live |
+| **Signed content decree** | **DEF-445** | the decree's digest covers its content; the settler signs with its committee share; the receiver attributes by one pairing; forged or unsigned decrees are dropped (the suppression attack, measured); peers that reconnect are told |
+| **Challenge law (opt-in)** | **DEF-446** | `--challenge-law sha2`: SHA-256 array commitments instead of the Poseidon sponge (99% of the old verifier cost); the default is bit-identical |
 | **Model side** | **DEF-439** | `model_side` declares which operand the registered model is; binding and provenance are derived under it at admission AND settlement |
 | **Durable registry journal** | **DEF-440** | opt-in `--registry-law journal`: hash-chained records replayed at boot; torn tail truncated and counted; a broken chain refuses to boot; the default stays volatile |
 | **Content decree law** | **DEF-441** | opt-in `--decree-law content`: the content id rides the claim decree, the settling node gossips it, a receiving node marks the content settled-on-a-peer and refuses it (409); the race is measured, not claimed |
@@ -133,11 +136,12 @@ matrices) is the next milestone.
 Every milestone is pinned to its commit and reproducible with one command. Newest first:
 
 <details open>
-<summary><b>Click for the complete milestone evidence table (P5 → P19)</b></summary>
+<summary><b>Click for the complete milestone evidence table (P5 → P20)</b></summary>
 
 | Milestone | Commit | Command | Expected |
 |-----------|--------|---------|----------|
-| **P19** | THIS release | `./scripts/gate.sh` | **the CERTIFIED TRANSFORMER OPS (DEF-438: tanh-GELU, RMSNorm on both axes with model-bound affine, rotary embedding with SHA256-pinned tables, the attention softmax over integer logits + residual) with a model TRAINED UNDER THE LAWS (95.11% exact-integer vs 95.78% float reference) + the model side (DEF-439) + the DURABLE REGISTRY JOURNAL (DEF-440: a SIGKILLed journal-law node refuses the already-settled content and still honours the pre-crash chain parent) + the CONTENT DECREE LAW with its wire sender (DEF-441: a peer's settled content is refused 409 in 1.0 s; the race and the volatile default MEASURED) + the verifier economics (DEF-442 / receipt_verification_economics) — the external audit's P19 priorities 1, 2 and 4 executed behind opt-in default-off flags at the director's direction; two physical machines remain open |
+| **P20** | THIS release | `./scripts/gate.sh` | **A SECURITY-AND-ECONOMICS MILESTONE: the durable journal FAIL-CLOSED (DEF-443: a full disk refuses credit, never acknowledges a settlement without its durable record; one atomic record per settlement; compaction by snapshot; 200,000 records replay in ~270 ms) + the WHOLE-PATH REVIEW's thirteen findings owned (DEF-444: a CRITICAL double-credit under strict policy closed, a rollback deadlock removed, 75% of claim digests no longer fold as zero) + the content decree BOUND, SIGNED and ATTRIBUTED (DEF-445: a forged or unsigned decree cannot suppress legitimate content — measured; store-and-forward; the race detected) + the opt-in sha2 challenge law (DEF-446: verification 329 -> 9.8 ms at n = 65, still slower than recomputation — stated) — the external audit's P20 priorities A, B, C and D |
+| **P19** | `1e5699e` | `git checkout 1e5699e && ./scripts/gate.sh` | **the CERTIFIED TRANSFORMER OPS (DEF-438: tanh-GELU, RMSNorm on both axes with model-bound affine, rotary embedding with SHA256-pinned tables, the attention softmax over integer logits + residual) with a model TRAINED UNDER THE LAWS (95.11% exact-integer vs 95.78% float reference) + the model side (DEF-439) + the DURABLE REGISTRY JOURNAL (DEF-440: a SIGKILLed journal-law node refuses the already-settled content and still honours the pre-crash chain parent) + the CONTENT DECREE LAW with its wire sender (DEF-441: a peer's settled content is refused 409 in 1.0 s; the race and the volatile default MEASURED) + the verifier economics (DEF-442 / receipt_verification_economics) — the external audit's P19 priorities 1, 2 and 4 executed behind opt-in default-off flags at the director's direction; two physical machines remain open |
 | **P18** | `317f99a` | `git checkout 317f99a && ./scripts/gate.sh` | **the per-sample LayerNorm + gamma/beta bound to the model commitment + THE AXIS LAW (DEF-435) + five owned defects (DEF-436) + the trained multi-layer inference whose final logits equal an independent oracle + the namespace-isolated fleet** — the external audit's P18 priorities executed, on a finding the audits did not make: the earlier LayerNorm hop normalized each feature across the BATCH (the right formula on the wrong axis for a model) |
 | **P17** | `9eee254` | `git checkout 9eee254 && ./scripts/gate.sh` | **the LayerNorm-consuming chain + the reproducible numerical survey + the named degenerate status + the formal bounds + the scheduled CI fuzz campaign** — a chain-integrity demonstration of the ROW-WISE op (qualified at P18: batch-axis in the model convention) |
 | **P16** | `5b36688` | `git checkout 5b36688 && ./scripts/gate.sh` | **the LayerNorm CORRECTION (DEF-434 — the external audit's mathematical finding owned) + the receipt-terminology fix + the work-id-after-admission fix + the sanitizer/libFuzzer tooling + the LN numerical-survey artifact + the LN-CONSUMING inference chain** — the v1 normalizer sqrt(SS+n) was missing the per-row division (a custom row normalization, not LayerNorm); v2 restores y_i = delta_i/sqrt(SS/n + eps) exactly (the 2^32-precision integer root), the commitment domain bumped to /v2, the audit's example answered ([10,0,0,0] -> 1.565 = 7/sqrt(20), not 0.875), the float relation MEASURED in a committed reproducible survey (<= 1 LSB over 200 transformer-width rows, seed 7); ProofMetrics carries struct 512 / wire 2429 as two named numbers; the work id allocates only after admission; ASan+UBSan clean + the libFuzzer harness; **78/78 ctest**; receipts: receipt_layernorm_survey.json (the reproducible numerical survey) + receipt_layernorm_chain.json (the LN-CONSUMING inference chain: the node commits layernorm(verified L1), the child consumes it through the chain law, the probes refused) + the worker/verifier receipt regenerated with struct/wire correctly named |
@@ -290,7 +294,7 @@ The exact wire law (tau-free, DEF-404): **π_E = 256·nv + 624 bytes**.
 
 | 📊 | 🐛 | ⚖️ |
 |:---:|:---:|:---:|
-| **175** | **140** | **238** |
+| **179** | **144** | **242** |
 
 <sub>Counted from this tree, reproducibly: entries = `grep -c "^## DEF-" docs/DECISIONS.md` + `grep -c "^## DEC-" docs/DECISIONS.md`; owned defects = distinct `DEF-nnn` ids in the register; laws = distinct `CA-Rnnn` ids across `docs/`, `include/`, `conformance/` and `tools/`.</sub>
 | Register Entries | Defects Owned | Laws |
@@ -299,7 +303,7 @@ The exact wire law (tau-free, DEF-404): **π_E = 256·nv + 624 bytes**.
 
 - **An append-only decision ledger** — every supersession chain traceable, zero silent regressions
 - **A bilingual golden-oracle system** — Python computes the truth, C++ reproduces it bit-for-bit, the goldens arbitrate
-- **An adversarial review culture** — 140 owned defects (incl. two independent external audits, each finding fixed in the next milestone), every one with a named fix and a generalizable law
+- **An adversarial review culture** — 144 owned defects (incl. two independent external audits, each finding fixed in the next milestone), every one with a named fix and a generalizable law
 - **A byte-identical refactor discipline** — structure changes require byte-identical output proof
 - **The pre-emit self-check law** — every golden emitter validates every receipt before writing
 - **The domain law** — fe_mul computes a*b mod p, proven by three independent probes
@@ -374,7 +378,7 @@ The external audit's CRITICAL P15 finding, independently confirmed before the fi
 
 | Document | What it is |
 |---|---|
-| [`docs/DECISIONS.md`](docs/DECISIONS.md) | The append-only decision ledger: 175 entries, 140 owned defects, 238 laws |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | The append-only decision ledger: 179 entries, 144 owned defects, 242 laws |
 | [`docs/PROTOCOL_REVIEW_PACKET.md`](docs/PROTOCOL_REVIEW_PACKET.md) | The independent crypto/protocol reviewer's entry point (questions Q1–Q14 open) |
 | [`docs/POUW_THREAT_MODEL.md`](docs/POUW_THREAT_MODEL.md) | Attack surfaces, the honest residuals, the fix evidence |
 | [`docs/POUW_COMPARATIVE_ANALYSIS.md`](docs/POUW_COMPARATIVE_ANALYSIS.md) | Bittensor / Golem / Render / zkML positioned honestly — what is shared, what is distinctive, what is NOT novel |
@@ -406,13 +410,13 @@ hsma-core/
 │   ├── econ/stake.hpp         # the stake + voice law
 │   └── ...                    # fields, curves, hashing, SMT, mempool, consensus
 ├── generated/                 # the golden headers (tracked, determinism-proven)
-├── conformance/               # the conformance programs (81 ctest-registered)
+├── conformance/               # the conformance programs (83 ctest-registered)
 ├── tools/
 │   ├── epoch_node.cpp         # THE unified validator node
 │   ├── claim_worker.cpp       # the independent worker (the CA-R405 split)
 │   └── ...                    # probes, faucets, casts
 ├── scripts/
-│   ├── gate.sh                # THE verification gate (clean-first + diag + 81 tests)
+│   ├── gate.sh                # THE verification gate (clean-first + diag + 83 tests)
 │   ├── gen/                   # the golden-vector emitters
 │   └── check_no_fp.sh         # the float-free lint (DEC-090)
 ├── examples/pouw_experiment/  # the inference experiments + receipts/ (15, provenance-bound)
@@ -449,7 +453,7 @@ MIT
 
 **Built by one person. The Satoshi path: build → publish → verify → wait.**
 
-*175 register entries. 140 defects owned. 238 laws. π_E exists — 5,488 B, measured.*
+*179 register entries. 144 defects owned. 242 laws. π_E exists — 5,488 B, measured.*
 
 # ***Zero hiding.***
 

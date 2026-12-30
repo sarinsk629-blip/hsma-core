@@ -22,6 +22,7 @@
 // bindings, epoch aggregation = P1-18.
 #pragma once
 #include <hsma/sumcheck.hpp>
+#include <cstring>
 #include <hsma/pcs.hpp>
 #include <hsma/pedersen.hpp>
 #include <vector>
@@ -197,6 +198,50 @@ inline void fs_challenges(const fp::fe& comA, const fp::fe& comB,
         poseidon3(dom::Dom::HSM_POUW_v1, comC, s));
 }
 
+// P20 (DEF-446): THE CHALLENGE LAW. The three array commitments exist for two
+// reasons only: the FS challenges must derive from values fixed BEFORE the
+// challenges exist (the grinding kill), and the verifier must recompute them
+// from its own arrays (the split-brain kill). Nothing in the sumcheck's
+// soundness depends on WHICH collision-resistant function computes them.
+//   "sponge" (the DEFAULT, bit-identical to every earlier receipt): a Poseidon
+//            sponge over the array — measured 3 x 106 ms at n = 65, i.e. 99% of
+//            the verifier's cost and 96% of the prover's.
+//   "sha2":  SHA-256("HSM_POUW_COMMIT_v2|" || le32(count) || canonical LE bytes)
+//            mapped into the field by rejection sampling (the decree-map
+//            pattern) — ~1/200 of the cost; a grinding attempt needs a SHA-256
+//            collision. The proof format is unchanged (a commitment is a field
+//            element either way); a prover and a verifier on different laws
+//            disagree on comA and the proof FAILS (fail-closed, never silent).
+inline const char* g_challenge_law = "sponge";
+inline fp::fe commit_sha2(const std::vector<fp::fe>& evals) noexcept {
+    std::vector<std::uint8_t> buf;
+    static constexpr char TAG[] = "HSM_POUW_COMMIT_v2|";
+    buf.reserve(sizeof(TAG) - 1 + 4 + 32 * evals.size());
+    buf.insert(buf.end(), TAG, TAG + sizeof(TAG) - 1);
+    const std::uint32_t cnt = (std::uint32_t)evals.size();
+    for (int k = 0; k < 4; ++k) buf.push_back((std::uint8_t)(cnt >> (8 * k)));
+    for (const auto& e : evals) {
+        std::byte b[32];
+        fp::fe_to_le_bytes(e, b);                     // canonical LE (Montgomery stripped)
+        for (int i = 0; i < 32; ++i) buf.push_back(std::to_integer<std::uint8_t>(b[i]));
+    }
+    for (std::uint64_t nonce = 0;; ++nonce) {
+        std::uint8_t dig[32];
+        std::uint8_t tail[8];
+        for (int k = 0; k < 8; ++k) tail[k] = (std::uint8_t)(nonce >> (8 * k));
+        std::vector<std::uint8_t> msg(buf);
+        msg.insert(msg.end(), tail, tail + 8);
+        digest::sha256(msg.data(), msg.size(), dig);
+        std::byte bb[32];
+        for (int i = 0; i < 32; ++i) bb[i] = std::byte(dig[i]);
+        const auto r = fp::fe_from_le_bytes(bb);
+        if (r.ok) return r.value;
+    }
+}
+inline fp::fe array_commit(const std::vector<fp::fe>& evals) noexcept {
+    return (std::strcmp(g_challenge_law, "sha2") == 0) ? commit_sha2(evals) : pcs::commit(evals);
+}
+
 inline GemmProofV2 prove_gemm_v2(
     const std::vector<fp::fe>& A, const std::vector<fp::fe>& B,
     const std::vector<fp::fe>& C,
@@ -208,9 +253,9 @@ inline GemmProofV2 prove_gemm_v2(
     // returned all-zero proof cannot verify (verify's shape gate rejects).
     if (!shape_ok(rows, cols, inner, A.size(), B.size(), C.size()))
         return GemmProofV2{};
-    P.comA = pcs::commit(A);
-    P.comB = pcs::commit(B);
-    P.comC = pcs::commit(C);
+    P.comA = array_commit(A);
+    P.comB = array_commit(B);
+    P.comC = array_commit(C);
     fs_challenges(P.comA, P.comB, P.comC, rows, cols, inner, P.gamma, P.delta);
     P.claim = claim_from_C(C, rows, cols, P.gamma, P.delta);
     std::vector<fp::fe> a, b, ap, bp;
@@ -234,9 +279,9 @@ inline bool verify_gemm_v2(const GemmProofV2& P,
     if (!shape_ok(P.rows, P.cols, P.inner,
                   A_ref.size(), B_ref.size(), C_delivered.size())) return false;
     // (1) commitment cross-checks - the split-brain kill
-    if (!sc::feq(P.comA, pcs::commit(A_ref)))       return false;
-    if (!sc::feq(P.comB, pcs::commit(B_ref)))       return false;
-    if (!sc::feq(P.comC, pcs::commit(C_delivered))) return false;
+    if (!sc::feq(P.comA, array_commit(A_ref)))       return false;
+    if (!sc::feq(P.comB, array_commit(B_ref)))       return false;
+    if (!sc::feq(P.comC, array_commit(C_delivered))) return false;
     // (2) FS recompute - the grinding kill (P7: shape-bound challenges)
     fp::fe g{}, d{};
     fs_challenges(P.comA, P.comB, P.comC, P.rows, P.cols, P.inner, g, d);

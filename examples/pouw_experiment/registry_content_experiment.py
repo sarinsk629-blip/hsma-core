@@ -5,9 +5,10 @@ HSMA :: registry_content_experiment.py - P19: the DURABLE SETTLEMENT REGISTRY
 propagation layer) on the namespace-isolated fleet, against the DEFAULT
 (volatile / legacy) as the control.
 
-Three kernel-isolated stacks on one host (netns_fleet.py: per-node network +
-mount namespaces, a private tmpfs per node, a virtual bridge between them;
-a second physical machine is NOT available and nothing here claims one):
+Four kernel-isolated stacks on one host (netns_fleet.py: per-node network +
+mount namespaces, a private tmpfs per node — 16 KiB for the disk-full node —
+a virtual bridge between them; a second physical machine is NOT available
+and nothing here claims one):
 
   A  seed, recompute mode,   --registry-law journal --decree-law content
   B  external-proof verifier, the same two laws, peered to A
@@ -28,6 +29,12 @@ Gates (every outcome is MEASURED; the race gate records what happened):
   J6  the DEFAULT control on C: after the same SIGKILL + restart the SAME
       content is credited AGAIN (the volatile registry forgets)
   J7  cleanup: no survivor process, no key pattern in any log
+  J8  DISK FULL (P20, DEF-443): the journal on a 16 KiB private disk fills —
+      credit is REFUSED (verified, 0 MACs, content not registered), never
+      acknowledged; after the disk is enlarged and the node restarted the
+      refused content settles (the retry law)
+  J9  COMPACTION (P20, DEF-443): the journal compacts into one snapshot record
+      and the pre-compaction content is still refused
 
 Usage (INSIDE the outer namespace, from the repo root):
   unshare -Urn python3 examples/pouw_experiment/registry_content_experiment.py \
@@ -40,6 +47,7 @@ import os
 import re
 import shlex
 import shutil
+import struct
 import signal
 import subprocess
 import sys
@@ -64,12 +72,16 @@ N = 65
 FULL = N ** 3
 KEY_PATTERN = re.compile(r"hsma_[0-9a-f]{20,}")
 LAWS = "--registry-law journal --registry-journal settled.jnl --decree-law content"
+# (name, ip, p2p port, explorer port, boot flags, cpu pin or None, tmpfs size or None)
 NODES = [
-    ("A", "10.0.0.2", 32233, 33233, f"--demand-policy strict --shape-law exact {LAWS}", 0),
+    ("A", "10.0.0.2", 32233, 33233, f"--demand-policy strict --shape-law exact {LAWS} --registry-snapshot-records 3", 0, None),
     ("B", "10.0.0.3", 32234, 33234,
-     f"--demand-policy strict --shape-law exact --verify-mode external-proof --seed 10.0.0.2:32233 {LAWS}", 1),
+     f"--demand-policy strict --shape-law exact --verify-mode external-proof --seed 10.0.0.2:32233 {LAWS}", 1, None),
     ("C", "10.0.0.4", 32235, 33235,
-     "--demand-policy strict --shape-law exact --seed 10.0.0.2:32233", None),
+     "--demand-policy strict --shape-law exact --seed 10.0.0.2:32233", None, None),
+    # P20 (DEF-443): a journal on a 16 KiB private disk — the LIVE disk-full gate (J8)
+    ("D", "10.0.0.6", 32236, 33236,
+     f"--demand-policy strict --shape-law exact --seed 10.0.0.2:32233 {LAWS}", None, "16k"),
 ]
 PROPAGATION_WAIT_S = 90.0
 
@@ -260,10 +272,10 @@ class Experiment:
         self.step("[J1] outer namespace + bridge + three namespace-isolated nodes (seed first)")
         self.fleet.outer_up()
         self.fleet.create_bridge()
-        for (name, ip, port, xport, flags, cpu) in NODES:
-            self.nodes[name] = self.fleet.add_node(IsolatedNode(name, ip, port, xport, flags, cpu))
+        for (name, ip, port, xport, flags, cpu, tsize) in NODES:
+            self.nodes[name] = self.fleet.add_node(IsolatedNode(name, ip, port, xport, flags, cpu, tsize))
         boot_times = {}
-        for name in ("A", "B", "C"):
+        for name in ("A", "B", "C", "D"):
             self.fleet.start_node(self.nodes[name], self.node_bin)
             boot_times[name] = self.wait_api(name)
             st, j = self.get(name, "/api")
@@ -408,8 +420,10 @@ class Experiment:
             res_a, _, _ = self.settle("A", wid_a)
             cred_a = self.credited("A", wid_a, res_a)
         refused = (st_a == 409) and ("settled on a peer" in str(rj_a.get("error", "")))
+        cd = (self.get("A", "/api")[1] or {}).get("content_decrees", {})
+        attributed = [ln for ln in self.log("A").splitlines() if "marked settled on member" in ln]
         self.say(f"   B split claim: work_id {wid_b} verified={res_b.get('verified')} credited={cred_b['credited']}; "
-                 f"A marked it remote after {prop_s}s")
+                 f"A marked it remote after {prop_s}s; A counters={cd}; attributed marks={len(attributed)}")
         self.say(f"   the SAME content on A -> HTTP {st_a} {rj_a.get('error') or ''} credited={cred_a['credited']}")
         self.ev["J4"] = {"content_id": self.cids["b1"],
                          "B": {"work_id": wid_b, "http": st_b, "verified": res_b.get("verified"), "credit": cred_b,
@@ -418,10 +432,12 @@ class Experiment:
                                     "log_lines": a_lines[:2]},
                          "A": {"http": st_a, "error": rj_a.get("error"), "work_id": wid_a, "credit": cred_a},
                          "refused_on_peer": refused,
+                         "A_content_decrees": cd, "A_attributed_mark_lines": attributed[:2],
+                         "attributed": bool(attributed) and cd.get("bad_signature", 0) == 0,
                          "outcome": ("the content decree of B's settlement reached A over the wire; A marked the content "
                                      "settled-on-a-peer and REFUSED it (409)" if refused else
                                      f"A did NOT refuse the content (HTTP {st_a}: {rj_a.get('error')})")}
-        self.gates["J4"] = bool(cred_b["credited"] and marked >= 1 and refused and repeer_s is not None)
+        self.gates["J4"] = bool(cred_b["credited"] and marked >= 1 and refused and repeer_s is not None and attributed)
 
     def gate_j5(self):
         self.step("[J5] T3 (the race, MEASURED): the same fresh content to A and B at the same instant")
@@ -483,6 +499,156 @@ class Experiment:
                                      f"the volatile node did not re-credit in this run (HTTP {st2}: {rj2.get('error')})")}
         self.gates["J6"] = True   # measured control; the default's behaviour is recorded, not forced
 
+    def gate_j8(self):
+        """P20 (DEF-443): the LIVE disk-full gate on node D (a 16 KiB private disk)."""
+        self.step("[J8] DISK FULL (live): a journal on a 16 KiB private disk fills; credit is refused, never acknowledged")
+        b0 = self.batches["b0"]
+        base = np.array([[signed(v) for v in row] for row in hex_to_mat(b0, N)], dtype=np.int64)
+        batches = []
+        for i in range(40):                       # 40 DISTINCT real-ish batches: row i replaced
+            m = base.copy(); m[i % N] = (i + 1)
+            batches.append(mat_to_hex(m))
+        st, rj, _ = self.rpost("D", "/register_model", {"n": N, "weights": self.a_hex}, what="model")
+        mcid = rj.get("model_cid")
+        st, rj, _ = self.rpost("D", "/register_dataset", {"n": N, "batches": batches}, what="40 batches", timeout=300)
+        dcid = rj.get("dataset_cid")
+        if not mcid or not dcid:
+            raise RuntimeError(f"registration on D failed: {st} {str(rj)[:200]}")
+        settled, refused = [], []
+        poisoned_at = None
+        for i in range(40):
+            st, rj, _ = self.rpost("D", "/submit_gemm", self.claim_body(self.a_hex, batches[i], mcid, dcid, {"batch_index": i}),
+                                   what=f"disk claim {i}")
+            wid = rj.get("work_id")
+            if not wid:
+                break
+            res, _, _ = self.settle("D", wid)
+            cred = self.credited("D", wid, res)
+            ja = self.journal_api("D").get("registry_journal") or {}
+            if cred["credited"]:
+                settled.append({"work_id": wid, "batch": i, "settled_macs": cred["settled_macs"]})
+            else:
+                refused.append({"work_id": wid, "batch": i, "verified": res.get("verified"), "status": res.get("status"),
+                                "settled_macs": cred["settled_macs"]})
+            if ja.get("poisoned"):
+                poisoned_at = i
+                break
+        ja = self.journal_api("D")
+        dlog = self.log("D")
+        fail_lines = [ln for ln in dlog.splitlines() if "JOURNAL_WRITE_FAILED" in ln]
+        poison_line = [ln for ln in dlog.splitlines() if "POISONED" in ln][:1]
+        # a refused claim's content is NOT registered: the 409 gate must NOT name it; a settled one must
+        st_dup, rj_dup, _ = self.rpost("D", "/submit_gemm", self.claim_body(self.a_hex, batches[settled[0]["batch"]], mcid, dcid,
+                                     {"batch_index": settled[0]["batch"]}), what="dup of a settled one") if settled else (None, {}, None)
+        refused_ok = bool(refused) and all(r["verified"] is True and r["status"] == "DONE" and r["settled_macs"] == 0 for r in refused)
+        # FREE the disk (remount the private tmpfs larger, inside D's mount namespace) and restart D
+        self.fleet.ns(self.nodes["D"], "mount", "-t", "tmpfs", "-o", "remount,size=8m", "tmpfs", "/tmp", mount_ns=True)
+        restart = self.crash_restart("D")
+        ja2 = self.journal_api("D")
+        mcid2, dcid2 = self.register("D", self.a_hex, batches[refused[0]["batch"]]) if refused else (None, None)
+        retry = {"http": None, "work_id": None, "credit": {"credited": None}}
+        if refused:
+            st, rj, _ = self.rpost("D", "/submit_gemm", self.claim_body(self.a_hex, batches[refused[0]["batch"]], mcid2, dcid2),
+                                   what="retry of the refused content")
+            wid = rj.get("work_id")
+            res, _, _ = self.settle("D", wid) if wid else (None, None, None)
+            retry = {"http": st, "work_id": wid, "credit": self.credited("D", wid, res) if wid else {"credited": None}}
+        jj = ja.get("registry_journal") or {}
+        jj2 = ja2.get("registry_journal") or {}
+        self.say(f"   D: {len(settled)} claims settled with credit, then {len(refused)} refused (verified, 0 MACs); "
+                 f"poisoned={jj.get('poisoned')} error='{jj.get('error')}'; after remount+restart records={(ja2.get('registry_journal') or {}).get('records')} "
+                 f"poisoned={(ja2.get('registry_journal') or {}).get('poisoned')}; retry of a refused content -> HTTP {retry['http']} credited={retry['credit']['credited']}")
+        ok = bool(settled and refused and refused_ok and jj.get("poisoned") and fail_lines
+                  and st_dup == 409 and jj2.get("poisoned") is False and retry["credit"]["credited"]
+                  and restart["same_namespaces"] and restart["alive_at_kill"])
+        self.ev["J8"] = {"disk": "16 KiB private tmpfs (the node's whole data directory)",
+                         "settled_with_credit": settled, "refused": refused, "refused_are_verified_done_zero_macs": refused_ok,
+                         "journal_api_after_full": ja, "journal_log_lines": {"refusal": fail_lines[:2], "poison": poison_line},
+                         "resubmit_of_a_settled_content_http": st_dup,
+                         "after_remount_and_restart": {"journal_api": ja2, "restart": restart,
+                                                       "retry_of_a_refused_content": retry},
+                         "outcome": ("the journal write FAILED when the disk filled; the node refused credit for every later claim "
+                                     "(verified, 0 MACs, content not registered), kept its earlier settlements, and after the disk "
+                                     "was enlarged and the node restarted the refused content settled normally" if ok else
+                                     "see the fields — the disk-full law did not hold exactly as stated")}
+        self.gates["J8"] = ok
+
+    def gate_j9(self):
+        """P20 (DEF-443): compaction observed live on A (--registry-snapshot-records 3)."""
+        self.step("[J9] COMPACTION (live): A's journal compacted into a snapshot record; the old content is still refused")
+        ja = self.journal_api("A")
+        b0 = self.batches["b0"]
+        mcid, dcid = self.register("A", self.a_hex, b0)
+        st, rj, _ = self.rpost("A", "/submit_gemm", self.claim_body(self.a_hex, b0, mcid, dcid), what="b0 after compaction")
+        lines = [ln for ln in self.log("A").splitlines() if "journal compacted" in ln]
+        ok = bool((ja.get("registry_journal") or {}).get("snapshots", 0) >= 1 and st == 409 and lines)
+        self.say(f"   A journal: {ja.get('registry_journal')}; the pre-compaction content -> HTTP {st} {rj.get('error') or ''}")
+        self.ev["J9"] = {"journal_api": ja, "pre_compaction_content_http": st, "error": rj.get("error"),
+                         "compaction_log_lines": lines[-2:],
+                         "outcome": ("the journal was compacted into one snapshot record and the content settled BEFORE the "
+                                     "compaction is still refused (409)" if ok else "compaction was not observed as stated")}
+        self.gates["J9"] = ok
+
+    def send_raw_decree(self, name, payload):
+        """a raw DECREE_ENTRY straight into the node's P2P port from the OUTER
+        namespace (no member identity on this socket)."""
+        import socket as _s, struct as _st
+        nd = self.nodes[name]
+        sock = _s.socket(); sock.settimeout(5)
+        sock.connect((nd.ip, nd.port))
+        sock.sendall(b"HSMA" + bytes([0x03]) + _st.pack(">I", len(payload)) + payload)
+        time.sleep(0.5)
+        sock.close()
+
+    @staticmethod
+    def bound_decree(a_hex, b_hex, work_id, member=1, sig=None):
+        """a BOUND content decree for (a, b) with an arbitrary signature: the
+        binding (digest over ic/result/cid) is honest, the signature is not."""
+        ic = hashlib.sha256(bytes.fromhex(a_hex) + bytes.fromhex(b_hex)).digest()
+        cid = bytes.fromhex(content_cid_py(N, ic))
+        r32 = bytes(range(32))
+        mat = struct.pack("<Q", work_id) + struct.pack("<Q", N) + ic + r32
+        claim_id = hashlib.sha256(mat).digest()
+        pre = claim_id + struct.pack("<Q", work_id) + bytes([N >> 8, N & 0xFF]) + bytes([0xC1]) + cid + ic + r32
+        assert len(pre) == 139
+        if sig is None:
+            return pre
+        return pre + sig + struct.pack(">Q", member)
+
+    def gate_j10(self):
+        """P20 (DEF-445): a FORGED or UNSIGNED decree must not be able to refuse
+        legitimate content on an honest node (the suppression attack)."""
+        self.step("[J10] FORGED DECREES (the suppression attack): a bad signature and an unsigned decree must NOT refuse content")
+        b3 = self.batches["b3"]
+        forged = self.bound_decree(self.a_hex, b3, 4242, 2, sig=bytes(96))        # garbage signature, claims member 2
+        unsigned = self.bound_decree(self.a_hex, b3, 4243)                           # no signature at all
+        before = self.get("A", "/api")[1].get("content_decrees", {})
+        self.send_raw_decree("A", forged)
+        self.send_raw_decree("A", unsigned)
+        after = {}
+        for _ in range(20):                      # the node's main loop processes P2P between claim settlements
+            time.sleep(0.5)
+            after = self.get("A", "/api")[1].get("content_decrees", {})
+            if after.get("bad_signature", 0) > before.get("bad_signature", 0) and after.get("unattributed", 0) > before.get("unattributed", 0):
+                break
+        lines = [ln for ln in self.log("A").splitlines() if "REJECTED: bad signature" in ln or "DROPPED: the sender has no verified" in ln]
+        mcid, dcid = self.register("A", self.a_hex, b3)
+        st, rj, _ = self.rpost("A", "/submit_gemm", self.claim_body(self.a_hex, b3, mcid, dcid), what="the attacked content")
+        wid = rj.get("work_id")
+        res, _, _ = self.settle("A", wid) if wid else (None, None, None)
+        cred = self.credited("A", wid, res) if wid else {"credited": None}
+        ok = bool(after.get("bad_signature", 0) == before.get("bad_signature", 0) + 1
+                  and after.get("unattributed", 0) == before.get("unattributed", 0) + 1
+                  and after.get("marked") == before.get("marked") and cred["credited"])
+        self.say(f"   forged: bad_signature {before.get('bad_signature')}->{after.get('bad_signature')}; unsigned: unattributed "
+                 f"{before.get('unattributed')}->{after.get('unattributed')}; the attacked content -> HTTP {st} credited={cred['credited']}")
+        self.ev["J10"] = {"before": before, "after": after, "log_lines": lines[:2],
+                          "attacked_content": {"http": st, "work_id": wid, "credit": cred},
+                          "outcome": ("a decree with a BAD signature was rejected and an UNSIGNED decree was dropped; neither "
+                                      "marked the content and the legitimate claim settled normally" if ok else
+                                      "see the fields — a forged or unsigned decree affected the content")}
+        self.gates["J10"] = ok
+
     def run_all(self):
         self.workload()          # train first: the nodes do not idle while the model trains
         self.boot()
@@ -490,6 +656,9 @@ class Experiment:
         self.gate_j4()
         self.gate_j5()
         self.gate_j6()
+        self.gate_j10()
+        self.gate_j8()
+        self.gate_j9()
 
     # ------------------------------------------------------------ the receipt
     def cleanup_and_receipt(self):
@@ -516,7 +685,7 @@ class Experiment:
                         f"{shlex.quote(self.nodes[n].inner_cmds[0])}  # env HSMA_TESTNET_CPU_FOLD=1; "
                         f"cwd (private tmpfs) {self.nodes[n].datadir}; explorer :{self.nodes[n].xport}"
                      for n in ("A", "B", "C") if self.nodes[n].inner_cmds}
-        ok = all(self.gates.get(g) for g in ("J1", "J2", "J3", "J4", "J5", "J6", "J7"))
+        ok = all(self.gates.get(g) for g in ("J1", "J2", "J3", "J4", "J5", "J6", "J7", "J8", "J9", "J10"))
         receipt = {
             "experiment": "hsma_p19_registry_content",
             "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -530,13 +699,16 @@ class Experiment:
             "nodes": {n: {"p2p": f"{self.nodes[n].ip}:{self.nodes[n].port}", "explorer": f"{self.nodes[n].ip}:{self.nodes[n].xport}",
                           "flags": self.nodes[n].flags, "userns_holder": readlink(f"/proc/{self.nodes[n].holder.pid}/ns/user"),
                           "netns": readlink(f"/proc/{self.nodes[n].holder.pid}/ns/net"),
-                          "cmd": node_cmds.get(n)} for n in ("A", "B", "C") if n in self.nodes},
+                          "cmd": node_cmds.get(n),
+                          "private_disk": next((t[6] for t in NODES if t[0] == n), None)} for n in ("A", "B", "C", "D") if n in self.nodes},
             "evidence": self.ev,
             "gates": [{"gate": g, "pass": v} for g, v in self.gates.items()],
             "findings": self.findings,
-            "verdict": ("P19 VERIFIED: after a SIGKILL the journal-law node refuses the already-settled content and still "
-                        "honours the pre-crash chain parent; a peer's content decree makes a node refuse that content; the "
-                        "race and the volatile default are MEASURED and stated" if ok else
+            "verdict": ("P20 VERIFIED: after a SIGKILL the journal-law node refuses the already-settled content and still "
+                        "honours the pre-crash chain parent; a FULL DISK refuses credit (never acknowledges a settlement "
+                        "without its durable record) and a retry after the disk is healed settles; the journal compacts into "
+                        "a snapshot; a peer's content decree makes a node refuse that content; the race and the volatile "
+                        "default are MEASURED and stated" if ok else
                         "VERDICT: FAIL/PARTIAL — the failing gates above ARE the honest gaps"),
             "honest_scope": {
                 "what_this_proves": "crash durability of the settled-content registry and the chain commitments on ONE "

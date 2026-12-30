@@ -279,6 +279,7 @@ enum class SettleReason : std::uint8_t {
     SETTLED = 0, FAILED_PROOF, OUT_OF_BAND,
     USEFULNESS_UNBOUND, USEFULNESS_UNPROVENANCED,
     DUPLICATE_CONTENT_V2, REPLAYED_WORK_ID, SHAPE_REFUSED,
+    DUPLICATE_CONTENT,       // P20 (DEF-444): the model-INDEPENDENT (v1) content identity already settled
     CHAIN_BROKEN   // DEF-428: a DECLARED chain edge did not re-derive from
                    // the node's verified-artifact commitments (P13)
 };
@@ -291,6 +292,7 @@ inline const char* settle_reason_name(SettleReason r) noexcept {
         case SettleReason::USEFULNESS_UNBOUND:      return "USEFULNESS_UNBOUND (strict P1: field 'a' is not a registered model)";
         case SettleReason::USEFULNESS_UNPROVENANCED:return "USEFULNESS_UNPROVENANCED (strict P2: field 'b' has no dataset provenance)";
         case SettleReason::DUPLICATE_CONTENT_V2:    return "DUPLICATE_CONTENT_V2";
+        case SettleReason::DUPLICATE_CONTENT:   return "DUPLICATE_CONTENT";
         case SettleReason::REPLAYED_WORK_ID:        return "REPLAYED_WORK_ID";
         case SettleReason::CHAIN_BROKEN:            return "CHAIN_BROKEN (DEF-428: a declared chain edge did not re-derive from the verified artifact)";
         default:                                    return "SHAPE_REFUSED";
@@ -315,6 +317,12 @@ struct SettleExtras {
     unsigned rows_m = 0;           // the declared semantic row count
 };
 
+// P20 (DEF-444): register_state=false COMPUTES the outcome without writing
+// any registry (the journal law writes its durable record first and commits
+// the memory state only after a confirmed sync); content_v1/v1 make the
+// strict settlement dedup on the model-INDEPENDENT identity too (the same
+// weights x the same data settle ONCE, however often the weights are
+// re-registered with different affine paperwork).
 inline SettleOutcome settle_demand_claim(
         std::map<std::uint64_t, std::uint64_t>& settled,             // work_id -> MACs (per-epoch, the existing map)
         std::map<usefulwork::ContentId, std::uint64_t>& content_v2,  // cid_v2 -> first work_id (process-persistent, DEF-426 discipline)
@@ -323,23 +331,32 @@ inline SettleOutcome settle_demand_claim(
         bool model_bound, bool provenanced,
         bool proof_verified, unsigned n,
         std::size_t a_n, std::size_t b_n, std::size_t c_n,
-        const SettleExtras& ex = SettleExtras{}) noexcept {
+        const SettleExtras& ex = SettleExtras{},
+        bool register_state = true,
+        std::map<usefulwork::ContentId, std::uint64_t>* content_v1 = nullptr,
+        const usefulwork::ContentId* v1 = nullptr) noexcept {
     if (!proof_verified) return {0, SettleReason::FAILED_PROOF};
     if (n <= 64 || n > usefulwork::CLAIM_N_MAX) return {0, SettleReason::OUT_OF_BAND};
     if (!model_bound) return {0, SettleReason::USEFULNESS_UNBOUND};
     if (!provenanced) return {0, SettleReason::USEFULNESS_UNPROVENANCED};
     if (ex.chain_declared && !ex.chain_ok) return {0, SettleReason::CHAIN_BROKEN};
+    if (content_v1 && v1 && content_v1->count(*v1)) return {0, SettleReason::DUPLICATE_CONTENT};
     if (content_v2.count(cid_v2)) return {0, SettleReason::DUPLICATE_CONTENT_V2};
     if (settled.count(work_id)) return {0, SettleReason::REPLAYED_WORK_ID};
     // DEF-429: a rows_m claim pays the SEMANTIC arithmetic m*n*n (the zero-row
     // law re-derived); the undeclared path pays the historical shape law n^3
-    // bit-for-bit unchanged.
+    // bit-for-bit unchanged. P20 (DEF-444): the array sizes are checked
+    // against the (n,n,n) shape on BOTH paths.
+    if (!pouw::shape_ok(n, n, n, a_n, b_n, c_n)) return {0, SettleReason::SHAPE_REFUSED};
     const std::uint64_t w = ex.rows_declared
         ? (ex.rows_ok ? usefulchain::semantic_macs(ex.rows_m, (unsigned)n) : 0)
         : pouw::weight_checked(n, n, n, a_n, b_n, c_n, 1);
     if (w == 0) return {0, SettleReason::SHAPE_REFUSED};
-    settled[work_id] = w;
-    content_v2[cid_v2] = work_id;      // first verified claim wins (DEF-426 discipline)
+    if (register_state) {
+        settled[work_id] = w;
+        content_v2[cid_v2] = work_id;      // first verified claim wins (DEF-426 discipline)
+        if (content_v1 && v1) (*content_v1)[*v1] = work_id;
+    }
     return {w, SettleReason::SETTLED};
 }
 

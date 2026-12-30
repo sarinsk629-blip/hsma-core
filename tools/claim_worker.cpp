@@ -70,9 +70,15 @@ static std::string hex(const std::uint8_t* p, std::size_t n) {
 }
 
 int main(int argc, char** argv) {
-    if (argc != 5) {
-        std::fprintf(stderr, "usage: claim_worker <n> <a_hex_file> <b_hex_file> <out_json_file>\n");
+    if (argc != 5 && !(argc == 7 && std::strcmp(argv[5], "--challenge-law") == 0)) {
+        std::fprintf(stderr, "usage: claim_worker <n> <a_hex_file> <b_hex_file> <out_json_file> [--challenge-law sponge|sha2]\n");
         return 2;
+    }
+    if (argc == 7) {
+        // P20 (DEF-446): the worker's challenge law must match the verifier's
+        if (std::strcmp(argv[6], "sponge") != 0 && std::strcmp(argv[6], "sha2") != 0) {
+            std::fprintf(stderr, "--challenge-law must be sponge or sha2\n"); return 2; }
+        pouw::g_challenge_law = argv[6];
     }
     const unsigned n = (unsigned)std::strtoul(argv[1], nullptr, 10);
     if (n == 0 || n > 256) { std::fprintf(stderr, "n out of the claim band\n"); return 2; }

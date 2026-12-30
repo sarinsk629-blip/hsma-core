@@ -106,13 +106,16 @@ int main() {
         std::string why;
         CHECK(explorer::registry_journal_open(jp, &why), "an empty journal is created");
         explorer::g_content_settled[cid1] = 11;
-        explorer::journal_content_settled(cid1, 11);
+        CHECK(explorer::journal_settle_record(cid1, usefulwork::ContentId{}, 11, false, usefulchain::ChainCommit{}, 0)
+              == explorer::JournalStatus::Ok, "the P20 settle record (content only) appends");
         const auto cc = usefulchain::chain_commit_all(C, 4, g, b);
         explorer::g_chain_commits[cid1] = cc;
         explorer::g_chain_epochs[cid1] = 3;
-        explorer::journal_chain_commit(cid1, cc, 3);
-        CHECK(explorer::mark_content_remote(cid2), "a remote mark is NEW the first time");
-        CHECK(!explorer::mark_content_remote(cid2), "a remote mark is idempotent");
+        CHECK(explorer::journal_settle_record(cid1, usefulwork::ContentId{}, 11, true, cc, 3) == explorer::JournalStatus::Ok,
+              "the P20 settle record with the chain commitment appends (ONE record, atomically)");
+        std::array<std::uint8_t, 32> rclaim{}; for (int k = 0; k < 32; ++k) rclaim[(std::size_t)k] = (std::uint8_t)(k * 5);
+        CHECK(explorer::mark_content_remote(cid2, 5, 2, rclaim) == 1, "a remote mark is NEW the first time (attributed to member 5, epoch 2)");
+        CHECK(explorer::mark_content_remote(cid2, 5, 2, rclaim) == 0, "a remote mark is idempotent");
         CHECK(explorer::g_journal_records == 3, "three records were appended (content, chain, remote)");
         // the simulated restart: every in-memory registry is gone
         explorer::g_content_settled.clear();
@@ -123,6 +126,9 @@ int main() {
         CHECK(explorer::registry_journal_open(jp, &why) && explorer::g_journal_records == 3, "the replay restores three records");
         CHECK(explorer::g_content_settled.count(cid1) && explorer::g_content_settled[cid1] == 11, "the settled content id is restored with its work id");
         CHECK(explorer::g_content_settled.count(cid2) && explorer::g_content_settled[cid2] == explorer::CONTENT_REMOTE, "the settled-elsewhere mark is restored");
+        CHECK(explorer::g_content_remote_attr.count(cid2) && explorer::g_content_remote_attr[cid2].member == 5
+              && explorer::g_content_remote_attr[cid2].epoch == 2 && explorer::g_content_remote_attr[cid2].claim_id == rclaim,
+              "the mark's ATTRIBUTION (member, epoch, decree digest) is restored from the journal (DEF-445)");
         CHECK(explorer::g_chain_commits.count(cid1) && explorer::g_chain_commits[cid1].gelu_tanh == cc.gelu_tanh
               && explorer::g_chain_commits[cid1].rmsnorm_affine == cc.rmsnorm_affine && explorer::g_chain_epochs[cid1] == 3,
               "the chain commitment (all thirteen derivations) and its epoch are restored");
@@ -155,24 +161,45 @@ int main() {
         // volatile mode: no journal handle -> appends are no-ops
         std::remove(jp.c_str());
         if (explorer::g_registry_journal) { std::fclose(explorer::g_registry_journal); explorer::g_registry_journal = nullptr; }
-        explorer::journal_content_settled(cid1, 11);
+        CHECK(explorer::journal_settle_record(cid1, usefulwork::ContentId{}, 11, false, usefulchain::ChainCommit{}, 0)
+              == explorer::JournalStatus::NotOpen, "volatile mode: the settle record is a no-op (NotOpen)");
         CHECK(fsize(jp) < 0, "volatile mode writes nothing");
     }
 
-    // ---------- S3: the claim-decree payload ----------
+    // ---------- S3: the claim-decree payload (P20: the BOUND form) ----------
     {
+        std::array<std::uint8_t, 32> ic{}; for (int k = 0; k < 32; ++k) ic[(std::size_t)k] = (std::uint8_t)(k + 3);
+        std::uint8_t r32[32]; for (int k = 0; k < 32; ++k) r32[k] = (std::uint8_t)(100 + k);
+        const std::uint64_t wid = 77; const unsigned n = 65;
+        // the claim id as the node computes it: SHA256(wid(8) || n(8) || ic || result32)
+        std::vector<std::uint8_t> mat;
+        for (int k = 0; k < 8; ++k) mat.push_back((std::uint8_t)(wid >> (8 * k)));
+        for (int k = 0; k < 8; ++k) mat.push_back((std::uint8_t)((std::uint64_t)n >> (8 * k)));
+        mat.insert(mat.end(), ic.begin(), ic.end());
+        mat.insert(mat.end(), r32, r32 + 32);
         std::vector<std::uint8_t> legacy(43, 0x11);
-        legacy[42] = 0xC1;
+        digest::sha256(mat.data(), mat.size(), legacy.data());
+        for (int k = 0; k < 8; ++k) legacy[32 + k] = (std::uint8_t)(wid >> (8 * k));
+        legacy[40] = 0; legacy[41] = 65; legacy[42] = 0xC1;
         CHECK(usefulwork::claim_decree_is_legacy(legacy), "the legacy 43-byte claim decree is recognized");
-        const auto ext = usefulwork::claim_decree_extend(legacy, cid1);
-        CHECK(ext.size() == 75 && ext[42] == 0xC1 && std::memcmp(ext.data(), legacy.data(), 43) == 0,
-              "the content law APPENDS the content id behind the legacy payload (75 bytes, type at 42)");
-        usefulwork::ContentId got{};
-        CHECK(usefulwork::claim_decree_content(ext, got) && got == cid1, "the content id round-trips");
+        const auto ext = usefulwork::claim_decree_extend(legacy, cid1, ic, r32);
+        CHECK(ext.size() == 139 && ext[42] == 0xC1 && std::memcmp(ext.data(), legacy.data(), 43) == 0,
+              "the content law APPENDS cid, ic and the result digest behind the legacy payload (139 bytes, type at 42)");
+        usefulwork::ContentId got{}; std::array<std::uint8_t, 32> icg{}; std::uint64_t wg = 0; unsigned ng = 0;
+        const auto want_cid = usefulwork::content_identity(65, ic);
+        CHECK(usefulwork::claim_decree_content(usefulwork::claim_decree_extend(legacy, want_cid, ic, r32), got, &icg, &wg, &ng)
+              && got == want_cid && icg == ic && wg == 77 && ng == 65,
+              "a BOUND decree round-trips: the digest covers the carried fields and the content id is the identity of the content");
+        CHECK(!usefulwork::claim_decree_content(ext, got), "a decree whose content id does not match its ic is UNBOUND (refused)");
         CHECK(!usefulwork::claim_decree_content(legacy, got), "a legacy payload carries no content id");
         auto bad = ext; bad[42] = 0xC2;
         CHECK(!usefulwork::claim_decree_content(bad, got), "a wrong type byte is refused");
-        CHECK(!usefulwork::claim_decree_content(std::vector<std::uint8_t>(ext.begin(), ext.begin() + 60), got),
+        auto tampered = usefulwork::claim_decree_extend(legacy, want_cid, ic, r32);
+        tampered[100] ^= 1;                                  // flip a byte of ic
+        CHECK(!usefulwork::claim_decree_content(tampered, got), "a decree with a tampered content field is UNBOUND (the digest no longer covers it)");
+        CHECK(!usefulwork::claim_decree_content(std::vector<std::uint8_t>(ext.begin(), ext.begin() + 75), got),
+              "the P19 75-byte (unbound) form is no longer accepted as a content decree");
+        CHECK(!usefulwork::claim_decree_content(std::vector<std::uint8_t>(ext.begin(), ext.begin() + 100), got),
               "a short content decree is refused");
     }
 

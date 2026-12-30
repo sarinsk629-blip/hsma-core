@@ -376,7 +376,10 @@ def run_external_claim(node, worker_bin, n, a_hex, b_hex, c_ref, encode_s, scrat
     with open(fb, "w") as f:
         f.write(b_hex)
     t0 = time.perf_counter()
-    wr = subprocess.run([worker_bin, str(n), fa, fb, fo], capture_output=True,
+    wcmd = [worker_bin, str(n), fa, fb, fo]
+    if LAW != "sponge":
+        wcmd += ["--challenge-law", LAW]
+    wr = subprocess.run(wcmd, capture_output=True,
                         text=True, timeout=900)
     wall_s = time.perf_counter() - t0
     if wr.returncode != 0:
@@ -424,8 +427,15 @@ def run_external_claim(node, worker_bin, n, a_hex, b_hex, c_ref, encode_s, scrat
 
 
 # ---------------------------------------------------------------- main
+LAW = "sponge"   # set from --challenge-law in main()
+EXPERIMENT = "hsma_p19_verification_economics"
+
+
 def main():
+    global LAW
     ap = argparse.ArgumentParser()
+    ap.add_argument("--challenge-law", default="sponge", choices=["sponge", "sha2"],
+                    help="P20 (DEF-446): sha2 = SHA-256 array commitments (opt-in); the worker gets the same law")
     ap.add_argument("--receipt", default="receipts/receipt_verification_economics.json")
     ap.add_argument("--node-bin", default=os.path.abspath(os.path.join(HERE, "..", "..", "build", "epoch_node")))
     ap.add_argument("--worker-bin", default=os.path.abspath(os.path.join(HERE, "..", "..", "build", "claim_worker")))
@@ -439,6 +449,9 @@ def main():
                     help="P2P port of the recompute node (explorer = +1000); the external node uses +1")
     ap.add_argument("--keep-scratch", action="store_true")
     args = ap.parse_args()
+    LAW = args.challenge_law
+    global EXPERIMENT
+    EXPERIMENT = "hsma_p19_verification_economics" if LAW == "sponge" else "hsma_p20_verification_economics_sha2"
 
     t_start = time.time()
     budget_s = args.budget_min * 60.0
@@ -517,7 +530,7 @@ def main():
 
         # ------------------------------------------------------------ 2. recompute mode
         print("== [2/6] RECOMPUTE MODE: one node, --demand-policy open ==")
-        na = OwnedNode("A_recompute", args.node_bin, args.port_base, ["--demand-policy", "open"], scratch)
+        na = OwnedNode("A_recompute", args.node_bin, args.port_base, ["--demand-policy", "open", "--challenge-law", LAW], scratch)
         nodes.append(na)
         st_a = na.start()
         boot["A_recompute"] = {"pid": na.pid, "p2p_port": na.port, "explorer_port": na.xport,
@@ -569,7 +582,7 @@ def main():
         print("== [3/6] EXTERNAL-PROOF MODE: a second node, --verify-mode external-proof, "
               "fed by the independent worker ==")
         nb = OwnedNode("B_external", args.node_bin, args.port_base + 1,
-                       ["--demand-policy", "open", "--verify-mode", "external-proof"], scratch)
+                       ["--demand-policy", "open", "--verify-mode", "external-proof", "--challenge-law", LAW], scratch)
         nodes.append(nb)
         st_b = nb.start()
         boot["B_external"] = {"pid": nb.pid, "p2p_port": nb.port, "explorer_port": nb.xport,

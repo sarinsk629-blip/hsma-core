@@ -118,7 +118,10 @@ inline std::uint64_t settle_claim(std::map<std::uint64_t, std::uint64_t>& settle
                                   const std::array<std::uint8_t, 32>& ic,
                                   bool proof_verified,
                                   unsigned n,
-                                  std::size_t a_n, std::size_t b_n, std::size_t c_n) noexcept {
+                                  std::size_t a_n, std::size_t b_n, std::size_t c_n,
+                                  bool register_state = true) noexcept {
+    // P20 (DEF-444): register_state=false computes the credit without writing
+    // (the journal law commits the memory state only after its durable record)
     if (!proof_verified) return 0;
     if (n <= 64 || n > CLAIM_N_MAX) return 0;          // outside the claim band
     const ContentId cid = content_identity(n, ic);
@@ -126,8 +129,10 @@ inline std::uint64_t settle_claim(std::map<std::uint64_t, std::uint64_t>& settle
     if (settled.count(work_id)) return 0;              // (a): the work id settles once per epoch
     const std::uint64_t w = pouw::weight_checked(n, n, n, a_n, b_n, c_n, 1);
     if (w == 0) return 0;                              // the shape law refused
-    settled[work_id] = w;
-    content_settled[cid] = work_id;                    // first verified claim wins
+    if (register_state) {
+        settled[work_id] = w;
+        content_settled[cid] = work_id;                // first verified claim wins
+    }
     return w;
 }
 
@@ -173,23 +178,85 @@ inline std::uint64_t voice_of(const econ::StakeRegistry& reg,
 // The fold hashes the FIRST 32 bytes only (the chain tip), so the hash chain
 // and pi_E are identical under both laws; the type byte stays at offset 42.
 inline constexpr std::size_t CLAIM_DECREE_LEGACY_LEN = 43;
-inline constexpr std::size_t CLAIM_DECREE_CONTENT_LEN = 75;
+inline constexpr std::size_t CLAIM_DECREE_CONTENT_LEN = 43 + 32 + 32 + 32;   // 139 (P20: bound form)
 inline constexpr std::uint8_t CLAIM_DECREE_TYPE = 0xC1;
 inline std::vector<std::uint8_t> claim_decree_extend(const std::vector<std::uint8_t>& legacy,
-                                                     const ContentId& cid) {
+                                                     const ContentId& cid, const std::array<std::uint8_t, 32>& ic,
+                                                     const std::uint8_t* result_first32) {
+    // P20 (DEF-445): the content decree is BOUND — it carries ic and the first 32
+    // bytes of the result, so a receiver can recompute claim_id = SHA256(work_id ||
+    // n || ic || result32) and cid = content_identity(n, ic): the folded digest
+    // COVERS the content id (a decree cannot be re-tailored to other content).
     std::vector<std::uint8_t> out(legacy);
     out.insert(out.end(), cid.begin(), cid.end());
+    out.insert(out.end(), ic.begin(), ic.end());
+    out.insert(out.end(), result_first32, result_first32 + 32);
     return out;
 }
-// true iff payload is a well-formed CONTENT claim decree (75 bytes, type at 42)
-inline bool claim_decree_content(const std::vector<std::uint8_t>& payload, ContentId& cid_out) {
-    if (payload.size() != CLAIM_DECREE_CONTENT_LEN) return false;
-    if (payload[42] != CLAIM_DECREE_TYPE) return false;
-    for (int k = 0; k < 32; ++k) cid_out[(std::size_t)k] = payload[CLAIM_DECREE_LEGACY_LEN + k];
-    return true;
+// true iff payload is a well-formed BOUND content claim decree (139 bytes, type
+// at 42) whose digest and content id are consistent with the carried fields
+inline bool claim_decree_content(const std::vector<std::uint8_t>& payload, ContentId& cid_out,
+                                 std::array<std::uint8_t, 32>* ic_out = nullptr,
+                                 std::uint64_t* work_id_out = nullptr, unsigned* n_out = nullptr) {
+    if (payload.size() != CLAIM_DECREE_CONTENT_LEN || payload[42] != CLAIM_DECREE_TYPE) return false;
+    std::array<std::uint8_t, 32> ic{};
+    std::uint8_t r32[32];
+    for (int k = 0; k < 32; ++k) {
+        cid_out[(std::size_t)k] = payload[CLAIM_DECREE_LEGACY_LEN + k];
+        ic[(std::size_t)k] = payload[CLAIM_DECREE_LEGACY_LEN + 32 + k];
+        r32[k] = payload[CLAIM_DECREE_LEGACY_LEN + 64 + k];
+    }
+    if (ic_out) *ic_out = ic;
+    std::uint64_t wid = 0;
+    for (int k = 0; k < 8; ++k) wid |= (std::uint64_t)payload[32 + k] << (8 * k);
+    const unsigned n = (unsigned)((payload[40] << 8) | payload[41]);
+    if (work_id_out) *work_id_out = wid;
+    if (n_out) *n_out = n;
+    // the binding: the digest must be the claim id of THESE fields, and the
+    // content id the identity of THIS content
+    std::vector<std::uint8_t> mat;
+    for (int k = 0; k < 8; ++k) mat.push_back((std::uint8_t)(wid >> (8 * k)));
+    for (int k = 0; k < 8; ++k) mat.push_back((std::uint8_t)((std::uint64_t)n >> (8 * k)));
+    mat.insert(mat.end(), ic.begin(), ic.end());
+    mat.insert(mat.end(), r32, r32 + 32);
+    std::array<std::uint8_t, 32> want{};
+    digest::sha256(mat.data(), mat.size(), want.data());
+    for (int k = 0; k < 32; ++k) if (want[(std::size_t)k] != payload[(std::size_t)k]) return false;
+    const ContentId want_cid = content_identity(n, ic);
+    return want_cid == cid_out;
 }
 inline bool claim_decree_is_legacy(const std::vector<std::uint8_t>& payload) {
     return payload.size() == CLAIM_DECREE_LEGACY_LEN && payload[42] == CLAIM_DECREE_TYPE;
 }
 
+
+// P20 (DEF-444): THE DECREE-DIGEST MAP. A claim decree's first 32 bytes are a
+// SHA-256 digest, uniform over 2^256; the field modulus p is a 255-bit prime,
+// so ~75% of digests are NOT canonical field elements. Before this law such
+// a digest was parsed as ZERO (the parse result's `ok` was discarded): the
+// claim's identity was absent from the fold for three claims in four. THE
+// LAW: a canonical digest folds as itself (unchanged — the golden vectors
+// stay bit-identical); a non-canonical digest folds as the first canonical
+// SHA-256("HSM_DECREE_MAP_v1|" || digest || le64(nonce)) for nonce = 0, 1, ...
+// (rejection sampling, the codebase's own iv_of pattern). Deterministic for
+// every honest node; never zero; a different digest maps to a different
+// element except with SHA-256 collision probability.
+inline fp::fe decree_digest_to_field(const std::uint8_t* p32) noexcept {
+    std::byte b[32];
+    for (int i = 0; i < 32; ++i) b[i] = std::byte(p32[i]);
+    const auto r = fp::fe_from_le_bytes(b);            // DEC-105: canonical-only
+    if (r.ok) return r.value;
+    static constexpr char TAG[] = "HSM_DECREE_MAP_v1|";
+    for (std::uint64_t nonce = 0;; ++nonce) {
+        std::uint8_t msg[sizeof(TAG) - 1 + 32 + 8], dig[32];
+        std::size_t o = 0;
+        std::memcpy(msg + o, TAG, sizeof(TAG) - 1); o += sizeof(TAG) - 1;
+        std::memcpy(msg + o, p32, 32); o += 32;
+        for (int k = 0; k < 8; ++k) msg[o + (std::size_t)k] = (std::uint8_t)(nonce >> (8 * k));
+        digest::sha256(msg, sizeof(msg), dig);
+        for (int i = 0; i < 32; ++i) b[i] = std::byte(dig[i]);
+        const auto c = fp::fe_from_le_bytes(b);
+        if (c.ok) return c.value;                      // expected after ~1.33 tries
+    }
+}
 } // namespace hsma::usefulwork

@@ -8,6 +8,9 @@
 #include <string>
 #include <vector>
 #include <cstdio>
+#include <fcntl.h>
+#include <cerrno>
+#include <sys/stat.h>
 #include <cstdint>
 #include <ctime>
 #include <cstring>
@@ -224,6 +227,7 @@ inline std::mutex g_demand_mutex;
 inline std::uint64_t g_demand_zero_unbound = 0;
 inline std::uint64_t g_demand_zero_unprov = 0;
 inline std::uint64_t g_demand_zero_dupv2 = 0;
+inline std::uint64_t g_demand_zero_dupv1 = 0;     // P20 (DEF-444): the model-independent identity already settled
 inline std::uint64_t g_demand_settled_prov = 0;
 
 // P13 (DEF-428): the verified-artifact CHAIN commitment registry — the parent
@@ -292,19 +296,64 @@ inline std::string g_registry_law = "volatile";      // --registry-law
 inline std::string g_decree_law = "legacy";          // --decree-law
 inline std::string g_registry_journal_path;          // empty = no journal
 inline std::FILE* g_registry_journal = nullptr;
-inline std::array<std::uint8_t, 32> g_journal_chain{};   // running chain hash
-inline std::uint64_t g_journal_records = 0;          // records replayed at boot
+inline std::array<std::uint8_t, 32> g_journal_chain{};   // running chain hash (advances ONLY after fsync)
+inline std::uint64_t g_journal_records = 0;          // records replayed at boot (or since the last snapshot)
 inline std::uint64_t g_journal_torn_tail = 0;        // incomplete tail records dropped at boot
 inline std::uint64_t g_content_remote_marked = 0;    // content ids marked settled-elsewhere
 inline std::mutex g_journal_mutex;
 inline constexpr std::uint64_t CONTENT_REMOTE = ~0ull;   // the settled-elsewhere sentinel
-enum : std::uint8_t { JREC_CONTENT = 1, JREC_CHAIN = 2, JREC_REMOTE = 3 };
+// P20 (DEF-443): the journal is FAIL-CLOSED. Every append checks fwrite,
+// fflush AND fsync; the running hash advances only after a confirmed sync; the
+// first failure POISONS the journal (no further appends) and the settlement
+// that needed the record is REFUSED credit (rolled back in memory), so a
+// settled claim is never acknowledged without its durable record.
+enum class JournalStatus : std::uint8_t { Ok = 0, NotOpen, WriteFailed, FlushFailed, SyncFailed, Poisoned };
+inline bool g_journal_poisoned = false;
+inline std::string g_journal_error;                    // the first failure, named
+inline std::uint64_t g_journal_failed_appends = 0;
+inline std::uint64_t g_journal_settle_refused = 0;     // settlements refused: no durable record
+inline std::uint64_t g_journal_snapshots = 0;
+inline std::uint64_t g_registry_snapshot_records = 100000;   // --registry-snapshot-records (0 = never)
+inline std::uint64_t g_journal_bytes = 0;              // the live file's size (approximate: records x their size)
+enum : std::uint8_t { JREC_CONTENT = 1, JREC_CHAIN = 2, JREC_REMOTE = 3, JREC_SETTLE = 4, JREC_SNAPSHOT = 5 };
+// P20 (DEF-445): WHO marked a content settled-elsewhere, when, and on which
+// decree — a mark that can refuse work is ATTRIBUTABLE and STAMPED.
+struct RemoteMark { std::uint64_t member{}; std::uint64_t epoch{}; std::array<std::uint8_t, 32> claim_id{}; };
+inline std::map<usefulwork::ContentId, RemoteMark> g_content_remote_attr;
+inline std::uint64_t g_content_decrees_received = 0, g_content_decrees_bound = 0, g_content_decrees_unattributed = 0;
+inline std::uint64_t g_content_decrees_dropped = 0, g_content_conflicts = 0, g_content_forwarded = 0, g_content_decrees_badsig = 0;
+
+inline const char* journal_status_name(JournalStatus st) {
+    switch (st) {
+        case JournalStatus::Ok: return "OK";
+        case JournalStatus::NotOpen: return "NOT_OPEN";
+        case JournalStatus::WriteFailed: return "WRITE_FAILED";
+        case JournalStatus::FlushFailed: return "FLUSH_FAILED";
+        case JournalStatus::SyncFailed: return "SYNC_FAILED";
+        case JournalStatus::Poisoned: return "POISONED";
+    }
+    return "?";
+}
 
 // record = type(1) | len(2, LE) | payload(len) | chain(32)
 // chain  = SHA256(prev_chain || type || len || payload)
+//   JREC_CONTENT   cid_v1(32) | work_id(8)                         (P19 form, still replayed)
+//   JREC_CHAIN     parent(32) | 13 digests(32 each) | epoch(8)     (P19 form, still replayed)
+//   JREC_REMOTE    cid_v1(32) | member(8) | epoch(8) | claim_id(32)   (the P19 32-byte form still replays)
+//   JREC_SETTLE    cid_v1(32) | cid_v2(32, zero when not demand-bound) | work_id(8) | flags(1) |
+//                  [ 13 digests(32 each) | epoch(8) when flags&1 ]   — ONE record per settlement
+//                  (the content identity AND the chain commitment are durable together or not at all)
+//   JREC_SNAPSHOT  the whole registry state (see registry_journal_snapshot): the first record of
+//                  a compacted journal; its chain hash continues from the tip it snapshotted
 namespace registry_journal_detail {
 inline void put16(std::vector<std::uint8_t>& v, std::uint16_t x) {
     v.push_back((std::uint8_t)x); v.push_back((std::uint8_t)(x >> 8));
+}
+inline void put64(std::vector<std::uint8_t>& v, std::uint64_t x) {
+    for (int k = 0; k < 8; ++k) v.push_back((std::uint8_t)(x >> (8 * k)));
+}
+inline std::uint64_t get64(const std::uint8_t* p) {
+    std::uint64_t x = 0; for (int k = 0; k < 8; ++k) x |= (std::uint64_t)p[k] << (8 * k); return x;
 }
 inline void put32(std::vector<std::uint8_t>& v, const std::array<std::uint8_t, 32>& b) {
     v.insert(v.end(), b.begin(), b.end());
@@ -322,12 +371,45 @@ inline std::array<std::uint8_t, 32> chain_of(const std::array<std::uint8_t, 32>&
     digest::sha256(cat.data(), cat.size(), out.data());
     return out;
 }
+inline usefulwork::ContentId read_cid(const std::uint8_t* p) {
+    usefulwork::ContentId c{};
+    for (int k = 0; k < 32; ++k) c[(std::size_t)k] = p[k];
+    return c;
+}
+inline void put_chain_commit(std::vector<std::uint8_t>& pl, const usefulchain::ChainCommit& cc) {
+    const usefulwork::ContentId* fields[13] = {
+        &cc.identity, &cc.relu, &cc.transpose, &cc.softmax, &cc.layernorm,
+        &cc.layernorm_sample, &cc.layernorm_sample_affine, &cc.gelu_tanh,
+        &cc.rmsnorm_affine, &cc.rmsnorm_sample_affine, &cc.rope,
+        &cc.rope_transpose, &cc.attn_softmax};
+    for (int d = 0; d < 13; ++d) put32(pl, *fields[d]);
+}
+inline usefulchain::ChainCommit read_chain_commit(const std::uint8_t* p) {
+    usefulchain::ChainCommit cc{};
+    usefulwork::ContentId* fields[13] = {
+        &cc.identity, &cc.relu, &cc.transpose, &cc.softmax, &cc.layernorm,
+        &cc.layernorm_sample, &cc.layernorm_sample_affine, &cc.gelu_tanh,
+        &cc.rmsnorm_affine, &cc.rmsnorm_sample_affine, &cc.rope,
+        &cc.rope_transpose, &cc.attn_softmax};
+    for (int d = 0; d < 13; ++d)
+        for (int k = 0; k < 32; ++k) (*fields[d])[(std::size_t)k] = p[d * 32 + k];
+    return cc;
+}
+// open for append, creating with 0600 (DEF-443: the journal is the node's own record)
+inline std::FILE* open_append_private(const std::string& path, bool* created) {
+    const int fd = ::open(path.c_str(), O_WRONLY | O_APPEND | O_CREAT, 0600);
+    if (fd < 0) return nullptr;
+    if (created) *created = true;
+    (void)::fchmod(fd, 0600);   // an older world-readable journal is tightened on first open
+    return ::fdopen(fd, "ab");
+}
 } // namespace registry_journal_detail
 
 // Open (and replay) the journal. Returns false ONLY when a COMPLETE record
-// fails the chain check (mid-file corruption or rewriting) — the caller must
-// refuse to boot. An incomplete tail record (a torn write) is dropped and the
-// file truncated to the last complete record, loudly.
+// fails the chain check (mid-file corruption or rewriting) or the file cannot
+// be opened/created — the caller must refuse to boot. An incomplete tail
+// record (a torn write) is dropped and the file truncated to the last
+// complete record, loudly.
 inline bool registry_journal_open(std::string path, std::string* why = nullptr) {   // BY VALUE: the caller may pass the global itself
     std::lock_guard<std::mutex> lk(g_journal_mutex);
     if (g_registry_journal) { std::fclose(g_registry_journal); g_registry_journal = nullptr; }
@@ -335,10 +417,33 @@ inline bool registry_journal_open(std::string path, std::string* why = nullptr) 
     g_journal_chain.fill(0);
     g_journal_records = 0;
     g_journal_torn_tail = 0;
+    g_journal_poisoned = false;
+    g_journal_error.clear();
+    g_journal_bytes = 0;
+    {   // only a REGULAR file can be a journal (a character device such as /dev/zero
+        // would read as an endless stream of zero bytes)
+        struct stat st{};
+        if (::stat(path.c_str(), &st) == 0 && !S_ISREG(st.st_mode)) {
+            if (why) *why = path + " is not a regular file — refusing (DEF-443)";
+            return false;
+        }
+    }
     std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) {
+        // P20 (DEF-444): a MISSING journal next to a sidecar is a crash inside a
+        // compaction — recover, never start empty (an empty start would silently
+        // forget every settlement). .tmp first (the newer state), then .prev.
+        const std::string tmp = path + ".tmp", prev = path + ".prev";
+        struct stat cst{};
+        if (::stat(tmp.c_str(), &cst) == 0 && cst.st_size > 0 && ::rename(tmp.c_str(), path.c_str()) == 0)
+            std::fprintf(stderr, "[registry] journal was missing: recovered the pending snapshot (.tmp)\n");
+        else if (::stat(prev.c_str(), &cst) == 0 && ::rename(prev.c_str(), path.c_str()) == 0)
+            std::fprintf(stderr, "[registry] journal was missing: recovered the previous generation (.prev)\n");
+        f = std::fopen(path.c_str(), "rb");
+    }
     if (!f) {   // no journal yet: start one (and KEEP the handle for appends)
-        f = std::fopen(path.c_str(), "ab");
-        if (!f) { if (why) *why = "cannot create " + path; return false; }
+        f = registry_journal_detail::open_append_private(path, nullptr);
+        if (!f) { if (why) *why = "cannot create " + path + ": " + std::strerror(errno); return false; }
         g_registry_journal = f;
         g_registry_journal_path = path;
         return true;
@@ -352,104 +457,289 @@ inline bool registry_journal_open(std::string path, std::string* why = nullptr) 
     while (off < total) {
         if (off + 3 > total) { ++g_journal_torn_tail; break; }
         const std::uint8_t type = buf[off];
-        const std::uint16_t len = (std::uint16_t)(buf[off + 1] | (buf[off + 2] << 8));
-        if (off + 3 + (std::size_t)len + 32 > total) { ++g_journal_torn_tail; break; }
-        const std::uint8_t* payload = buf.data() + off + 3;
+        if (type == 0) {   // a zero-filled tail (a preallocated or half-written block) is a torn tail
+            bool zeros = true;
+            for (std::size_t k = off; k < total; ++k) if (buf[k] != 0) { zeros = false; break; }
+            if (zeros) { ++g_journal_torn_tail; break; }
+        }
+        std::uint32_t len = (std::uint16_t)(buf[off + 1] | (buf[off + 2] << 8));
+        std::size_t hdr = 3;
+        std::array<std::uint8_t, 32> expect{};
+        bool extended = false;
+        if (len == 0xFFFFu) {            // the EXTENDED record: len(4)
+            if (off + 7 > total) { ++g_journal_torn_tail; break; }
+            len = (std::uint32_t)buf[off + 3] | ((std::uint32_t)buf[off + 4] << 8) |
+                  ((std::uint32_t)buf[off + 5] << 16) | ((std::uint32_t)buf[off + 6] << 24);
+            hdr = 7;
+            extended = true;
+        }
+        if (off + hdr + (std::size_t)len + 32 > total) { ++g_journal_torn_tail; break; }
+        const std::uint8_t* payload = buf.data() + off + hdr;
         std::array<std::uint8_t, 32> stored{};
         std::memcpy(stored.data(), payload + len, 32);
-        const auto expect = registry_journal_detail::chain_of(g_journal_chain, type, len, payload);
+        if (extended) {
+            std::vector<std::uint8_t> cat;
+            registry_journal_detail::put32(cat, std::array<std::uint8_t, 32>{});   // a snapshot is record 0 of a fresh file
+            cat.push_back(type); cat.push_back(0xFF); cat.push_back(0xFF);
+            for (int k = 0; k < 4; ++k) cat.push_back((std::uint8_t)(len >> (8 * k)));
+            cat.insert(cat.end(), payload, payload + len);
+            digest::sha256(cat.data(), cat.size(), expect.data());
+        } else {
+            expect = registry_journal_detail::chain_of(g_journal_chain, type, (std::uint16_t)len, payload);
+        }
         if (expect != stored) {
             if (why) *why = "journal chain broken at record " + std::to_string(g_journal_records) +
                             " (mid-file corruption or rewriting — refusing to boot)";
             return false;
         }
         g_journal_chain = stored;
+        bool ok = true;
         if (type == JREC_CONTENT && len == 40) {
-            usefulwork::ContentId cid{};
-            std::uint64_t wid = 0;
-            for (int k = 0; k < 32; ++k) cid[(std::size_t)k] = payload[k];
-            for (int k = 0; k < 8; ++k) wid |= (std::uint64_t)payload[32 + k] << (8 * k);
-            g_content_settled[cid] = wid;
+            g_content_settled[registry_journal_detail::read_cid(payload)] = registry_journal_detail::get64(payload + 32);
         } else if (type == JREC_CHAIN && len == 32 + 13 * 32 + 8) {
-            usefulwork::ContentId parent{};
-            for (int k = 0; k < 32; ++k) parent[(std::size_t)k] = payload[k];
-            usefulchain::ChainCommit cc{};
-            usefulwork::ContentId* fields[13] = {
-                &cc.identity, &cc.relu, &cc.transpose, &cc.softmax, &cc.layernorm,
-                &cc.layernorm_sample, &cc.layernorm_sample_affine, &cc.gelu_tanh,
-                &cc.rmsnorm_affine, &cc.rmsnorm_sample_affine, &cc.rope,
-                &cc.rope_transpose, &cc.attn_softmax};
-            for (int d = 0; d < 13; ++d)
-                for (int k = 0; k < 32; ++k) (*fields[d])[(std::size_t)k] = payload[32 + d * 32 + k];
-            std::uint64_t ep = 0;
-            for (int k = 0; k < 8; ++k) ep |= (std::uint64_t)payload[32 + 13 * 32 + k] << (8 * k);
-            g_chain_commits[parent] = cc;      // first-write-wins semantics preserved by replay order
-            g_chain_epochs[parent] = ep;
-        } else if (type == JREC_REMOTE && len == 32) {
-            usefulwork::ContentId cid{};
-            for (int k = 0; k < 32; ++k) cid[(std::size_t)k] = payload[k];
+            const auto parent = registry_journal_detail::read_cid(payload);
+            g_chain_commits[parent] = registry_journal_detail::read_chain_commit(payload + 32);   // first-write-wins by replay order
+            g_chain_epochs[parent] = registry_journal_detail::get64(payload + 32 + 13 * 32);
+        } else if (type == JREC_REMOTE && (len == 32 || len == 80)) {
+            const auto cid = registry_journal_detail::read_cid(payload);
             if (!g_content_settled.count(cid)) g_content_settled[cid] = CONTENT_REMOTE;
+            if (len == 80) {
+                RemoteMark m{};
+                m.member = registry_journal_detail::get64(payload + 32);
+                m.epoch = registry_journal_detail::get64(payload + 40);
+                for (int k = 0; k < 32; ++k) m.claim_id[(std::size_t)k] = payload[48 + k];
+                g_content_remote_attr[cid] = m;
+            }
             ++g_content_remote_marked;
+        } else if (type == JREC_SETTLE && len >= 32 + 32 + 8 + 1) {
+            const auto v1 = registry_journal_detail::read_cid(payload);
+            const auto v2 = registry_journal_detail::read_cid(payload + 32);
+            const std::uint64_t wid = registry_journal_detail::get64(payload + 64);
+            const std::uint8_t flags = payload[72];
+            g_content_settled[v1] = wid;
+            if (v2 != usefulwork::ContentId{}) g_content_settled_v2[v2] = wid;
+            if ((flags & 1) && len == 32 + 32 + 8 + 1 + 13 * 32 + 8) {
+                g_chain_commits[v1] = registry_journal_detail::read_chain_commit(payload + 73);
+                g_chain_epochs[v1] = registry_journal_detail::get64(payload + 73 + 13 * 32);
+            } else if (flags & 1) {
+                ok = false;
+            }
+        } else if (type == JREC_SNAPSHOT) {
+            // [prev_tip(32)] [n_content(8)] (cid(32) wid(8))*  [n_v2(8)] (cid(32) wid(8))*  [n_chain(8)] (parent(32) 13 digests epoch(8))* [next_work_id(8)]
+            std::size_t q = 32;
+            const std::uint64_t nc = registry_journal_detail::get64(payload + q); q += 8;
+            if (nc > (len - q) / 40) { ok = false; }   // bounded BEFORE multiplying (no overflow)
+            else {
+                for (std::uint64_t i = 0; i < nc && ok; ++i) {
+                    g_content_settled[registry_journal_detail::read_cid(payload + q)] = registry_journal_detail::get64(payload + q + 32);
+                    q += 40;
+                }
+                if (ok) {
+                    const std::uint64_t nv2 = registry_journal_detail::get64(payload + q); q += 8;
+                    if (nv2 > (len - q) / 40) ok = false;
+                    for (std::uint64_t i = 0; i < nv2 && ok; ++i) {
+                        g_content_settled_v2[registry_journal_detail::read_cid(payload + q)] = registry_journal_detail::get64(payload + q + 32);
+                        q += 40;
+                    }
+                }
+                if (ok) {
+                    const std::uint64_t nch = registry_journal_detail::get64(payload + q); q += 8;
+                    if (nch != (len - q - 8) / (32 + 13 * 32 + 8) || q + nch * (32 + 13 * 32 + 8) != len - 8) ok = false;   // [next_work_id(8)] follows
+                    for (std::uint64_t i = 0; i < nch && ok; ++i) {
+                        const auto parent = registry_journal_detail::read_cid(payload + q);
+                        g_chain_commits[parent] = registry_journal_detail::read_chain_commit(payload + q + 32);
+                        g_chain_epochs[parent] = registry_journal_detail::get64(payload + q + 32 + 13 * 32);
+                        q += 32 + 13 * 32 + 8;
+                    }
+                    g_content_remote_marked = 0;
+                    for (const auto& kv : g_content_settled) if (kv.second == CONTENT_REMOTE) ++g_content_remote_marked;
+                }
+                if (ok && q + 8 == len) {
+                    const std::uint64_t nwid = registry_journal_detail::get64(payload + q);
+                    if (nwid > g_next_work_id.load()) g_next_work_id.store(nwid);   // work ids never repeat across a restart
+                    q += 8;
+                } else if (ok) {
+                    ok = false;
+                }
+            }
+        } else {
+            ok = false;   // an unknown record type: the chain is intact but this build cannot read it
+        }
+        if (!ok) {
+            if (why) *why = "journal record " + std::to_string(g_journal_records) + " (type " + std::to_string(type) + " len " + std::to_string(len) +
+                            ") is malformed for this build — refusing to boot (fail-closed)";
+            return false;
         }
         ++g_journal_records;
-        off += 3 + (std::size_t)len + 32;
+        off += hdr + (std::size_t)len + 32;
     }
+    g_journal_bytes = off;
     if (off != total) {   // torn tail: truncate to the last complete record
         std::FILE* t = std::fopen(path.c_str(), "r+b");
         if (t) {
-            if (::ftruncate(fileno(t), (off_t)off) != 0) { /* reported by the counters */ }
+            if (::ftruncate(fileno(t), (off_t)off) != 0 && why)
+                *why = "";   // reported by the counters (the node boots: the tail was already rejected)
             std::fclose(t);
         }
     }
-    f = std::fopen(path.c_str(), "ab");
-    if (!f) { if (why) *why = "cannot reopen " + path; return false; }
+    f = registry_journal_detail::open_append_private(path, nullptr);
+    if (!f) { if (why) *why = "cannot reopen " + path + ": " + std::strerror(errno); return false; }
     g_registry_journal = f;
     g_registry_journal_path = path;
     return true;
 }
 
-// append one record (fsync'd). No-op in volatile mode.
-inline void registry_journal_append(std::uint8_t type, const std::vector<std::uint8_t>& payload) {
+// append one record (fsync'd). No-op (NotOpen) in volatile mode. FAIL-CLOSED:
+// on the first write/flush/sync failure the journal is POISONED, the running
+// hash does NOT advance, and every later append returns Poisoned.
+inline JournalStatus registry_journal_append(std::uint8_t type, const std::vector<std::uint8_t>& payload) {
     std::lock_guard<std::mutex> lk(g_journal_mutex);
-    if (!g_registry_journal) return;
+    if (!g_registry_journal) return JournalStatus::NotOpen;
+    if (g_journal_poisoned) { ++g_journal_failed_appends; return JournalStatus::Poisoned; }
     std::vector<std::uint8_t> rec;
     rec.push_back(type);
     registry_journal_detail::put16(rec, (std::uint16_t)payload.size());
     rec.insert(rec.end(), payload.begin(), payload.end());
-    g_journal_chain = registry_journal_detail::chain_of(g_journal_chain, type, (std::uint16_t)payload.size(), payload.data());
-    registry_journal_detail::put32(rec, g_journal_chain);
-    if (std::fwrite(rec.data(), 1, rec.size(), g_registry_journal) != rec.size()) return;
-    std::fflush(g_registry_journal);
-    fsync(fileno(g_registry_journal));
+    const auto next = registry_journal_detail::chain_of(g_journal_chain, type, (std::uint16_t)payload.size(), payload.data());
+    registry_journal_detail::put32(rec, next);
+    JournalStatus st = JournalStatus::Ok;
+    int err = 0;
+    if (std::fwrite(rec.data(), 1, rec.size(), g_registry_journal) != rec.size()) { st = JournalStatus::WriteFailed; err = errno ? errno : EIO; }
+    else if (std::fflush(g_registry_journal) != 0) { st = JournalStatus::FlushFailed; err = errno ? errno : EIO; }
+    else if (::fsync(::fileno(g_registry_journal)) != 0) { st = JournalStatus::SyncFailed; err = errno ? errno : EIO; }
+    if (st != JournalStatus::Ok) {
+        g_journal_poisoned = true;
+        ++g_journal_failed_appends;
+        g_journal_error = std::string(journal_status_name(st)) + " on record type " + std::to_string(type) +
+                          " (" + std::to_string(rec.size()) + " B): " + std::strerror(err);
+        std::fprintf(stderr, "[registry] journal %s: %s — POISONED; settlement credit is REFUSED until the node is "
+                             "restarted with a healthy journal (fail-closed, DEF-443)\n",
+                     g_registry_journal_path.c_str(), g_journal_error.c_str());
+        return st;   // the on-disk tail may be torn: the next replay drops it
+    }
+    g_journal_chain = next;          // advances ONLY after a confirmed sync
+    g_journal_bytes += rec.size();
     ++g_journal_records;
+    return JournalStatus::Ok;
 }
-inline void journal_content_settled(const usefulwork::ContentId& cid, std::uint64_t work_id) {
-    if (!g_registry_journal) return;
-    std::vector<std::uint8_t> pl(cid.begin(), cid.end());
-    for (int k = 0; k < 8; ++k) pl.push_back((std::uint8_t)(work_id >> (8 * k)));
-    registry_journal_append(JREC_CONTENT, pl);
+// ONE durable record per settlement: both content identities + the work id +
+// (optionally) the chain commitment. The caller credits ONLY on Ok.
+inline JournalStatus journal_settle_record(const usefulwork::ContentId& v1, const usefulwork::ContentId& v2,
+                                           std::uint64_t work_id, bool with_chain,
+                                           const usefulchain::ChainCommit& cc, std::uint64_t epoch) {
+    if (!g_registry_journal) return JournalStatus::NotOpen;
+    std::vector<std::uint8_t> pl(v1.begin(), v1.end());
+    pl.insert(pl.end(), v2.begin(), v2.end());
+    registry_journal_detail::put64(pl, work_id);
+    pl.push_back(with_chain ? 1 : 0);
+    if (with_chain) {
+        registry_journal_detail::put_chain_commit(pl, cc);
+        registry_journal_detail::put64(pl, epoch);
+    }
+    return registry_journal_append(JREC_SETTLE, pl);
 }
-inline void journal_chain_commit(const usefulwork::ContentId& parent, const usefulchain::ChainCommit& cc,
-                                 std::uint64_t epoch) {
-    if (!g_registry_journal) return;
-    std::vector<std::uint8_t> pl(parent.begin(), parent.end());
-    const usefulwork::ContentId* fields[13] = {
-        &cc.identity, &cc.relu, &cc.transpose, &cc.softmax, &cc.layernorm,
-        &cc.layernorm_sample, &cc.layernorm_sample_affine, &cc.gelu_tanh,
-        &cc.rmsnorm_affine, &cc.rmsnorm_sample_affine, &cc.rope,
-        &cc.rope_transpose, &cc.attn_softmax};
-    for (int d = 0; d < 13; ++d) pl.insert(pl.end(), fields[d]->begin(), fields[d]->end());
-    for (int k = 0; k < 8; ++k) pl.push_back((std::uint8_t)(epoch >> (8 * k)));
-    registry_journal_append(JREC_CHAIN, pl);
-}
-// the settled-elsewhere mark (the content decree law); returns true when NEW
-inline bool mark_content_remote(const usefulwork::ContentId& cid) {
+// the settled-elsewhere mark (the content decree law); returns 1 when NEW, 0 when
+// the content is already known (settled locally or marked), -1 on a durable
+// write failure (the in-memory mark stays: it only ever REFUSES credit).
+inline int mark_content_remote(const usefulwork::ContentId& cid, std::uint64_t member, std::uint64_t epoch,
+                               const std::array<std::uint8_t, 32>& claim_id) {
     {   std::lock_guard<std::mutex> lk(g_work_mutex);   // the registry's lock (the duplicate gate reads under it)
-        if (g_content_settled.count(cid)) return false;
-        g_content_settled[cid] = CONTENT_REMOTE; }
+        if (g_content_settled.count(cid)) return 0;
+        g_content_settled[cid] = CONTENT_REMOTE;
+        g_content_remote_attr[cid] = RemoteMark{member, epoch, claim_id}; }
     ++g_content_remote_marked;
-    if (g_registry_journal)
-        registry_journal_append(JREC_REMOTE, std::vector<std::uint8_t>(cid.begin(), cid.end()));
+    if (g_registry_journal) {
+        std::vector<std::uint8_t> pl(cid.begin(), cid.end());
+        registry_journal_detail::put64(pl, member);
+        registry_journal_detail::put64(pl, epoch);
+        pl.insert(pl.end(), claim_id.begin(), claim_id.end());
+        if (registry_journal_append(JREC_REMOTE, pl) != JournalStatus::Ok) return -1;
+    }
+    return 1;
+}
+// COMPACTION (DEF-443): rewrite the journal as ONE snapshot record of the whole
+// registry state, chained from the current tip; the previous file is kept as
+// <path>.prev. Called from the main loop's tick (never under a registry lock).
+// Lock order: work -> chain -> journal (journal is always last).
+inline bool registry_journal_snapshot(std::string* why = nullptr) {
+    // Lock order work -> chain -> journal (the journal mutex is ALWAYS last): the
+    // registry state is copied out first, then the journal is locked for the write.
+    std::vector<std::uint8_t> state;
+    {
+        std::lock_guard<std::mutex> lw(g_work_mutex);
+        registry_journal_detail::put64(state, g_content_settled.size());
+        for (const auto& kv : g_content_settled) {
+            registry_journal_detail::put32(state, kv.first);
+            registry_journal_detail::put64(state, kv.second);
+        }
+        registry_journal_detail::put64(state, g_content_settled_v2.size());
+        for (const auto& kv : g_content_settled_v2) {
+            registry_journal_detail::put32(state, kv.first);
+            registry_journal_detail::put64(state, kv.second);
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lc(g_chain_mutex);
+        registry_journal_detail::put64(state, g_chain_commits.size());
+        for (const auto& kv : g_chain_commits) {
+            registry_journal_detail::put32(state, kv.first);
+            registry_journal_detail::put_chain_commit(state, kv.second);
+            registry_journal_detail::put64(state, g_chain_epochs.count(kv.first) ? g_chain_epochs.at(kv.first) : 0);
+        }
+        registry_journal_detail::put64(state, g_next_work_id.load());   // P20 (DEF-444): work ids never repeat across a restart
+    }
+    std::lock_guard<std::mutex> lj(g_journal_mutex);
+    if (!g_registry_journal || g_journal_poisoned) { if (why) *why = "journal not open or poisoned"; return false; }
+    std::vector<std::uint8_t> pl;
+    registry_journal_detail::put32(pl, g_journal_chain);   // the tip this snapshot COMPACTS (continuity record)
+    pl.insert(pl.end(), state.begin(), state.end());
+    // EXTENDED record for the snapshot: type(1) | 0xFFFF | len(4, LE) | payload | chain(32)
+    // chain = SHA256(0^32 || type || 0xFFFF || le32(len) || payload): a snapshot is ALWAYS the first
+    // record of a fresh file, so its predecessor is the zero tip; the tip it compacted rides INSIDE
+    // the payload. The 0xFFFF prefix can never be confused with a 16-bit record.
+    std::vector<std::uint8_t> cat;
+    registry_journal_detail::put32(cat, std::array<std::uint8_t, 32>{});
+    cat.push_back(JREC_SNAPSHOT);
+    cat.push_back(0xFF); cat.push_back(0xFF);
+    for (int k = 0; k < 4; ++k) cat.push_back((std::uint8_t)((std::uint32_t)pl.size() >> (8 * k)));
+    cat.insert(cat.end(), pl.begin(), pl.end());
+    std::array<std::uint8_t, 32> h{};
+    digest::sha256(cat.data(), cat.size(), h.data());
+    std::vector<std::uint8_t> out;
+    out.push_back(JREC_SNAPSHOT);
+    out.push_back(0xFF); out.push_back(0xFF);
+    for (int k = 0; k < 4; ++k) out.push_back((std::uint8_t)((std::uint32_t)pl.size() >> (8 * k)));
+    out.insert(out.end(), pl.begin(), pl.end());
+    registry_journal_detail::put32(out, h);
+    const std::string tmp = g_registry_journal_path + ".tmp";
+    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0) { if (why) *why = std::string("cannot create snapshot: ") + std::strerror(errno); return false; }
+    bool wok = ::write(fd, out.data(), out.size()) == (ssize_t)out.size();
+    if (wok) wok = ::fsync(fd) == 0;
+    ::close(fd);
+    if (!wok) { ::unlink(tmp.c_str()); if (why) *why = "snapshot write/sync failed"; return false; }
+    // ONE atomic replace: rename(tmp, journal) is atomic on POSIX; the old generation is
+    // kept as .prev through a hard link made BEFORE the replace (never a two-rename window)
+    const std::string prev = g_registry_journal_path + ".prev";
+    ::unlink(prev.c_str());
+    (void)::link(g_registry_journal_path.c_str(), prev.c_str());
+    if (::rename(tmp.c_str(), g_registry_journal_path.c_str()) != 0) {
+        if (why) *why = std::string("cannot install the snapshot: ") + std::strerror(errno);
+        ::unlink(tmp.c_str());
+        return false;
+    }
+    {   // the directory entry must be durable too
+        const std::string dir = g_registry_journal_path.substr(0, g_registry_journal_path.find_last_of('/'));
+        const int dfd = ::open(dir.empty() ? "." : dir.c_str(), O_RDONLY | O_DIRECTORY);
+        if (dfd >= 0) { (void)::fsync(dfd); ::close(dfd); }
+    }
+    std::fclose(g_registry_journal);
+    g_registry_journal = registry_journal_detail::open_append_private(g_registry_journal_path, nullptr);
+    if (!g_registry_journal) { if (why) *why = "cannot reopen the snapshot"; return false; }
+    g_journal_chain = h;
+    g_journal_bytes = out.size();
+    g_journal_records = 1;
+    ++g_journal_snapshots;
     return true;
 }
 
@@ -555,9 +845,11 @@ inline std::string build_json(const NodeState& ns) noexcept {
         "  \"hb_consensus\": %llu,\n"
         "  \"demand_policy\": \"%s\",\n"
         "  \"shape_law\": \"%s\",\n"
-        "  \"verify_mode\": \"%s\",\n"
+        "  \"verify_mode\": \"%s\", \"challenge_law\": \"%s\",\n"
         "  \"registry_law\": \"%s\", \"decree_law\": \"%s\",\n"
-        "  \"registry_journal\": {\"records\": %llu, \"torn_tail_dropped\": %llu, \"content_marked_remote\": %llu, \"law\": \"DEF-440/DEF-441\"},\n"
+        "  \"content_decrees\": {\"received\": %llu, \"bound\": %llu, \"marked\": %llu, \"unattributed\": %llu, \"dropped_unbound\": %llu, \"bad_signature\": %llu, \"conflicts\": %llu, \"forwarded_on_connect\": %llu, \"law\": \"DEF-445\"},\n"
+        "  \"registry_journal\": {\"records\": %llu, \"torn_tail_dropped\": %llu, \"content_marked_remote\": %llu, \"law\": \"DEF-440/DEF-441/DEF-443\", "
+        "\"poisoned\": %s, \"error\": \"%s\", \"failed_appends\": %llu, \"settlements_refused\": %llu, \"snapshots\": %llu, \"bytes\": %llu, \"snapshot_records\": %llu},\n"
         "  \"chain_bounds\": {\"cap\": %llu, \"quota_epoch\": %llu, \"retention_epochs\": %llu, \"law\": \"DEF-430\"},\n"
         "  \"queue_cap\": %llu,\n"
         "  \"demand_law\": \"DEF-427 (P1 registered models + P2 dataset provenance; docs/ECONOMIC_USEFULNESS_DESIGN.md)\",\n"
@@ -568,7 +860,13 @@ inline std::string build_json(const NodeState& ns) noexcept {
         ns.total_rows, ns.total_vars, ns.peer_count, ns.port,
         ns.pouw_inner, (unsigned long long)ns.pouw_weight, ns.pouw_verify.c_str(),
         (unsigned long long)ns.uptime_s, (unsigned long long)ns.hb_consensus,
-        g_demand_policy.c_str(), g_shape_law.c_str(), g_verify_mode.c_str(), g_registry_law.c_str(), g_decree_law.c_str(), (unsigned long long)g_journal_records, (unsigned long long)g_journal_torn_tail, (unsigned long long)g_content_remote_marked,         (unsigned long long)g_chain_cap,
+        g_demand_policy.c_str(), g_shape_law.c_str(), g_verify_mode.c_str(), pouw::g_challenge_law, g_registry_law.c_str(), g_decree_law.c_str(),
+        (unsigned long long)g_content_decrees_received, (unsigned long long)g_content_decrees_bound, (unsigned long long)g_content_remote_marked,
+        (unsigned long long)g_content_decrees_unattributed, (unsigned long long)g_content_decrees_dropped, (unsigned long long)g_content_decrees_badsig,
+        (unsigned long long)g_content_conflicts, (unsigned long long)g_content_forwarded, (unsigned long long)g_journal_records, (unsigned long long)g_journal_torn_tail, (unsigned long long)g_content_remote_marked,
+        g_journal_poisoned ? "true" : "false", g_journal_error.c_str(), (unsigned long long)g_journal_failed_appends,
+        (unsigned long long)g_journal_settle_refused, (unsigned long long)g_journal_snapshots, (unsigned long long)g_journal_bytes,
+        (unsigned long long)g_registry_snapshot_records,         (unsigned long long)g_chain_cap,
         (unsigned long long)g_chain_quota_epoch,
         (unsigned long long)g_chain_retention_epochs,
         (unsigned long long)g_queue_cap);

@@ -48,6 +48,7 @@ namespace hsma::explorer {
 #include <cstdio>
 #include <cstring>
 #include <vector>
+#include <deque>
 #include <thread>
 #include <chrono>
 
@@ -203,7 +204,29 @@ struct CthHash { std::size_t operator()(const CthKey& k) const {
     for (int i = 0; i < 32; ++i) { h ^= k.b[i]; h *= 1099511628211ull; }
     return h; } };
 static std::unordered_map<CthKey, std::size_t, CthHash> g_env_index;
-static void handle_decree(const std::vector<std::uint8_t>& payload, bool from_wire = false);  // fwd: try_decrypt below
+static bool handle_decree(const std::vector<std::uint8_t>& payload, bool from_wire = false, int fd = -1,
+                          std::uint64_t signed_member = 0);  // fwd: try_decrypt below
+// P20 (DEF-445): STORE-AND-FORWARD — the last bounded window of bound content
+// decrees is replayed to every peer that connects later (a peer that was
+// offline or partitioned at settlement time is told; the dedup makes repeats free)
+static std::deque<std::vector<std::uint8_t>> g_recent_content_decrees;
+static constexpr std::size_t RECENT_CONTENT_DECREES = 256;
+static void content_remember(const std::vector<std::uint8_t>& pl) {
+    g_recent_content_decrees.push_back(pl);
+    if (g_recent_content_decrees.size() > RECENT_CONTENT_DECREES) g_recent_content_decrees.pop_front();
+}
+static void content_store_and_forward(int fd) {
+    if (explorer::g_decree_law != "content" || fd < 0) return;
+    unsigned sent = 0;
+    for (const auto& pl : g_recent_content_decrees) {
+        p2p::Message dm{};
+        dm.type = p2p::DECREE_ENTRY;
+        dm.payload = pl;
+        if (p2p::send_message(fd, dm)) ++sent;
+    }
+    explorer::g_content_forwarded += sent;
+    if (sent) std::printf("[decree] store-and-forward: %u recent content decree(s) sent to the new peer\n", sent);
+}
 // P5-C: collected decryption shares per envelope — (member_id, D_j) pairs.
 // Decryption fires when the count of DISTINCT member x's reaches t=2.
 static std::map<std::size_t, std::vector<std::pair<std::uint64_t, threshold::g2::G2Pt>>> g_thr_shares;
@@ -693,10 +716,10 @@ static fp::fe chain_step(const fp::fe& dprev, const fp::fe& pt) {
     return poseidon3(dom::Dom::HSM_FOLD_v1, dprev, pt);
 }
 static fp::fe fe_from_payload(const std::vector<std::uint8_t>& p) {
-    std::byte b[32];
-    for (int i = 0; i < 32; ++i) b[i] = std::byte(p[i]);
-    const auto r = fp::fe_from_le_bytes(b);        // DEC-105: canonical-only
-    return r.value;
+    // P20 (DEF-444): canonical digests fold as themselves; a NON-canonical
+    // digest (>= p: ~75% of SHA-256 claim ids) folds as its hash-to-field image
+    // instead of the ZERO the discarded `ok` used to produce
+    return usefulwork::decree_digest_to_field(p.data());
 }
 // the chain advances in BOTH representations: the fe chain (the fold law)
 // and the limb view (the PoUW/verifier/peer consumers read the same bytes)
@@ -769,12 +792,42 @@ static void gossip_epoch_header(const whir::Proof& P) {
         current_epoch, peer_fds.size(), wire.size(), hdr.payload.size());
 }
 
-static void handle_decree(const std::vector<std::uint8_t>& payload, bool from_wire) {
+static bool handle_decree(const std::vector<std::uint8_t>& payload, bool from_wire, int fd, std::uint64_t signed_member) {
     auto decree_t0 = std::chrono::steady_clock::now();
     // P2-08: DEFECT-170 - a re-received decree would DOUBLE-FOLD into the
     // accumulator. Fingerprint dedup, safe direction.
-    if (seen_or_add(payload)) { std::printf("[decree] duplicate entry - skipped\n"); return; }
-    if (payload.size() < 32) return;
+    if (seen_or_add(payload)) { std::printf("[decree] duplicate entry - skipped\n"); return false; }
+    if (payload.size() < 32) return false;
+    // P20 (DEF-445): a CLAIM decree under the content law must be BOUND before it
+    // is folded: its digest must cover its own content fields (ic, result digest,
+    // content id). An unbound claim decree is dropped — never folded, never
+    // re-gossiped, never marked.
+    usefulwork::ContentId rcid{};
+    std::uint64_t rmark_member = 0;
+    bool is_bound_claim = false;
+    if (from_wire && explorer::g_decree_law == "content" && payload.size() >= 43 && payload[42] == usefulwork::CLAIM_DECREE_TYPE) {
+        ++explorer::g_content_decrees_received;
+        std::array<std::uint8_t, 32> ric{}; std::uint64_t rwid = 0; unsigned rn = 0;
+        if (!usefulwork::claim_decree_content(payload, rcid, &ric, &rwid, &rn)) {
+            ++explorer::g_content_decrees_dropped;
+            std::printf("[decree] content decree DROPPED: unbound (its digest does not cover its content fields)\n");
+            return false;
+        }
+        ++explorer::g_content_decrees_bound;
+        is_bound_claim = true;
+        // attribution: a VERIFIED SIGNATURE names the settler (checked against the
+        // claimed member's key); without one, the transport's verified identity
+        // (DEF-395) is the fallback. An UNATTRIBUTED claim decree is dropped
+        // whole — never folded, never marked: an unknown sender can neither
+        // refuse content here nor add to this node's accumulator.
+        rmark_member = signed_member ? signed_member
+                      : ((fd >= 0 && g_fd_member.count(fd)) ? g_fd_member[fd] : 0);
+        if (rmark_member == 0) {
+            ++explorer::g_content_decrees_unattributed;
+            std::printf("[decree] bound content decree DROPPED: the sender has no verified member identity\n");
+            return false;
+        }
+    }
     
     // DEF-402: the payload IS the chain tip - canonical LE of the epoch's
     // d_new (the sender computed it under the PROVEN law; we parse it under
@@ -798,7 +851,7 @@ static void handle_decree(const std::vector<std::uint8_t>& payload, bool from_wi
         digest_chain_fe.pop_back();
         digest_chain.pop_back();
         --g_entry_seq;
-        return;
+        return false;
     }
     
     // P5 (DEC-408): the dual-layer commitment - rho labeled to the entry,
@@ -808,7 +861,7 @@ static void handle_decree(const std::vector<std::uint8_t>& payload, bool from_wi
     if (!cflive::rho_label(current_epoch, entry_idx, dnew, rho4)) {
         std::printf("[cfold] rho label REJECTED - skipping\n");
         digest_chain_fe.pop_back(); digest_chain.pop_back(); --g_entry_seq;
-        return;
+        return false;
     }
     std::array<std::uint64_t, 4> rhoa{};
     for (int k = 0; k < 4; ++k) rhoa[k] = rho4[k];
@@ -822,7 +875,7 @@ static void handle_decree(const std::vector<std::uint8_t>& payload, bool from_wi
     cflive::advance(g_cw, W_j, rho_m, M.r[0]);
     if (!cflive::self_check(accumulator.z, g_cw.rho, g_cw.W)) {
         std::printf("[cfold] COMMITMENT INCONSISTENT - the fold is rejected\n");
-        return;                    // fail-fast: never gossip a broken chain
+        return false;                    // fail-fast: never gossip a broken chain
     }
     ++decree_count;
 
@@ -831,12 +884,28 @@ static void handle_decree(const std::vector<std::uint8_t>& payload, bool from_wi
     // Only a decree that arrived OVER THE WIRE marks (the settlement path folds
     // its OWN decree under g_work_mutex: a lock there would deadlock — found
     // live in the P19 fleet run; the own content is already registered locally)
-    if (from_wire && explorer::g_decree_law == "content") {
-        usefulwork::ContentId rcid{};
-        if (usefulwork::claim_decree_content(payload, rcid) && explorer::mark_content_remote(rcid)) {
+    if (is_bound_claim) {
+        std::array<std::uint8_t, 32> rclaim{};
+        for (int k = 0; k < 32; ++k) rclaim[(std::size_t)k] = payload[(std::size_t)k];
+        {
+            const int mk = explorer::mark_content_remote(rcid, rmark_member, current_epoch, rclaim);
             char rh[65];
             usefuldemand::cid_to_hex(rcid, rh);
-            std::printf("[decree] content %s marked settled on a peer — refused locally from now on\n", rh);
+            if (mk == 1) {
+                std::printf("[decree] content %s marked settled on member %llu (epoch %llu) — refused locally from now on\n",
+                            rh, (unsigned long long)rmark_member, (unsigned long long)current_epoch);
+            } else if (mk == 0 && rmark_member == g_self_member) {
+                std::printf("[decree] own content decree echoed back (member %llu) — ignored\n", (unsigned long long)rmark_member);
+            } else if (mk == 0) {
+                // the content is already in THIS node's registry: a settlement that happened
+                // on both nodes — the race, DETECTED and attributed (the credit revert is the
+                // stake law: review-gated, packet 5.4)
+                ++explorer::g_content_conflicts;
+                std::printf("[decree] CONFLICT: content %s is settled locally AND announced by member %llu — both nodes credited\n",
+                            rh, (unsigned long long)rmark_member);
+            } else {
+                std::printf("[decree] content %s marked in memory but the DURABLE record failed (journal poisoned)\n", rh);
+            }
         }
     }
     
@@ -846,6 +915,7 @@ static void handle_decree(const std::vector<std::uint8_t>& payload, bool from_wi
     ++g_acc.count;
     
     std::printf("[fold] decree %u/%u folded, SAT\n", decree_count, g_k_entries);
+    return true;
     
     // when the epoch is full, produce the π_E
     if (decree_count >= g_k_entries) {
@@ -943,6 +1013,12 @@ int main(int argc, char* argv[]) {
             }
             explorer::g_shape_law = sl;
             ++i;
+        } else if (std::strcmp(argv[i], "--challenge-law") == 0 && i + 1 < argc) {
+            // P20 (DEF-446): how the three array commitments are computed
+            if (std::strcmp(argv[i + 1], "sponge") != 0 && std::strcmp(argv[i + 1], "sha2") != 0) {
+                std::printf("--challenge-law must be sponge or sha2\n"); return 2; }
+            pouw::g_challenge_law = argv[i + 1];
+            ++i;
         } else if (std::strcmp(argv[i], "--verify-mode") == 0 && i + 1 < argc) {
             // P14 (CA-R405): the verification mode — "recompute" (default:
             // the P13 law — the node computes C, proves and verifies its own
@@ -983,6 +1059,14 @@ int main(int argc, char* argv[]) {
                 return 2;
             }
             ++i;
+        } else if (std::strcmp(argv[i], "--registry-snapshot-records") == 0 && i + 1 < argc) {
+            // P20 (DEF-443): compact the journal into one snapshot record after
+            // N appends (0 = never)
+            char* endp = nullptr;
+            const unsigned long long v = std::strtoull(argv[i + 1], &endp, 10);
+            if (!endp || *endp != '\0') { std::printf("--registry-snapshot-records must be a number\n"); return 2; }
+            explorer::g_registry_snapshot_records = v;
+            ++i;
         } else if (std::strcmp(argv[i], "--registry-journal") == 0 && i + 1 < argc) {
             explorer::g_registry_journal_path = argv[i + 1];
             ++i;
@@ -1016,6 +1100,10 @@ int main(int argc, char* argv[]) {
         (unsigned long long)explorer::g_chain_cap,
         (unsigned long long)explorer::g_chain_quota_epoch,
         (unsigned long long)explorer::g_chain_retention_epochs);
+    std::printf("[proof] challenge law: %s (%s)\n", pouw::g_challenge_law,
+        std::strcmp(pouw::g_challenge_law, "sha2") == 0
+            ? "SHA2: SHA-256 array commitments mapped into the field (DEF-446, opt-in: ~1/200 of the sponge cost)"
+            : "SPONGE: Poseidon sponge array commitments (the historical law, bit-identical)");
     std::printf("[verify] mode: %s (%s)\n", explorer::g_verify_mode.c_str(),
         explorer::g_verify_mode == "external-proof"
             ? "EXTERNAL-PROOF: workers submit C + proof; this node verifies the proof and NEVER recomputes the GEMM — CA-R405, the worker/verifier split"
@@ -1222,6 +1310,7 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
         if (fd >= 0) {
             peer_fds.push_back(fd);
             std::printf("[peer] connected to seed\n");
+            content_store_and_forward(fd);
             // DEF-P3-08: late-joiner pulls committee state (one 0x0C back)
             {   p2p::Message req{}; req.type = 0x0B;   // SYNC_REQ
                 p2p::send_message(fd, req);
@@ -1395,6 +1484,18 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
         // (dedup -> fold -> completion -> gossip header). Payload is
         // deterministic from the chain tail + index: identical across
         // nodes -> chains converge by construction.
+        // P20 (DEF-443): journal compaction on the tick — never under a
+        // registry lock; one snapshot record replaces the whole file
+        if (explorer::g_registry_journal && explorer::g_registry_snapshot_records > 0
+            && explorer::g_journal_records >= explorer::g_registry_snapshot_records) {
+            std::string why;
+            if (explorer::registry_journal_snapshot(&why))
+                std::printf("[registry] journal compacted: 1 snapshot record (%zu content ids, %zu chain parents), "
+                            "previous file kept as .prev\n", explorer::g_content_settled.size(),
+                            explorer::g_chain_commits.size());
+            else
+                std::printf("[registry] journal compaction REFUSED: %s\n", why.c_str());
+        }
         static unsigned epoch_pulse_timer = 0;
         if (++epoch_pulse_timer >= 60) {
             epoch_pulse_timer = 0;
@@ -1517,6 +1618,7 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                             int fd = p2p::connect_peer(sa.ip, sa.port);
                             if (fd >= 0) {
                                 peer_fds.push_back(fd);
+                                content_store_and_forward(fd);
                                 g_mssc.peers.push_back({sa.ip, sa.port, 30, 0});   // DEF-395: identity bound on first verified vote
                                 g_mssc.total_weight += 30;
                                 std::printf("[reconnect] SUCCESS — reconnected to seed\n");
@@ -1778,6 +1880,9 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                 }
                                 if (ex.rows_declared)
                                     ex.rows_ok = usefulchain::zero_rows_ok(a_le.data(), a_le.size(), gn, ex.rows_m);
+                                usefulwork::ContentId cid2_h{};       // P20 (DEF-443): journalled with the v1 id
+                                const usefulwork::ContentId pcid0 = usefulwork::content_identity(gn, w.ic);   // the model-INDEPENDENT identity (DEF-444)
+                                bool settled_counters_bumped = false;   // strict-policy counters to undo on a refused record
                                 if (demand_strict) {
                                     bool bound = false, prov = false;
                                     usefulwork::ContentId mc{};
@@ -1798,10 +1903,15 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                         }
                                     }
                                     const auto cid2 = usefuldemand::content_identity_v2(gn, w.ic, mc);
+                                    cid2_h = cid2;
+                                    // P20 (DEF-444): computed WITHOUT writing (the journal law commits
+                                    // the memory state only after its durable record) and dedup on the
+                                    // model-independent identity too (content_v1)
                                     auto out = usefuldemand::settle_demand_claim(
                                         g_useful_settled, explorer::g_content_settled_v2,
                                         w.id, cid2, bound, prov, gvok, gn,
-                                        gA.size(), gB.size(), gC.size(), ex);
+                                        gA.size(), gB.size(), gC.size(), ex,
+                                        /*register_state=*/false, &explorer::g_content_settled, &pcid0);
                                     uw = out.macs;
                                     switch (out.reason) {
                                         case usefuldemand::SettleReason::SETTLED:
@@ -1812,11 +1922,14 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                             ++explorer::g_demand_zero_unprov; break;
                                         case usefuldemand::SettleReason::DUPLICATE_CONTENT_V2:
                                             ++explorer::g_demand_zero_dupv2; break;
+                                        case usefuldemand::SettleReason::DUPLICATE_CONTENT:
+                                            ++explorer::g_demand_zero_dupv1; break;
                                         case usefuldemand::SettleReason::CHAIN_BROKEN:
                                             ++explorer::g_chain_zero_broken; break;
                                         default: break;
                                     }
                                     if (out.reason == usefuldemand::SettleReason::SETTLED) {
+                                        settled_counters_bumped = true;
                                         if (ex.chain_declared) ++explorer::g_chain_edges_settled;
                                         if (ex.rows_declared) {
                                             ++explorer::g_shape_semantic_claims;
@@ -1855,7 +1968,7 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                         uw = usefulwork::settle_claim(
                                             g_useful_settled, explorer::g_content_settled,
                                             w.id, w.ic, gvok, gn,
-                                            gA.size(), gB.size(), gC.size());
+                                            gA.size(), gB.size(), gC.size(), /*register_state=*/false);
                                         if (uw > 0 && ex.chain_declared) ++explorer::g_chain_edges_settled;
                                     }
                                 }
@@ -1882,9 +1995,9 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                 //     ALL FOUR ops — identity/relu/transpose
                                 //     (P13, DEF-428) + the certified
                                 //     quantized-softmax (P14, DEF-431).
-                                if (uw > 0 && !w.result_bytes.empty()) {
-                                    const usefulwork::ContentId pcid = usefulwork::content_identity(gn, w.ic);
-                                    explorer::journal_content_settled(pcid, w.id);   // P19 (DEF-440): durable registry
+                                bool journal_refused_l = false;   // P20 (DEF-444): a refused record never folds or gossips
+                                if (uw > 0) {
+                                    const usefulwork::ContentId& pcid = pcid0;
                                     // P18 (DEF-435): the parent model's affine
                                     // LayerNorm parameters — fetched BEFORE the
                                     // chain lock (lock order: never demand ->
@@ -1904,7 +2017,9 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                         }
                                     }
                                     const char* refuse = nullptr;
-                                    {   std::lock_guard<std::mutex> lk(explorer::g_chain_mutex);
+                                    usefulchain::ChainCommit cc{};
+                                    bool write_chain = false;
+                                    if (!w.result_bytes.empty()) {   std::lock_guard<std::mutex> lk(explorer::g_chain_mutex);
                                         const auto adm = usefulchain::chain_admission(
                                             explorer::g_chain_commits.size(),
                                             explorer::g_chain_cap,
@@ -1918,17 +2033,51 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                                 ++explorer::g_chain_refused_quota;
                                         } else if (explorer::g_chain_commits.find(pcid)
                                                    == explorer::g_chain_commits.end()) {
-                                            // EVERY committed derivation of the verified result —
-                                            // identity/relu/transpose (P13, DEF-428), softmax (P14,
-                                            // DEF-431), the row-wise layernorm (P15, DEF-433 v2/DEF-434),
-                                            // the per-sample layernorm (P18, DEF-435) and, when the
-                                            // parent's model carries gamma/beta, its affine form
-                                            usefulchain::ChainCommit cc =
-                                                usefulchain::chain_commit_all(gC, gn, aff_g, aff_b);
+                                            // EVERY committed derivation of the verified result (13 ops)
+                                            cc = usefulchain::chain_commit_all(gC, gn, aff_g, aff_b);
+                                            write_chain = true;
+                                        }
+                                    }
+                                    // P20 (DEF-443/DEF-444): THE ORDER IS DURABLE-FIRST. Nothing was written
+                                    // to any registry yet (the settlement was computed in no-write mode); the
+                                    // ONE durable record (both content identities + the work id + the chain
+                                    // commitment) is written, fsync'd, and ONLY THEN is the memory state
+                                    // committed. A failed write/flush/sync leaves every registry untouched
+                                    // and the claim earns 0 — no rollback, no second lock, no deadlock.
+                                    bool journal_refused = false;
+                                    if (explorer::g_registry_journal) {
+                                        const auto js = explorer::journal_settle_record(
+                                            pcid, demand_strict ? cid2_h : usefulwork::ContentId{}, w.id, write_chain, cc,
+                                            explorer::g_chain_epoch);
+                                        if (js != explorer::JournalStatus::Ok) {
+                                            journal_refused = true;
+                                            journal_refused_l = true;
+                                            if (settled_counters_bumped) {
+                                                --explorer::g_demand_settled_prov;
+                                                if (ex.chain_declared) --explorer::g_chain_edges_settled;
+                                                if (ex.rows_declared) { --explorer::g_shape_semantic_claims;
+                                                    explorer::g_shape_semantic_macs -= uw; }
+                                            } else if (ex.chain_declared) {
+                                                --explorer::g_chain_edges_settled;
+                                            }
+                                            ++explorer::g_journal_settle_refused;
+                                            std::printf("[useful] claim work_id %llu: JOURNAL_WRITE_FAILED (%s) — settled 0 MACs; "
+                                                        "no registry was touched, retry once the journal is healthy "
+                                                        "(DEF-443 fail-closed: no credit without a durable record)\n",
+                                                (unsigned long long)w.id, explorer::journal_status_name(js));
+                                            uw = 0;
+                                        }
+                                    }
+                                    if (!journal_refused) {
+                                        // THE COMMIT (the caller holds g_work_mutex): both identities + the work id
+                                        g_useful_settled[w.id] = uw;
+                                        explorer::g_content_settled[pcid] = w.id;
+                                        if (demand_strict) explorer::g_content_settled_v2[cid2_h] = w.id;
+                                        if (write_chain) {
+                                            std::lock_guard<std::mutex> lk(explorer::g_chain_mutex);
                                             explorer::g_chain_commits[pcid] = cc;   // first-write-wins
                                             explorer::g_chain_epochs[pcid] = explorer::g_chain_epoch;
                                             ++explorer::g_chain_admitted_epoch;
-                                            explorer::journal_chain_commit(pcid, cc, explorer::g_chain_epoch);   // P19 (DEF-440)
                                         }
                                     }
                                     if (refuse)
@@ -1987,6 +2136,11 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                             "work id this epoch — settled 0 MACs\n",
                                             (unsigned long long)w.id);
                                 }
+                                // P20 (DEF-444): a claim whose durable record was REFUSED is not
+                                // settled — it must not fold a decree and (content law) must not tell the
+                                // peers its content is settled: a local disk fault on one node must never
+                                // burn the content fleet-wide. The retry settles and folds normally.
+                                if (!journal_refused_l) {
                                 std::vector<std::uint8_t> claim_id(32);
                                 {   std::vector<std::uint8_t> mat;
                                     auto put64 = [&](std::uint64_t v){ for (int b=0;b<8;++b) mat.push_back((std::uint8_t)(v >> (8*b))); };
@@ -2004,8 +2158,11 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                 // P19 (DEF-441): the content id rides BEHIND the
                                 // folded digest under --decree-law content (the
                                 // fold hashes the first 32 bytes only)
-                                if (explorer::g_decree_law == "content")
-                                    pl = usefulwork::claim_decree_extend(pl, usefulwork::content_identity(w.n, w.ic));
+                                if (explorer::g_decree_law == "content") {
+                                    std::uint8_t r32[32] = {};
+                                    if (!w.result_bytes.empty()) std::memcpy(r32, w.result_bytes.data(), 32);
+                                    pl = usefulwork::claim_decree_extend(pl, pcid0, w.ic, r32);
+                                }
                                 handle_decree(pl);
                                 std::printf("[claim] work_id %llu (n=%u) folded into the accumulator as a claim-decree\n",
                                     (unsigned long long)w.id, w.n);
@@ -2018,14 +2175,25 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                 // is unchanged); a legacy RECEIVER folds the first 32
                                 // bytes and does not mark (mixed fleets are not protected).
                                 if (explorer::g_decree_law == "content") {
+                                    // the SIGNED wire form: bound decree || sig(96) || member(8 BE)
+                                    std::vector<std::uint8_t> wire = pl;
+                                    const auto sig = msscvote::sign_vote(g_own_share, pl);
+                                    std::uint64_t ax[6], ay[6];
+                                    if (threshold::g1::to_affine(sig, ax, ay)) {
+                                        for (int i = 0; i < 6; ++i) for (int b = 7; b >= 0; --b) wire.push_back((std::uint8_t)((ax[i] >> (8 * b)) & 0xFF));
+                                        for (int i = 0; i < 6; ++i) for (int b = 7; b >= 0; --b) wire.push_back((std::uint8_t)((ay[i] >> (8 * b)) & 0xFF));
+                                        for (int i = 7; i >= 0; --i) wire.push_back((std::uint8_t)(((std::uint64_t)g_self_member >> (8 * i)) & 0xFF));   // 64-bit shift: the member id is a u64 on the wire
+                                    }
                                     p2p::Message dm{};
                                     dm.type = p2p::DECREE_ENTRY;
-                                    dm.payload = pl;
+                                    dm.payload = wire;
                                     unsigned sent = 0;
                                     for (int fd : peer_fds) if (p2p::send_message(fd, dm)) ++sent;
-                                    std::printf("[decree] claim decree (%zu B, content law) sent to %u/%zu peers\n",
-                                        pl.size(), sent, peer_fds.size());
+                                    std::printf("[decree] claim decree (%zu B signed, content law) sent to %u/%zu peers\n",
+                                        wire.size(), sent, peer_fds.size());
+                                    content_remember(wire);
                                 }
+                                }   // !journal_refused_l
                             }
                         }
                         g_work_done[w.id] = w;
@@ -2184,6 +2352,7 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                 {   struct timeval atv{.tv_sec = 5, .tv_usec = 0}; setsockopt(new_fd, SOL_SOCKET, SO_RCVTIMEO, &atv, sizeof(atv)); }
                 peer_fds.push_back(new_fd);
                 std::printf("[peer] new connection (fd=%d)\n", new_fd);
+                content_store_and_forward(new_fd);
                 // DEF-254: TCP keepalive on accepted connections
                 {   int ka = 1;
                     setsockopt(new_fd, SOL_SOCKET, SO_KEEPALIVE, &ka, sizeof(ka));
@@ -2895,10 +3064,37 @@ else if (hdr_v2_ok)
                         // process the decree: extract the digest, fold it (from the
                         // wire: under the content law it marks the content settled-
                         // elsewhere, DEF-441)
-                        handle_decree(msg.payload, true);
-                        // re-gossip to other peers
-                        for (std::size_t j = 0; j < peer_fds.size(); ++j) {
-                            if (j != i) p2p::send_message(peer_fds[j], msg);
+                        // P20 (DEF-445): a SIGNED content decree (139 B bound form || sig(96) ||
+                        // member(8 BE) = 243 B) is attributed by ONE pairing against the claimed
+                        // member's key. A bad signature drops the whole decree.
+                        std::vector<std::uint8_t> inner = msg.payload;
+                        std::uint64_t signed_member = 0;
+                        if (explorer::g_decree_law == "content" && msg.payload.size() == 243 && msg.payload[42] == usefulwork::CLAIM_DECREE_TYPE) {
+                            const std::uint8_t* p = msg.payload.data();
+                            std::uint64_t ax[6], ay[6], mem = 0;
+                            for (int i = 0; i < 6; ++i) { ax[i] = 0; ay[i] = 0;
+                                for (int b = 0; b < 8; ++b) { ax[i] = (ax[i] << 8) | p[139 + i * 8 + b]; ay[i] = (ay[i] << 8) | p[139 + 48 + i * 8 + b]; } }
+                            for (int i = 0; i < 8; ++i) mem = (mem << 8) | p[139 + 96 + i];
+                            const threshold::g2::G2Pt* Y = nullptr;
+                            for (const auto& [jid, Yj] : g_members) if (jid == mem) { Y = &Yj; break; }
+                            const auto sigma = threshold::g1::from_affine(ax, ay);
+                            std::vector<std::uint8_t> pre(msg.payload.begin(), msg.payload.begin() + 139);
+                            if (Y && msscvote::verify_vote_member(sigma, pre, *Y)) {
+                                signed_member = mem;
+                                inner = pre;
+                            } else {
+                                ++explorer::g_content_decrees_badsig;
+                                std::printf("[decree] signed content decree REJECTED: bad signature or unknown member %llu\n",
+                                            (unsigned long long)mem);
+                                inner.clear();
+                            }
+                        }
+                        if (!inner.empty() && handle_decree(inner, true, peer_fds[i], signed_member)) {
+                            // re-gossip to other peers (a dropped decree never propagates)
+                            for (std::size_t j = 0; j < peer_fds.size(); ++j) {
+                                if (j != i) p2p::send_message(peer_fds[j], msg);
+                            }
+                            if (signed_member) content_remember(msg.payload);
                         }
                     } else if (msg.type == p2p::PING) {
                         p2p::Message pong{};
