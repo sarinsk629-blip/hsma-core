@@ -1,7 +1,7 @@
 {
  "experiment": "hsma_p19_verification_economics",
- "timestamp_utc": "2026-12-30T09:10:42Z",
- "software_commit": "1e5699ef7df3",
+ "timestamp_utc": "2026-12-30T15:08:32Z",
+ "software_commit": "855bdd580a4f",
  "milestone": "P19 (the external audit: 'Economic advantage over recomputation \u2014 Unproven'; 'Measure the worker/verifier model against real alternatives, including GPU execution and communication overhead'): the worker/verifier model measured against plain recomputation on this host, with the GPU row as a labeled model",
  "setup": {
   "operand_band": "entries uniform in [-127, 127], numpy default_rng(20261230 + n); the SAME (a, b) per n for the baseline and both node modes",
@@ -19,22 +19,22 @@
   "optional_size_decision": {
    "optional_size": 192,
    "requested": true,
-   "elapsed_at_decision_s": 9.2,
-   "projected_extra_s": 76.8,
+   "elapsed_at_decision_s": 9.1,
+   "projected_extra_s": 76.2,
    "budget_s": 1500.0,
    "admitted": true
   },
   "budget_min": 25.0,
-  "elapsed_s": 36.4,
+  "elapsed_s": 36.1,
   "budget_respected": true,
   "measurement_order": "1) numpy baseline with no node alive; 2) recompute-mode node (booted, measured, stopped); 3) external-proof node (booted, measured, stopped) fed by one claim_worker process per size",
   "nodes": {
    "A_recompute": {
-    "pid": 11575,
+    "pid": 9597,
     "p2p_port": 32441,
     "explorer_port": 33441,
-    "cmd": "cd /tmp/hsma_p19_verification_economics_11570/node_A_recompute && HSMA_TESTNET_CPU_FOLD=1 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32441 --demand-policy open  # explorer :33441",
-    "flags": "--demand-policy open",
+    "cmd": "cd /tmp/hsma_p19_verification_economics_9592/node_A_recompute && HSMA_TESTNET_CPU_FOLD=1 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32441 --demand-policy open --challenge-law sponge  # explorer :33441",
+    "flags": "--demand-policy open --challenge-law sponge",
     "api": {
      "network": "hsma-testnet",
      "epoch": 0,
@@ -45,11 +45,11 @@
     "stopped": true
    },
    "B_external": {
-    "pid": 11581,
+    "pid": 9604,
     "p2p_port": 32442,
     "explorer_port": 33442,
-    "cmd": "cd /tmp/hsma_p19_verification_economics_11570/node_B_external && HSMA_TESTNET_CPU_FOLD=1 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32442 --demand-policy open --verify-mode external-proof  # explorer :33442",
-    "flags": "--demand-policy open --verify-mode external-proof",
+    "cmd": "cd /tmp/hsma_p19_verification_economics_9592/node_B_external && HSMA_TESTNET_CPU_FOLD=1 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32442 --demand-policy open --verify-mode external-proof --challenge-law sponge  # explorer :33442",
+    "flags": "--demand-policy open --verify-mode external-proof --challenge-law sponge",
     "api": {
      "network": "hsma-testnet",
      "epoch": 0,
@@ -66,49 +66,49 @@
    "numpy": "2.1.3",
    "gpu_present": false,
    "gpu_detection_evidence": [],
-   "loadavg_1m_at_start": 0.56
+   "loadavg_1m_at_start": 1.49
   }
  },
  "measured_table": [
   {
    "n": 65,
    "macs": 274625,
-   "loadavg_1m": 0.56,
+   "loadavg_1m": 1.49,
    "baseline": {
     "numpy_int64_ms_reps": [
-     0.1491,
-     0.1462,
-     0.1333,
-     0.1333,
-     0.1532
+     0.1713,
+     0.1474,
+     0.1456,
+     0.1459,
+     0.1458
     ],
-    "numpy_int64_ms_median": 0.1462,
-    "numpy_gmac_per_s": 1.878,
+    "numpy_int64_ms_median": 0.1459,
+    "numpy_gmac_per_s": 1.882,
     "overflow_bound_abs_c_le": 1048385,
     "naive_python_ms_reps": [
-     27.38,
-     27.35,
-     27.25
+     27.61,
+     27.57,
+     27.64
     ],
-    "naive_python_ms_median": 27.35,
+    "naive_python_ms_median": 27.61,
     "numpy_equals_naive": true
    },
    "recompute_mode": {
     "work_id": 1,
     "verified": true,
     "proof_metrics_bound": true,
-    "gemm_ms": 20.387,
-    "prove_ms": 330.607,
-    "verify_ms": 328.582,
-    "loadavg_1m": 0.56,
+    "gemm_ms": 20.389,
+    "prove_ms": 325.363,
+    "verify_ms": 323.366,
+    "loadavg_1m": 1.45,
     "proof_struct_bytes": 512,
     "proof_wire_bytes_node": 0,
     "proof_rounds": 7,
     "request_bytes": 540822,
     "response_bytes": 270457,
-    "submit_rtt_s": 0.009,
-    "verify_latency_s": 1.604,
-    "encode_s": 0.0024,
+    "submit_rtt_s": 0.0089,
+    "verify_latency_s": 1.583,
+    "encode_s": 0.0026,
     "result_mirror": "4225/4225",
     "result_mirror_ok": true
    },
@@ -116,11 +116,11 @@
     "work_id": 1,
     "verified": true,
     "proof_metrics_bound": true,
-    "worker_pid": 11584,
-    "worker_gemm_us": 20308,
-    "worker_prove_us": 341338,
-    "worker_wall_s": 0.709,
-    "worker_stderr": "[worker] pid 11584: gemm 20308 us, prove 341338 us, proof wire 2429 B \u2014 claim body written",
+    "worker_pid": 9607,
+    "worker_gemm_us": 20469,
+    "worker_prove_us": 351044,
+    "worker_wall_s": 0.712,
+    "worker_stderr": "[worker] pid 9607: gemm 20469 us, prove 351044 us, proof wire 2429 B \u2014 claim body written",
     "proof_wire_bytes_worker": 2429,
     "proof_wire_bytes_node": 2429,
     "proof_wire_agree": true,
@@ -128,13 +128,13 @@
     "proof_rounds": 7,
     "node_gemm_ms": 0.0,
     "node_prove_ms": 0.0,
-    "node_verify_ms": 329.792,
-    "loadavg_1m": 0.62,
+    "node_verify_ms": 325.138,
+    "loadavg_1m": 1.35,
     "request_bytes": 816098,
     "response_bytes": 270457,
-    "submit_rtt_s": 0.0104,
+    "submit_rtt_s": 0.0105,
     "verify_latency_s": 0.704,
-    "encode_s": 0.0026,
+    "encode_s": 0.0029,
     "worker_c_mirror": "4225/4225",
     "worker_c_mirror_ok": true,
     "result_mirror": "4225/4225",
@@ -145,17 +145,17 @@
   {
    "n": 96,
    "macs": 884736,
-   "loadavg_1m": 0.56,
+   "loadavg_1m": 1.49,
    "baseline": {
     "numpy_int64_ms_reps": [
-     0.5125,
-     0.483,
-     0.4539,
-     0.4599,
-     0.451
+     0.4581,
+     0.4517,
+     0.4596,
+     0.4534,
+     0.4602
     ],
-    "numpy_int64_ms_median": 0.4599,
-    "numpy_gmac_per_s": 1.924,
+    "numpy_int64_ms_median": 0.4581,
+    "numpy_gmac_per_s": 1.931,
     "overflow_bound_abs_c_le": 1548384,
     "naive_python_ms_reps": null,
     "naive_python_ms_median": null,
@@ -165,18 +165,18 @@
     "work_id": 2,
     "verified": true,
     "proof_metrics_bound": true,
-    "gemm_ms": 66.839,
-    "prove_ms": 718.98,
-    "verify_ms": 715.922,
-    "loadavg_1m": 0.52,
+    "gemm_ms": 67.299,
+    "prove_ms": 720.781,
+    "verify_ms": 700.96,
+    "loadavg_1m": 1.45,
     "proof_struct_bytes": 512,
     "proof_wire_bytes_node": 0,
     "proof_rounds": 7,
     "request_bytes": 1179670,
     "response_bytes": 589881,
-    "submit_rtt_s": 0.0183,
-    "verify_latency_s": 2.568,
-    "encode_s": 0.0051,
+    "submit_rtt_s": 0.0178,
+    "verify_latency_s": 2.572,
+    "encode_s": 0.0055,
     "result_mirror": "9216/9216",
     "result_mirror_ok": true
    },
@@ -184,11 +184,11 @@
     "work_id": 2,
     "verified": true,
     "proof_metrics_bound": true,
-    "worker_pid": 11585,
-    "worker_gemm_us": 66186,
-    "worker_prove_us": 732004,
-    "worker_wall_s": 1.531,
-    "worker_stderr": "[worker] pid 11585: gemm 66186 us, prove 732004 us, proof wire 2429 B \u2014 claim body written",
+    "worker_pid": 9608,
+    "worker_gemm_us": 66024,
+    "worker_prove_us": 727237,
+    "worker_wall_s": 1.532,
+    "worker_stderr": "[worker] pid 9608: gemm 66024 us, prove 727237 us, proof wire 2429 B \u2014 claim body written",
     "proof_wire_bytes_worker": 2429,
     "proof_wire_bytes_node": 2429,
     "proof_wire_agree": true,
@@ -196,13 +196,13 @@
     "proof_rounds": 7,
     "node_gemm_ms": 0.0,
     "node_prove_ms": 0.0,
-    "node_verify_ms": 720.106,
-    "loadavg_1m": 0.62,
+    "node_verify_ms": 704.811,
+    "loadavg_1m": 1.35,
     "request_bytes": 1774370,
     "response_bytes": 589881,
-    "submit_rtt_s": 0.0217,
-    "verify_latency_s": 1.083,
-    "encode_s": 0.005,
+    "submit_rtt_s": 0.0212,
+    "verify_latency_s": 1.062,
+    "encode_s": 0.0052,
     "worker_c_mirror": "9216/9216",
     "worker_c_mirror_ok": true,
     "result_mirror": "9216/9216",
@@ -213,17 +213,17 @@
   {
    "n": 128,
    "macs": 2097152,
-   "loadavg_1m": 0.56,
+   "loadavg_1m": 1.49,
    "baseline": {
     "numpy_int64_ms_reps": [
-     1.8328,
-     1.8874,
-     1.8271,
-     1.8422,
-     1.8359
+     1.8537,
+     1.8265,
+     1.8334,
+     1.8334,
+     1.8491
     ],
-    "numpy_int64_ms_median": 1.8359,
-    "numpy_gmac_per_s": 1.142,
+    "numpy_int64_ms_median": 1.8334,
+    "numpy_gmac_per_s": 1.144,
     "overflow_bound_abs_c_le": 2064512,
     "naive_python_ms_reps": null,
     "naive_python_ms_median": null,
@@ -233,18 +233,18 @@
     "work_id": 3,
     "verified": true,
     "proof_metrics_bound": true,
-    "gemm_ms": 159.889,
-    "prove_ms": 1271.327,
-    "verify_ms": 1279.085,
-    "loadavg_1m": 0.55,
+    "gemm_ms": 160.233,
+    "prove_ms": 1262.816,
+    "verify_ms": 1256.641,
+    "loadavg_1m": 1.42,
     "proof_struct_bytes": 512,
     "proof_wire_bytes_node": 0,
     "proof_rounds": 7,
     "request_bytes": 2097175,
     "response_bytes": 1048633,
-    "submit_rtt_s": 0.0316,
-    "verify_latency_s": 3.736,
-    "encode_s": 0.0094,
+    "submit_rtt_s": 0.0321,
+    "verify_latency_s": 3.703,
+    "encode_s": 0.0099,
     "result_mirror": "16384/16384",
     "result_mirror_ok": true
    },
@@ -252,11 +252,11 @@
     "work_id": 3,
     "verified": true,
     "proof_metrics_bound": true,
-    "worker_pid": 11588,
-    "worker_gemm_us": 158530,
-    "worker_prove_us": 1338830,
-    "worker_wall_s": 2.883,
-    "worker_stderr": "[worker] pid 11588: gemm 158530 us, prove 1338830 us, proof wire 2429 B \u2014 claim body written",
+    "worker_pid": 9611,
+    "worker_gemm_us": 158301,
+    "worker_prove_us": 1296371,
+    "worker_wall_s": 2.774,
+    "worker_stderr": "[worker] pid 9611: gemm 158301 us, prove 1296371 us, proof wire 2429 B \u2014 claim body written",
     "proof_wire_bytes_worker": 2429,
     "proof_wire_bytes_node": 2429,
     "proof_wire_agree": true,
@@ -264,13 +264,13 @@
     "proof_rounds": 7,
     "node_gemm_ms": 0.0,
     "node_prove_ms": 0.0,
-    "node_verify_ms": 1269.651,
-    "loadavg_1m": 0.65,
+    "node_verify_ms": 1263.452,
+    "loadavg_1m": 1.32,
     "request_bytes": 3150627,
     "response_bytes": 1048633,
-    "submit_rtt_s": 0.0461,
-    "verify_latency_s": 1.39,
-    "encode_s": 0.0092,
+    "submit_rtt_s": 0.036,
+    "verify_latency_s": 1.519,
+    "encode_s": 0.0122,
     "worker_c_mirror": "16384/16384",
     "worker_c_mirror_ok": true,
     "result_mirror": "16384/16384",
@@ -281,17 +281,17 @@
   {
    "n": 192,
    "macs": 7077888,
-   "loadavg_1m": 0.56,
+   "loadavg_1m": 1.49,
    "baseline": {
     "numpy_int64_ms_reps": [
-     6.2702,
-     6.3726,
-     6.2499,
-     6.2813,
-     6.2492
+     6.3535,
+     6.3131,
+     6.2846,
+     6.3105,
+     6.4328
     ],
-    "numpy_int64_ms_median": 6.2702,
-    "numpy_gmac_per_s": 1.129,
+    "numpy_int64_ms_median": 6.3131,
+    "numpy_gmac_per_s": 1.121,
     "overflow_bound_abs_c_le": 3096768,
     "naive_python_ms_reps": null,
     "naive_python_ms_median": null,
@@ -301,18 +301,18 @@
     "work_id": 4,
     "verified": true,
     "proof_metrics_bound": true,
-    "gemm_ms": 545.442,
-    "prove_ms": 2924.093,
-    "verify_ms": 2953.876,
-    "loadavg_1m": 0.59,
+    "gemm_ms": 571.574,
+    "prove_ms": 2795.975,
+    "verify_ms": 2844.053,
+    "loadavg_1m": 1.38,
     "proof_struct_bytes": 512,
     "proof_wire_bytes_node": 0,
     "proof_rounds": 8,
     "request_bytes": 4718615,
     "response_bytes": 2359353,
-    "submit_rtt_s": 0.0708,
-    "verify_latency_s": 7.456,
-    "encode_s": 0.024,
+    "submit_rtt_s": 0.0697,
+    "verify_latency_s": 7.251,
+    "encode_s": 0.0244,
     "result_mirror": "36864/36864",
     "result_mirror_ok": true
    },
@@ -320,11 +320,11 @@
     "work_id": 4,
     "verified": true,
     "proof_metrics_bound": true,
-    "worker_pid": 11589,
-    "worker_gemm_us": 582926,
-    "worker_prove_us": 2972030,
-    "worker_wall_s": 6.579,
-    "worker_stderr": "[worker] pid 11589: gemm 582926 us, prove 2972030 us, proof wire 2717 B \u2014 claim body written",
+    "worker_pid": 9618,
+    "worker_gemm_us": 571768,
+    "worker_prove_us": 2937062,
+    "worker_wall_s": 6.456,
+    "worker_stderr": "[worker] pid 9618: gemm 571768 us, prove 2937062 us, proof wire 2717 B \u2014 claim body written",
     "proof_wire_bytes_worker": 2717,
     "proof_wire_bytes_node": 2717,
     "proof_wire_agree": true,
@@ -332,13 +332,13 @@
     "proof_rounds": 8,
     "node_gemm_ms": 0.0,
     "node_prove_ms": 0.0,
-    "node_verify_ms": 2860.622,
-    "loadavg_1m": 0.71,
+    "node_verify_ms": 2847.614,
+    "loadavg_1m": 1.27,
     "request_bytes": 7083363,
     "response_bytes": 2359353,
-    "submit_rtt_s": 0.0847,
-    "verify_latency_s": 3.292,
-    "encode_s": 0.0228,
+    "submit_rtt_s": 0.083,
+    "verify_latency_s": 3.403,
+    "encode_s": 0.0232,
     "worker_c_mirror": "36864/36864",
     "worker_c_mirror_ok": true,
     "result_mirror": "36864/36864",
@@ -351,21 +351,21 @@
   {
    "n": 65,
    "macs": 274625,
-   "gemm_ms": 20.387,
-   "prove_ms": 330.607,
-   "verify_ms": 328.582,
-   "recompute_ms": 0.1462,
-   "verify_over_recompute": 2247.48,
-   "prove_over_recompute": 2261.33,
-   "node_gemm_over_recompute": 139.45,
-   "verifier_total_over_recompute": 4648.26,
-   "external_verify_ms": 329.792,
-   "external_verify_over_recompute": 2255.76,
-   "worker_gemm_ms": 20.308,
-   "worker_prove_ms": 341.338,
-   "worker_prove_over_recompute": 2334.73,
-   "naive_python_ms": 27.35,
-   "verify_over_naive_python": 12.01,
+   "gemm_ms": 20.389,
+   "prove_ms": 325.363,
+   "verify_ms": 323.366,
+   "recompute_ms": 0.1459,
+   "verify_over_recompute": 2216.35,
+   "prove_over_recompute": 2230.04,
+   "node_gemm_over_recompute": 139.75,
+   "verifier_total_over_recompute": 4586.14,
+   "external_verify_ms": 325.138,
+   "external_verify_over_recompute": 2228.5,
+   "worker_gemm_ms": 20.469,
+   "worker_prove_ms": 351.044,
+   "worker_prove_over_recompute": 2406.06,
+   "naive_python_ms": 27.61,
+   "verify_over_naive_python": 11.71,
    "proof_wire_bytes": 2429,
    "request_bytes_recompute": 540822,
    "request_bytes_external": 816098,
@@ -374,19 +374,19 @@
   {
    "n": 96,
    "macs": 884736,
-   "gemm_ms": 66.839,
-   "prove_ms": 718.98,
-   "verify_ms": 715.922,
-   "recompute_ms": 0.4599,
-   "verify_over_recompute": 1556.69,
-   "prove_over_recompute": 1563.34,
-   "node_gemm_over_recompute": 145.33,
-   "verifier_total_over_recompute": 3265.36,
-   "external_verify_ms": 720.106,
-   "external_verify_over_recompute": 1565.79,
-   "worker_gemm_ms": 66.186,
-   "worker_prove_ms": 732.004,
-   "worker_prove_over_recompute": 1591.66,
+   "gemm_ms": 67.299,
+   "prove_ms": 720.781,
+   "verify_ms": 700.96,
+   "recompute_ms": 0.4581,
+   "verify_over_recompute": 1530.15,
+   "prove_over_recompute": 1573.41,
+   "node_gemm_over_recompute": 146.91,
+   "verifier_total_over_recompute": 3250.47,
+   "external_verify_ms": 704.811,
+   "external_verify_over_recompute": 1538.55,
+   "worker_gemm_ms": 66.024,
+   "worker_prove_ms": 727.237,
+   "worker_prove_over_recompute": 1587.51,
    "naive_python_ms": null,
    "verify_over_naive_python": null,
    "proof_wire_bytes": 2429,
@@ -397,19 +397,19 @@
   {
    "n": 128,
    "macs": 2097152,
-   "gemm_ms": 159.889,
-   "prove_ms": 1271.327,
-   "verify_ms": 1279.085,
-   "recompute_ms": 1.8359,
-   "verify_over_recompute": 696.71,
-   "prove_over_recompute": 692.48,
-   "node_gemm_over_recompute": 87.09,
-   "verifier_total_over_recompute": 1476.28,
-   "external_verify_ms": 1269.651,
-   "external_verify_over_recompute": 691.57,
-   "worker_gemm_ms": 158.53,
-   "worker_prove_ms": 1338.83,
-   "worker_prove_over_recompute": 729.25,
+   "gemm_ms": 160.233,
+   "prove_ms": 1262.816,
+   "verify_ms": 1256.641,
+   "recompute_ms": 1.8334,
+   "verify_over_recompute": 685.42,
+   "prove_over_recompute": 688.78,
+   "node_gemm_over_recompute": 87.4,
+   "verifier_total_over_recompute": 1461.6,
+   "external_verify_ms": 1263.452,
+   "external_verify_over_recompute": 689.13,
+   "worker_gemm_ms": 158.301,
+   "worker_prove_ms": 1296.371,
+   "worker_prove_over_recompute": 707.09,
    "naive_python_ms": null,
    "verify_over_naive_python": null,
    "proof_wire_bytes": 2429,
@@ -420,19 +420,19 @@
   {
    "n": 192,
    "macs": 7077888,
-   "gemm_ms": 545.442,
-   "prove_ms": 2924.093,
-   "verify_ms": 2953.876,
-   "recompute_ms": 6.2702,
-   "verify_over_recompute": 471.1,
-   "prove_over_recompute": 466.35,
-   "node_gemm_over_recompute": 86.99,
-   "verifier_total_over_recompute": 1024.43,
-   "external_verify_ms": 2860.622,
-   "external_verify_over_recompute": 456.23,
-   "worker_gemm_ms": 582.926,
-   "worker_prove_ms": 2972.03,
-   "worker_prove_over_recompute": 473.99,
+   "gemm_ms": 571.574,
+   "prove_ms": 2795.975,
+   "verify_ms": 2844.053,
+   "recompute_ms": 6.3131,
+   "verify_over_recompute": 450.5,
+   "prove_over_recompute": 442.88,
+   "node_gemm_over_recompute": 90.54,
+   "verifier_total_over_recompute": 983.92,
+   "external_verify_ms": 2847.614,
+   "external_verify_over_recompute": 451.06,
+   "worker_gemm_ms": 571.768,
+   "worker_prove_ms": 2937.062,
+   "worker_prove_over_recompute": 465.23,
    "naive_python_ms": null,
    "verify_over_naive_python": null,
    "proof_wire_bytes": 2717,
@@ -463,7 +463,7 @@
     "proof_share_of_request": 0.00595,
     "c_hex_bytes": 270400,
     "extra_request_bytes_over_recompute_mode": 275276,
-    "submit_rtt_s": 0.0104
+    "submit_rtt_s": 0.0105
    }
   },
   "96": {
@@ -487,7 +487,7 @@
     "proof_share_of_request": 0.00274,
     "c_hex_bytes": 589824,
     "extra_request_bytes_over_recompute_mode": 594700,
-    "submit_rtt_s": 0.0217
+    "submit_rtt_s": 0.0212
    }
   },
   "128": {
@@ -511,7 +511,7 @@
     "proof_share_of_request": 0.00154,
     "c_hex_bytes": 1048576,
     "extra_request_bytes_over_recompute_mode": 1053452,
-    "submit_rtt_s": 0.0461
+    "submit_rtt_s": 0.036
    }
   },
   "192": {
@@ -535,7 +535,7 @@
     "proof_share_of_request": 0.00077,
     "c_hex_bytes": 2359296,
     "extra_request_bytes_over_recompute_mode": 2364748,
-    "submit_rtt_s": 0.0847
+    "submit_rtt_s": 0.083
    }
   }
  },
@@ -552,21 +552,21 @@
    {
     "n": 65,
     "macs": 274625,
-    "gemm_ms": 20.387,
-    "prove_ms": 330.607,
-    "verify_ms": 328.582,
-    "recompute_ms": 0.1462,
-    "verify_over_recompute": 2247.48,
-    "prove_over_recompute": 2261.33,
-    "node_gemm_over_recompute": 139.45,
-    "verifier_total_over_recompute": 4648.26,
-    "external_verify_ms": 329.792,
-    "external_verify_over_recompute": 2255.76,
-    "worker_gemm_ms": 20.308,
-    "worker_prove_ms": 341.338,
-    "worker_prove_over_recompute": 2334.73,
-    "naive_python_ms": 27.35,
-    "verify_over_naive_python": 12.01,
+    "gemm_ms": 20.389,
+    "prove_ms": 325.363,
+    "verify_ms": 323.366,
+    "recompute_ms": 0.1459,
+    "verify_over_recompute": 2216.35,
+    "prove_over_recompute": 2230.04,
+    "node_gemm_over_recompute": 139.75,
+    "verifier_total_over_recompute": 4586.14,
+    "external_verify_ms": 325.138,
+    "external_verify_over_recompute": 2228.5,
+    "worker_gemm_ms": 20.469,
+    "worker_prove_ms": 351.044,
+    "worker_prove_over_recompute": 2406.06,
+    "naive_python_ms": 27.61,
+    "verify_over_naive_python": 11.71,
     "proof_wire_bytes": 2429,
     "request_bytes_recompute": 540822,
     "request_bytes_external": 816098,
@@ -575,19 +575,19 @@
    {
     "n": 96,
     "macs": 884736,
-    "gemm_ms": 66.839,
-    "prove_ms": 718.98,
-    "verify_ms": 715.922,
-    "recompute_ms": 0.4599,
-    "verify_over_recompute": 1556.69,
-    "prove_over_recompute": 1563.34,
-    "node_gemm_over_recompute": 145.33,
-    "verifier_total_over_recompute": 3265.36,
-    "external_verify_ms": 720.106,
-    "external_verify_over_recompute": 1565.79,
-    "worker_gemm_ms": 66.186,
-    "worker_prove_ms": 732.004,
-    "worker_prove_over_recompute": 1591.66,
+    "gemm_ms": 67.299,
+    "prove_ms": 720.781,
+    "verify_ms": 700.96,
+    "recompute_ms": 0.4581,
+    "verify_over_recompute": 1530.15,
+    "prove_over_recompute": 1573.41,
+    "node_gemm_over_recompute": 146.91,
+    "verifier_total_over_recompute": 3250.47,
+    "external_verify_ms": 704.811,
+    "external_verify_over_recompute": 1538.55,
+    "worker_gemm_ms": 66.024,
+    "worker_prove_ms": 727.237,
+    "worker_prove_over_recompute": 1587.51,
     "naive_python_ms": null,
     "verify_over_naive_python": null,
     "proof_wire_bytes": 2429,
@@ -598,19 +598,19 @@
    {
     "n": 128,
     "macs": 2097152,
-    "gemm_ms": 159.889,
-    "prove_ms": 1271.327,
-    "verify_ms": 1279.085,
-    "recompute_ms": 1.8359,
-    "verify_over_recompute": 696.71,
-    "prove_over_recompute": 692.48,
-    "node_gemm_over_recompute": 87.09,
-    "verifier_total_over_recompute": 1476.28,
-    "external_verify_ms": 1269.651,
-    "external_verify_over_recompute": 691.57,
-    "worker_gemm_ms": 158.53,
-    "worker_prove_ms": 1338.83,
-    "worker_prove_over_recompute": 729.25,
+    "gemm_ms": 160.233,
+    "prove_ms": 1262.816,
+    "verify_ms": 1256.641,
+    "recompute_ms": 1.8334,
+    "verify_over_recompute": 685.42,
+    "prove_over_recompute": 688.78,
+    "node_gemm_over_recompute": 87.4,
+    "verifier_total_over_recompute": 1461.6,
+    "external_verify_ms": 1263.452,
+    "external_verify_over_recompute": 689.13,
+    "worker_gemm_ms": 158.301,
+    "worker_prove_ms": 1296.371,
+    "worker_prove_over_recompute": 707.09,
     "naive_python_ms": null,
     "verify_over_naive_python": null,
     "proof_wire_bytes": 2429,
@@ -621,19 +621,19 @@
    {
     "n": 192,
     "macs": 7077888,
-    "gemm_ms": 545.442,
-    "prove_ms": 2924.093,
-    "verify_ms": 2953.876,
-    "recompute_ms": 6.2702,
-    "verify_over_recompute": 471.1,
-    "prove_over_recompute": 466.35,
-    "node_gemm_over_recompute": 86.99,
-    "verifier_total_over_recompute": 1024.43,
-    "external_verify_ms": 2860.622,
-    "external_verify_over_recompute": 456.23,
-    "worker_gemm_ms": 582.926,
-    "worker_prove_ms": 2972.03,
-    "worker_prove_over_recompute": 473.99,
+    "gemm_ms": 571.574,
+    "prove_ms": 2795.975,
+    "verify_ms": 2844.053,
+    "recompute_ms": 6.3131,
+    "verify_over_recompute": 450.5,
+    "prove_over_recompute": 442.88,
+    "node_gemm_over_recompute": 90.54,
+    "verifier_total_over_recompute": 983.92,
+    "external_verify_ms": 2847.614,
+    "external_verify_over_recompute": 451.06,
+    "worker_gemm_ms": 571.768,
+    "worker_prove_ms": 2937.062,
+    "worker_prove_over_recompute": 465.23,
     "naive_python_ms": null,
     "verify_over_naive_python": null,
     "proof_wire_bytes": 2717,
@@ -644,9 +644,9 @@
   ],
   "loglog_fits": {
    "verify_ms_recompute_mode": {
-    "exponent": 2.0271,
-    "prefactor": 0.06901892,
-    "r2": 0.9999,
+    "exponent": 2.0089,
+    "prefactor": 0.07347064,
+    "r2": 1.0,
     "points": 4,
     "sizes": [
      65,
@@ -655,20 +655,20 @@
      192
     ],
     "values_ms": [
-     328.582,
-     715.922,
-     1279.085,
-     2953.876
+     323.366,
+     700.96,
+     1256.641,
+     2844.053
     ],
     "step_slopes_between_consecutive_sizes": [
-     1.997,
-     2.017,
-     2.064
+     1.984,
+     2.029,
+     2.014
     ]
    },
    "verify_ms_external_mode": {
-    "exponent": 1.993,
-    "prefactor": 0.08041753,
+    "exponent": 2.0052,
+    "prefactor": 0.07508405,
     "r2": 1.0,
     "points": 4,
     "sizes": [
@@ -678,20 +678,20 @@
      192
     ],
     "values_ms": [
-     329.792,
-     720.106,
-     1269.651,
-     2860.622
+     325.138,
+     704.811,
+     1263.452,
+     2847.614
     ],
     "step_slopes_between_consecutive_sizes": [
-     2.003,
-     1.971,
-     2.003
+     1.984,
+     2.029,
+     2.004
     ]
    },
    "prove_ms_recompute_mode": {
-    "exponent": 2.0106,
-    "prefactor": 0.07446288,
+    "exponent": 1.9833,
+    "prefactor": 0.08332344,
     "r2": 0.9999,
     "points": 4,
     "sizes": [
@@ -701,21 +701,21 @@
      192
     ],
     "values_ms": [
-     330.607,
-     718.98,
-     1271.327,
-     2924.093
+     325.363,
+     720.781,
+     1262.816,
+     2795.975
     ],
     "step_slopes_between_consecutive_sizes": [
-     1.992,
-     1.981,
-     2.054
+     2.04,
+     1.949,
+     1.96
     ]
    },
    "node_gemm_ms_Fp_recompute": {
-    "exponent": 3.0343,
-    "prefactor": 6.446e-05,
-    "r2": 1.0,
+    "exponent": 3.0737,
+    "prefactor": 5.429e-05,
+    "r2": 0.9999,
     "points": 4,
     "sizes": [
      65,
@@ -724,19 +724,19 @@
      192
     ],
     "values_ms": [
-     20.387,
-     66.839,
-     159.889,
-     545.442
+     20.389,
+     67.299,
+     160.233,
+     571.574
     ],
     "step_slopes_between_consecutive_sizes": [
-     3.045,
-     3.032,
-     3.026
+     3.062,
+     3.015,
+     3.137
     ]
    },
    "recompute_ms_numpy_int64": {
-    "exponent": 3.5588,
+    "exponent": 3.5671,
     "prefactor": 5e-08,
     "r2": 0.9913,
     "points": 4,
@@ -747,15 +747,15 @@
      192
     ],
     "values_ms": [
-     0.1462,
-     0.4599,
-     1.8359,
-     6.2702
+     0.1459,
+     0.4581,
+     1.8334,
+     6.3131
     ],
     "step_slopes_between_consecutive_sizes": [
-     2.939,
-     4.812,
-     3.029
+     2.934,
+     4.821,
+     3.049
     ]
    }
   },
@@ -765,10 +765,10 @@
     "alternative_series": "recompute_ms (numpy int64)",
     "formula": "ln n* = (ln a_r - ln a_v) / (b_v - b_r)  with t(n) = a * n^b; no finite n* when b_v >= b_r and verification is slower at the largest measured size",
     "label": "EXTRAPOLATION BEYOND THE MEASURED RANGE",
-    "b_v": 2.0271,
-    "b_r": 3.5588,
-    "ratio_at_largest_measured_n": 439.2034,
-    "n_star": 10200.4,
+    "b_v": 2.0089,
+    "b_r": 3.5671,
+    "ratio_at_largest_measured_n": 406.7278,
+    "n_star": 9075.4,
     "status": "beyond the measured range",
     "within_claim_band": false
    },
@@ -777,10 +777,10 @@
     "alternative_series": "recompute_ms (numpy int64)",
     "formula": "ln n* = (ln a_r - ln a_v) / (b_v - b_r)  with t(n) = a * n^b; no finite n* when b_v >= b_r and verification is slower at the largest measured size",
     "label": "EXTRAPOLATION BEYOND THE MEASURED RANGE",
-    "b_v": 1.993,
-    "b_r": 3.5588,
-    "ratio_at_largest_measured_n": 427.7477,
-    "n_star": 9198.4,
+    "b_v": 2.0052,
+    "b_r": 3.5671,
+    "ratio_at_largest_measured_n": 407.6519,
+    "n_star": 9005.9,
     "status": "beyond the measured range",
     "within_claim_band": false
    },
@@ -789,15 +789,15 @@
     "alternative_series": "gemm_ms (the node's own F_p recompute)",
     "formula": "ln n* = (ln a_r - ln a_v) / (b_v - b_r)  with t(n) = a * n^b; no finite n* when b_v >= b_r and verification is slower at the largest measured size",
     "label": "EXTRAPOLATION BEYOND THE MEASURED RANGE",
-    "b_v": 2.0271,
-    "b_r": 3.0343,
-    "ratio_at_largest_measured_n": 5.3695,
-    "n_star": 1018.6,
+    "b_v": 2.0089,
+    "b_r": 3.0737,
+    "ratio_at_largest_measured_n": 5.0134,
+    "n_star": 872.6,
     "status": "beyond the measured range",
     "within_claim_band": false
    }
   },
-  "crossover_plain_sentence": "No crossover inside the claim band (64 < n <= 256): at every measured size verifying the proof cost 471x to 2247x more than plainly recomputing the same product, and the fitted power laws put the crossover at n* = 10200.4 (an extrapolation far beyond the band, not a measurement); even against the node's own F_p recompute \u2014 the slowest alternative measured and the most favorable to verification \u2014 the crossover is n* = 1018.6 (outside the band).",
+  "crossover_plain_sentence": "No crossover inside the claim band (64 < n <= 256): at every measured size verifying the proof cost 450x to 2216x more than plainly recomputing the same product, and the fitted power laws put the crossover at n* = 9075.4 (an extrapolation far beyond the band, not a measurement); even against the node's own F_p recompute \u2014 the slowest alternative measured and the most favorable to verification \u2014 the crossover is n* = 872.6 (outside the band).",
   "claim_band": {
    "lo_exclusive": 64,
    "hi_inclusive": 256
@@ -829,8 +829,8 @@
     "R_gpu_source": "assumed throughput, NOT measured",
     "recompute_gpu_ms": 0.00027462499999999997,
     "recompute_gpu_us": 0.27462499999999995,
-    "verify_cpu_ms": 328.582,
-    "GPU_verify_advantage": 8.357883268103547e-07,
+    "verify_cpu_ms": 323.366,
+    "GPU_verify_advantage": 8.492698675803887e-07,
     "measured": false,
     "comm": {
      "1 Gbit/s": {
@@ -850,12 +850,12 @@
     },
     "GPU_verify_advantage_incl_comm": {
      "1 Gbit/s": {
-      "proof_path": 0.02645523682064142,
-      "recompute_path": 0.019753080281330083
+      "proof_path": 0.02688196849699721,
+      "recompute_path": 0.020071703967021893
      },
      "10 Gbit/s": {
-      "proof_path": 0.0026462758915582717,
-      "recompute_path": 0.001976060237627137
+      "proof_path": 0.0026889611925805437,
+      "recompute_path": 0.0020079347395830114
      }
     }
    },
@@ -866,8 +866,8 @@
     "R_gpu_source": "assumed throughput, NOT measured",
     "recompute_gpu_ms": 2.74625e-05,
     "recompute_gpu_us": 0.0274625,
-    "verify_cpu_ms": 328.582,
-    "GPU_verify_advantage": 8.357883268103548e-08,
+    "verify_cpu_ms": 323.366,
+    "GPU_verify_advantage": 8.492698675803888e-08,
     "measured": false,
     "comm": {
      "1 Gbit/s": {
@@ -887,12 +887,12 @@
     },
     "GPU_verify_advantage_incl_comm": {
      "1 Gbit/s": {
-      "proof_path": 0.026454484611147293,
-      "recompute_path": 0.019752328071835953
+      "proof_path": 0.02688120415411639,
+      "recompute_path": 0.02007093962414107
      },
      "10 Gbit/s": {
-      "proof_path": 0.0026455236820641425,
-      "recompute_path": 0.001975308028133008
+      "proof_path": 0.002688196849699721,
+      "recompute_path": 0.002007170396702189
      }
     }
    },
@@ -903,8 +903,8 @@
     "R_gpu_source": "assumed throughput, NOT measured",
     "recompute_gpu_ms": 2.74625e-06,
     "recompute_gpu_us": 0.00274625,
-    "verify_cpu_ms": 328.582,
-    "GPU_verify_advantage": 8.357883268103549e-09,
+    "verify_cpu_ms": 323.366,
+    "GPU_verify_advantage": 8.492698675803889e-09,
     "measured": false,
     "comm": {
      "1 Gbit/s": {
@@ -924,12 +924,12 @@
     },
     "GPU_verify_advantage_incl_comm": {
      "1 Gbit/s": {
-      "proof_path": 0.026454409390197883,
-      "recompute_path": 0.01975225285088654
+      "proof_path": 0.02688112771982831,
+      "recompute_path": 0.020070863189852985
      },
      "10 Gbit/s": {
-      "proof_path": 0.002645448461114729,
-      "recompute_path": 0.001975232807183595
+      "proof_path": 0.0026881204154116387,
+      "recompute_path": 0.0020070939624141065
      }
     }
    },
@@ -940,8 +940,8 @@
     "R_gpu_source": "assumed throughput, NOT measured",
     "recompute_gpu_ms": 0.000884736,
     "recompute_gpu_us": 0.884736,
-    "verify_cpu_ms": 715.922,
-    "GPU_verify_advantage": 1.2357994306642343e-06,
+    "verify_cpu_ms": 700.96,
+    "GPU_verify_advantage": 1.2621775850262496e-06,
     "measured": false,
     "comm": {
      "1 Gbit/s": {
@@ -961,12 +961,12 @@
     },
     "GPU_verify_advantage_incl_comm": {
      "1 Gbit/s": {
-      "proof_path": 0.02642032614726185,
-      "recompute_path": 0.019774909467791184
+      "proof_path": 0.026984268340561512,
+      "recompute_path": 0.02019700515863958
      },
      "10 Gbit/s": {
-      "proof_path": 0.0026431448342137827,
-      "recompute_path": 0.001978603166266716
+      "proof_path": 0.002699562793882675,
+      "recompute_path": 0.0020208364756904816
      }
     }
    },
@@ -977,8 +977,8 @@
     "R_gpu_source": "assumed throughput, NOT measured",
     "recompute_gpu_ms": 8.847359999999999e-05,
     "recompute_gpu_us": 0.0884736,
-    "verify_cpu_ms": 715.922,
-    "GPU_verify_advantage": 1.2357994306642343e-07,
+    "verify_cpu_ms": 700.96,
+    "GPU_verify_advantage": 1.2621775850262495e-07,
     "measured": false,
     "comm": {
      "1 Gbit/s": {
@@ -998,12 +998,12 @@
     },
     "GPU_verify_advantage_incl_comm": {
      "1 Gbit/s": {
-      "proof_path": 0.026419213927774254,
-      "recompute_path": 0.019773797248303585
+      "proof_path": 0.026983132380734992,
+      "recompute_path": 0.020195869198813058
      },
      "10 Gbit/s": {
-      "proof_path": 0.002642032614726185,
-      "recompute_path": 0.0019774909467791184
+      "proof_path": 0.0026984268340561513,
+      "recompute_path": 0.002019700515863958
      }
     }
    },
@@ -1014,8 +1014,8 @@
     "R_gpu_source": "assumed throughput, NOT measured",
     "recompute_gpu_ms": 8.84736e-06,
     "recompute_gpu_us": 0.00884736,
-    "verify_cpu_ms": 715.922,
-    "GPU_verify_advantage": 1.2357994306642343e-08,
+    "verify_cpu_ms": 700.96,
+    "GPU_verify_advantage": 1.2621775850262497e-08,
     "measured": false,
     "comm": {
      "1 Gbit/s": {
@@ -1035,12 +1035,12 @@
     },
     "GPU_verify_advantage_incl_comm": {
      "1 Gbit/s": {
-      "proof_path": 0.02641910270582549,
-      "recompute_path": 0.019773686026354827
+      "proof_path": 0.026983018784752337,
+      "recompute_path": 0.020195755602830403
      },
      "10 Gbit/s": {
-      "proof_path": 0.0026419213927774254,
-      "recompute_path": 0.0019773797248303585
+      "proof_path": 0.0026983132380734988,
+      "recompute_path": 0.0020195869198813055
      }
     }
    },
@@ -1051,8 +1051,8 @@
     "R_gpu_source": "assumed throughput, NOT measured",
     "recompute_gpu_ms": 0.002097152,
     "recompute_gpu_us": 2.0971520000000003,
-    "verify_cpu_ms": 1279.085,
-    "GPU_verify_advantage": 1.6395720378239132e-06,
+    "verify_cpu_ms": 1256.641,
+    "GPU_verify_advantage": 1.6688553055327655e-06,
     "measured": false,
     "comm": {
      "1 Gbit/s": {
@@ -1072,12 +1072,12 @@
     },
     "GPU_verify_advantage_incl_comm": {
      "1 Gbit/s": {
-      "proof_path": 0.026265789335345183,
-      "recompute_path": 0.01967700438360234
+      "proof_path": 0.026734904520861563,
+      "recompute_path": 0.020028441815920377
      },
      "10 Gbit/s": {
-      "proof_path": 0.00262805454836856,
-      "recompute_path": 0.001969176053194276
+      "proof_path": 0.002674992421861136,
+      "recompute_path": 0.002004346151367017
      }
     }
    },
@@ -1088,8 +1088,8 @@
     "R_gpu_source": "assumed throughput, NOT measured",
     "recompute_gpu_ms": 0.0002097152,
     "recompute_gpu_us": 0.20971520000000002,
-    "verify_cpu_ms": 1279.085,
-    "GPU_verify_advantage": 1.6395720378239132e-07,
+    "verify_cpu_ms": 1256.641,
+    "GPU_verify_advantage": 1.6688553055327654e-07,
     "measured": false,
     "comm": {
      "1 Gbit/s": {
@@ -1109,12 +1109,12 @@
     },
     "GPU_verify_advantage_incl_comm": {
      "1 Gbit/s": {
-      "proof_path": 0.026264313720511145,
-      "recompute_path": 0.019675528768768297
+      "proof_path": 0.026733402551086586,
+      "recompute_path": 0.020026939846145397
      },
      "10 Gbit/s": {
-      "proof_path": 0.0026265789335345184,
-      "recompute_path": 0.001967700438360234
+      "proof_path": 0.0026734904520861564,
+      "recompute_path": 0.0020028441815920376
      }
     }
    },
@@ -1125,8 +1125,8 @@
     "R_gpu_source": "assumed throughput, NOT measured",
     "recompute_gpu_ms": 2.097152e-05,
     "recompute_gpu_us": 0.02097152,
-    "verify_cpu_ms": 1279.085,
-    "GPU_verify_advantage": 1.639572037823913e-08,
+    "verify_cpu_ms": 1256.641,
+    "GPU_verify_advantage": 1.6688553055327654e-08,
     "measured": false,
     "comm": {
      "1 Gbit/s": {
@@ -1146,12 +1146,12 @@
     },
     "GPU_verify_advantage_incl_comm": {
      "1 Gbit/s": {
-      "proof_path": 0.02626416615902774,
-      "recompute_path": 0.019675381207284893
+      "proof_path": 0.02673325235410909,
+      "recompute_path": 0.0200267896491679
      },
      "10 Gbit/s": {
-      "proof_path": 0.0026264313720511146,
-      "recompute_path": 0.00196755287687683
+      "proof_path": 0.0026733402551086583,
+      "recompute_path": 0.00200269398461454
      }
     }
    },
@@ -1162,8 +1162,8 @@
     "R_gpu_source": "assumed throughput, NOT measured",
     "recompute_gpu_ms": 0.007077888,
     "recompute_gpu_us": 7.077888,
-    "verify_cpu_ms": 2953.876,
-    "GPU_verify_advantage": 2.3961357890446314e-06,
+    "verify_cpu_ms": 2844.053,
+    "GPU_verify_advantage": 2.4886624827315104e-06,
     "measured": false,
     "comm": {
      "1 Gbit/s": {
@@ -1183,12 +1183,12 @@
     },
     "GPU_verify_advantage_incl_comm": {
      "1 Gbit/s": {
-      "proof_path": 0.0255761602342143,
-      "recompute_path": 0.019171699112623546
+      "proof_path": 0.026563782703064958,
+      "recompute_path": 0.019912013555302942
      },
      "10 Gbit/s": {
-      "proof_path": 0.00255977254563157,
-      "recompute_path": 0.0019193264334724952
+      "proof_path": 0.0026586180665409543,
+      "recompute_path": 0.001993441151764753
      }
     }
    },
@@ -1199,8 +1199,8 @@
     "R_gpu_source": "assumed throughput, NOT measured",
     "recompute_gpu_ms": 0.0007077887999999999,
     "recompute_gpu_us": 0.7077888,
-    "verify_cpu_ms": 2953.876,
-    "GPU_verify_advantage": 2.396135789044631e-07,
+    "verify_cpu_ms": 2844.053,
+    "GPU_verify_advantage": 2.48866248273151e-07,
     "measured": false,
     "comm": {
      "1 Gbit/s": {
@@ -1220,12 +1220,12 @@
     },
     "GPU_verify_advantage_incl_comm": {
      "1 Gbit/s": {
-      "proof_path": 0.025574003712004162,
-      "recompute_path": 0.019169542590413407
+      "proof_path": 0.0265615429068305,
+      "recompute_path": 0.019909773759068484
      },
      "10 Gbit/s": {
-      "proof_path": 0.0025576160234214297,
-      "recompute_path": 0.0019171699112623547
+      "proof_path": 0.0026563782703064955,
+      "recompute_path": 0.001991201355530294
      }
     }
    },
@@ -1236,8 +1236,8 @@
     "R_gpu_source": "assumed throughput, NOT measured",
     "recompute_gpu_ms": 7.077888e-05,
     "recompute_gpu_us": 0.07077888,
-    "verify_cpu_ms": 2953.876,
-    "GPU_verify_advantage": 2.3961357890446314e-08,
+    "verify_cpu_ms": 2844.053,
+    "GPU_verify_advantage": 2.4886624827315105e-08,
     "measured": false,
     "comm": {
      "1 Gbit/s": {
@@ -1257,12 +1257,12 @@
     },
     "GPU_verify_advantage_incl_comm": {
      "1 Gbit/s": {
-      "proof_path": 0.025573788059783147,
-      "recompute_path": 0.019169326938192392
+      "proof_path": 0.026561318927207058,
+      "recompute_path": 0.01990954977944504
      },
      "10 Gbit/s": {
-      "proof_path": 0.0025574003712004155,
-      "recompute_path": 0.0019169542590413407
+      "proof_path": 0.0026561542906830497,
+      "recompute_path": 0.0019909773759068483
      }
     }
    }
@@ -1275,16 +1275,16 @@
    "[verify] mode: recompute (RECOMPUTE: the node computes, proves and verifies its own work (the P13 law) \u2014 set --verify-mode external-proof for the worker/verifier split)",
    "[node] listening on port 32441",
    "[pi_E] epoch 0: wrap_verify ACCEPT (stage=0)",
-   "[pouw-timing][pouw] epoch 0: 64^3 GEMM self-verify ACCEPT | weight 262144 MACs | 662 ms",
+   "[pouw-timing][pouw] epoch 0: 64^3 GEMM self-verify ACCEPT | weight 262144 MACs | 650 ms",
    "  verify: ACCEPT",
    "[explorer] HTTP server listening on port 33441",
-   "[proof] work_id 1 (n=65): gemm 20.387 ms, prove 330.607 ms, verify 328.582 ms, proof struct 512 B / wire 0 B (7 rounds)",
+   "[proof] work_id 1 (n=65): gemm 20.389 ms, prove 325.363 ms, verify 323.366 ms, proof struct 512 B / wire 0 B (7 rounds)",
    "[useful] claim work_id 1 settled 274625 MACs (epoch total 274625, 1 claims)",
-   "[proof] work_id 2 (n=96): gemm 66.839 ms, prove 718.980 ms, verify 715.922 ms, proof struct 512 B / wire 0 B (7 rounds)",
+   "[proof] work_id 2 (n=96): gemm 67.299 ms, prove 720.781 ms, verify 700.960 ms, proof struct 512 B / wire 0 B (7 rounds)",
    "[useful] claim work_id 2 settled 884736 MACs (epoch total 1159361, 2 claims)",
-   "[proof] work_id 3 (n=128): gemm 159.889 ms, prove 1271.327 ms, verify 1279.085 ms, proof struct 512 B / wire 0 B (7 rounds)",
+   "[proof] work_id 3 (n=128): gemm 160.233 ms, prove 1262.816 ms, verify 1256.641 ms, proof struct 512 B / wire 0 B (7 rounds)",
    "[useful] claim work_id 3 settled 2097152 MACs (epoch total 3256513, 3 claims)",
-   "[proof] work_id 4 (n=192): gemm 545.442 ms, prove 2924.093 ms, verify 2953.876 ms, proof struct 512 B / wire 0 B (8 rounds)",
+   "[proof] work_id 4 (n=192): gemm 571.574 ms, prove 2795.975 ms, verify 2844.053 ms, proof struct 512 B / wire 0 B (8 rounds)",
    "[useful] claim work_id 4 settled 7077888 MACs (epoch total 10334401, 4 claims)"
   ],
   "B_external": [
@@ -1292,16 +1292,16 @@
    "[verify] mode: external-proof (EXTERNAL-PROOF: workers submit C + proof; this node verifies the proof and NEVER recomputes the GEMM \u2014 CA-R405, the worker/verifier split)",
    "[node] listening on port 32442",
    "[pi_E] epoch 0: wrap_verify ACCEPT (stage=0)",
-   "[pouw-timing][pouw] epoch 0: 64^3 GEMM self-verify ACCEPT | weight 262144 MACs | 659 ms",
+   "[pouw-timing][pouw] epoch 0: 64^3 GEMM self-verify ACCEPT | weight 262144 MACs | 647 ms",
    "  verify: ACCEPT",
    "[explorer] HTTP server listening on port 33442",
-   "[proof] work_id 1 (n=65): gemm 0.000 ms, prove 0.000 ms, verify 329.792 ms, proof struct 512 B / wire 2429 B (7 rounds) [struct | external-proof WIRE]",
+   "[proof] work_id 1 (n=65): gemm 0.000 ms, prove 0.000 ms, verify 325.138 ms, proof struct 512 B / wire 2429 B (7 rounds) [struct | external-proof WIRE]",
    "[useful] claim work_id 1 settled 274625 MACs (epoch total 274625, 1 claims)",
-   "[proof] work_id 2 (n=96): gemm 0.000 ms, prove 0.000 ms, verify 720.106 ms, proof struct 512 B / wire 2429 B (7 rounds) [struct | external-proof WIRE]",
+   "[proof] work_id 2 (n=96): gemm 0.000 ms, prove 0.000 ms, verify 704.811 ms, proof struct 512 B / wire 2429 B (7 rounds) [struct | external-proof WIRE]",
    "[useful] claim work_id 2 settled 884736 MACs (epoch total 1159361, 2 claims)",
-   "[proof] work_id 3 (n=128): gemm 0.000 ms, prove 0.000 ms, verify 1269.651 ms, proof struct 512 B / wire 2429 B (7 rounds) [struct | external-proof WIRE]",
+   "[proof] work_id 3 (n=128): gemm 0.000 ms, prove 0.000 ms, verify 1263.452 ms, proof struct 512 B / wire 2429 B (7 rounds) [struct | external-proof WIRE]",
    "[useful] claim work_id 3 settled 2097152 MACs (epoch total 3256513, 3 claims)",
-   "[proof] work_id 4 (n=192): gemm 0.000 ms, prove 0.000 ms, verify 2860.622 ms, proof struct 512 B / wire 2717 B (8 rounds) [struct | external-proof WIRE]",
+   "[proof] work_id 4 (n=192): gemm 0.000 ms, prove 0.000 ms, verify 2847.614 ms, proof struct 512 B / wire 2717 B (8 rounds) [struct | external-proof WIRE]",
    "[useful] claim work_id 4 settled 7077888 MACs (epoch total 10334401, 4 claims)"
   ]
  },
@@ -1331,16 +1331,16 @@
    "pass": true
   }
  ],
- "verdict": "MEASURED AGAINST THE REAL ALTERNATIVE: on this CPU-only host, verifying the sum-check proof cost 471x to 2247x more than plainly recomputing the product at every measured size (65, 96, 128, 192); no crossover exists inside the claim band 64 < n <= 256 (the most favorable extrapolated crossover is n* = 1018.6, against the node's own F_p recompute \u2014 an extrapolation, not a measurement); the GPU row is a labeled model, not a measurement.",
+ "verdict": "MEASURED AGAINST THE REAL ALTERNATIVE: on this CPU-only host, verifying the sum-check proof cost 450x to 2216x more than plainly recomputing the product at every measured size (65, 96, 128, 192); no crossover exists inside the claim band 64 < n <= 256 (the most favorable extrapolated crossover is n* = 872.6, against the node's own F_p recompute \u2014 an extrapolation, not a measurement); the GPU row is a labeled model, not a measurement.",
  "honest_scope": {
   "what_the_numbers_show": [
-   "ONE host (2 CPUs, CPU-only build, HSMA_TESTNET_CPU_FOLD=1 testnet receipt band), sizes n in [65, 96, 128, 192]: verifying the sum-check proof cost 471x to 2247x more than plainly recomputing the same product with numpy int64 (recompute mode; external-proof mode 456x to 2256x), and the node's own F_p recompute is itself 87x to 145x the plain int64 product",
-   "the verifier's cost grows as about n^2.0271 (three Pedersen vector commitments over n^2 elements, the O(n^2) witness fold and the 7-8 round sum-check) while the multiply grows as about n^3.5588 (numpy) / n^3.0343 (F_p): the verifier's penalty shrinks with n but is still 471x at n=192",
-   "the numpy exponent (3.5588) sits above the cubic ideal because of cache effects on this host (consecutive-size slopes [2.939, 4.812, 3.029]); the node's F_p gemm shows the clean n^3.0343",
-   "a NAIVE pure-Python triple loop recomputes n=65 in 27.4 ms \u2014 12.0x FASTER than verifying the proof (328.582 ms): even a verifier with no optimized integer kernel at all recomputes faster than it verifies",
+   "ONE host (2 CPUs, CPU-only build, HSMA_TESTNET_CPU_FOLD=1 testnet receipt band), sizes n in [65, 96, 128, 192]: verifying the sum-check proof cost 450x to 2216x more than plainly recomputing the same product with numpy int64 (recompute mode; external-proof mode 451x to 2228x), and the node's own F_p recompute is itself 87x to 147x the plain int64 product",
+   "the verifier's cost grows as about n^2.0089 (three Pedersen vector commitments over n^2 elements, the O(n^2) witness fold and the 7-8 round sum-check) while the multiply grows as about n^3.5671 (numpy) / n^3.0737 (F_p): the verifier's penalty shrinks with n but is still 450x at n=192",
+   "the numpy exponent (3.5671) sits above the cubic ideal because of cache effects on this host (consecutive-size slopes [2.934, 4.821, 3.049]); the node's F_p gemm shows the clean n^3.0737",
+   "a NAIVE pure-Python triple loop recomputes n=65 in 27.6 ms \u2014 11.7x FASTER than verifying the proof (323.366 ms): even a verifier with no optimized integer kernel at all recomputes faster than it verifies",
    "the proof is small \u2014 2429 B at n=65 (2717 B at n=192) \u2014 while the operands (a, b) dominate the wire in BOTH modes: the external-proof request carries the result c and the proof on top of the same operands the recompute node already receives",
-   "the EXTRAPOLATED crossover between verification and plain recomputation is n* = 10200.4 (beyond the measured range), outside the claim band 64 < n <= 256; the most favorable crossover for verification (against the node's own F_p recompute) is n* = 1018.6, outside the band",
-   "No crossover inside the claim band (64 < n <= 256): at every measured size verifying the proof cost 471x to 2247x more than plainly recomputing the same product, and the fitted power laws put the crossover at n* = 10200.4 (an extrapolation far beyond the band, not a measurement); even against the node's own F_p recompute \u2014 the slowest alternative measured and the most favorable to verification \u2014 the crossover is n* = 1018.6 (outside the band)."
+   "the EXTRAPOLATED crossover between verification and plain recomputation is n* = 9075.4 (beyond the measured range), outside the claim band 64 < n <= 256; the most favorable crossover for verification (against the node's own F_p recompute) is n* = 872.6, outside the band",
+   "No crossover inside the claim band (64 < n <= 256): at every measured size verifying the proof cost 450x to 2216x more than plainly recomputing the same product, and the fitted power laws put the crossover at n* = 9075.4 (an extrapolation far beyond the band, not a measurement); even against the node's own F_p recompute \u2014 the slowest alternative measured and the most favorable to verification \u2014 the crossover is n* = 872.6 (outside the band)."
   ],
   "what_the_numbers_do_not_show": [
    "GPU EXECUTION: no GPU exists on this host; the GPU row is a MODEL built on placeholder throughputs and an assumed link \u2014 never a measurement",
@@ -1356,26 +1356,26 @@
  },
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "1e5699ef7df3",
-  "git_commit_full": "1e5699ef7df3adcefc02c91d55082f250ac67a66",
+  "git_commit": "855bdd580a4f",
+  "git_commit_full": "855bdd580a4f5e9e276d7a866696a0f5b7cc8e83",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
   "build_type": "MinSizeRel",
   "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
   "node_binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node",
-  "node_binary_sha256": "e558bda787d9d2966bb9d34ca517fec74098026d857c8b0e1ffbfb8fd9391a04",
-  "node_cmd": "cd /tmp/hsma_p19_verification_economics_11570/node_A_recompute && HSMA_TESTNET_CPU_FOLD=1 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32441 --demand-policy open  # explorer :33441 || cd /tmp/hsma_p19_verification_economics_11570/node_B_external && HSMA_TESTNET_CPU_FOLD=1 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32442 --demand-policy open --verify-mode external-proof  # explorer :33442",
-  "experiment_cmd": "examples/pouw_experiment/verification_economics.py --extend-192 --receipt /tmp/p19_receipts/receipt_verification_economics.json",
+  "node_binary_sha256": "5b75952c88c2072e9d8d0e968b54d769e33cfab16d566ebb968089257aa21f96",
+  "node_cmd": "cd /tmp/hsma_p19_verification_economics_9592/node_A_recompute && HSMA_TESTNET_CPU_FOLD=1 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32441 --demand-policy open --challenge-law sponge  # explorer :33441 || cd /tmp/hsma_p19_verification_economics_9592/node_B_external && HSMA_TESTNET_CPU_FOLD=1 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32442 --demand-policy open --verify-mode external-proof --challenge-law sponge  # explorer :33442",
+  "experiment_cmd": "examples/pouw_experiment/verification_economics.py --extend-192 --receipt /tmp/p20_receipts/receipt_verification_economics.json",
   "host": {
    "arch": "x86_64",
    "cpus": 2,
-   "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
+   "kernel": "5.10.134-013.15.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2026-12-30T09:10:42Z",
+  "generated_at_utc": "2026-12-30T15:08:32Z",
   "worker_binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/claim_worker",
-  "worker_binary_sha256": "ed7ccba54daf74aee324f58d679de90146331ad7ecc4acdd5b5a308637f6208e",
+  "worker_binary_sha256": "3b0a3a22bba708f3cae91296055e651816552a236d30efef83eada6806611f8e",
   "node_env": {
    "HSMA_TESTNET_CPU_FOLD": "1"
   },

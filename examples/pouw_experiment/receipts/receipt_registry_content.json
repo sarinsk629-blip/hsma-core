@@ -1,7 +1,7 @@
 {
  "experiment": "hsma_p19_registry_content",
- "timestamp_utc": "2026-12-30T09:10:04Z",
- "software_commit": "1e5699ef7df3",
+ "timestamp_utc": "2026-12-30T15:07:53Z",
+ "software_commit": "855bdd580a4f",
  "milestone": "P19 (DEF-440 / DEF-441): a DURABLE settlement registry (hash-chained journal, replayed at boot, fail-closed) and the CONTENT decree law (the content id rides the claim decree; a peer's decree marks the content settled-on-a-peer) on the namespace-isolated fleet, against the default laws as the control",
  "laws_under_test": {
   "registry": "journal (opt-in; default volatile)",
@@ -12,10 +12,11 @@
   "A": {
    "p2p": "10.0.0.2:32233",
    "explorer": "10.0.0.2:33233",
-   "flags": "--demand-policy strict --shape-law exact --registry-law journal --registry-journal settled.jnl --decree-law content",
+   "flags": "--demand-policy strict --shape-law exact --registry-law journal --registry-journal settled.jnl --decree-law content --registry-snapshot-records 3",
    "userns_holder": "ERROR:No such file or directory",
    "netns": "ERROR:No such file or directory",
-   "cmd": "nsenter --target <holder 11434> --net --mount -- bash -c 'cd /tmp/hsma_isolated/node_A && exec taskset -c 0 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32233 --demand-policy strict --shape-law exact --registry-law journal --registry-journal settled.jnl --decree-law content'  # env HSMA_TESTNET_CPU_FOLD=1; cwd (private tmpfs) /tmp/hsma_isolated/node_A; explorer :33233"
+   "cmd": "nsenter --target <holder 9305> --net --mount -- bash -c 'cd /tmp/hsma_isolated/node_A && exec taskset -c 0 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32233 --demand-policy strict --shape-law exact --registry-law journal --registry-journal settled.jnl --decree-law content --registry-snapshot-records 3'  # env HSMA_TESTNET_CPU_FOLD=1; cwd (private tmpfs) /tmp/hsma_isolated/node_A; explorer :33233",
+   "private_disk": null
   },
   "B": {
    "p2p": "10.0.0.3:32234",
@@ -23,7 +24,8 @@
    "flags": "--demand-policy strict --shape-law exact --verify-mode external-proof --seed 10.0.0.2:32233 --registry-law journal --registry-journal settled.jnl --decree-law content",
    "userns_holder": "ERROR:No such file or directory",
    "netns": "ERROR:No such file or directory",
-   "cmd": "nsenter --target <holder 11444> --net --mount -- bash -c 'cd /tmp/hsma_isolated/node_B && exec taskset -c 1 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32234 --demand-policy strict --shape-law exact --verify-mode external-proof --seed 10.0.0.2:32233 --registry-law journal --registry-journal settled.jnl --decree-law content'  # env HSMA_TESTNET_CPU_FOLD=1; cwd (private tmpfs) /tmp/hsma_isolated/node_B; explorer :33234"
+   "cmd": "nsenter --target <holder 9315> --net --mount -- bash -c 'cd /tmp/hsma_isolated/node_B && exec taskset -c 1 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32234 --demand-policy strict --shape-law exact --verify-mode external-proof --seed 10.0.0.2:32233 --registry-law journal --registry-journal settled.jnl --decree-law content'  # env HSMA_TESTNET_CPU_FOLD=1; cwd (private tmpfs) /tmp/hsma_isolated/node_B; explorer :33234",
+   "private_disk": null
   },
   "C": {
    "p2p": "10.0.0.4:32235",
@@ -31,7 +33,17 @@
    "flags": "--demand-policy strict --shape-law exact --seed 10.0.0.2:32233",
    "userns_holder": "ERROR:No such file or directory",
    "netns": "ERROR:No such file or directory",
-   "cmd": "nsenter --target <holder 11460> --net --mount -- bash -c 'cd /tmp/hsma_isolated/node_C && exec /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32235 --demand-policy strict --shape-law exact --seed 10.0.0.2:32233'  # env HSMA_TESTNET_CPU_FOLD=1; cwd (private tmpfs) /tmp/hsma_isolated/node_C; explorer :33235"
+   "cmd": "nsenter --target <holder 9325> --net --mount -- bash -c 'cd /tmp/hsma_isolated/node_C && exec /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32235 --demand-policy strict --shape-law exact --seed 10.0.0.2:32233'  # env HSMA_TESTNET_CPU_FOLD=1; cwd (private tmpfs) /tmp/hsma_isolated/node_C; explorer :33235",
+   "private_disk": null
+  },
+  "D": {
+   "p2p": "10.0.0.6:32236",
+   "explorer": "10.0.0.6:33236",
+   "flags": "--demand-policy strict --shape-law exact --seed 10.0.0.2:32233 --registry-law journal --registry-journal settled.jnl --decree-law content",
+   "userns_holder": "ERROR:No such file or directory",
+   "netns": "ERROR:No such file or directory",
+   "cmd": null,
+   "private_disk": "16k"
   }
  },
  "evidence": {
@@ -39,7 +51,8 @@
    "api_up_after_s": {
     "A": 1.0,
     "B": 1.0,
-    "C": 2.0
+    "C": 2.0,
+    "D": 2.0
    },
    "laws": {
     "A": {
@@ -65,7 +78,7 @@
     "http": 200,
     "verified": true,
     "mirror": "4225/4225",
-    "settle_s": 1.527,
+    "settle_s": 0.845,
     "credit": {
      "verified_done": true,
      "settled_macs": 274625,
@@ -77,37 +90,51 @@
     "registry_law": "journal",
     "decree_law": "content",
     "registry_journal": {
-     "records": 2,
+     "records": 1,
      "torn_tail_dropped": 0,
      "content_marked_remote": 0,
-     "law": "DEF-440/DEF-441"
+     "law": "DEF-440/DEF-441/DEF-443",
+     "poisoned": false,
+     "error": "",
+     "failed_appends": 0,
+     "settlements_refused": 0,
+     "snapshots": 0,
+     "bytes": 532,
+     "snapshot_records": 3
     }
    },
    "restart": {
-    "killed_node_pid": 11470,
+    "killed_node_pid": 9345,
     "signal": "SIGKILL (node process only)",
     "alive_at_kill": true,
     "watchdog_lines_before_kill": [],
-    "holder_pid": 11434,
+    "holder_pid": 9305,
     "holder_survived": true,
-    "new_node_pid": 11481,
+    "new_node_pid": 9362,
     "same_namespaces": true,
-    "api_up_after_s": 1.0,
-    "api_key_sha256_prefix": "1ccac853",
-    "old_key_sha256_prefix": "bae9509f"
+    "api_up_after_s": 1.5,
+    "api_key_sha256_prefix": "ec809e23",
+    "old_key_sha256_prefix": "9f889a7a"
    },
    "journal_after_restart": {
     "registry_law": "journal",
     "decree_law": "content",
     "registry_journal": {
-     "records": 2,
+     "records": 1,
      "torn_tail_dropped": 0,
      "content_marked_remote": 0,
-     "law": "DEF-440/DEF-441"
+     "law": "DEF-440/DEF-441/DEF-443",
+     "poisoned": false,
+     "error": "",
+     "failed_appends": 0,
+     "settlements_refused": 0,
+     "snapshots": 0,
+     "bytes": 532,
+     "snapshot_records": 3
     }
    },
    "replay_log_lines": [
-    "[registry] journal settled.jnl: 2 records replayed, 1 content ids, 1 chain parents, 0 remote marks, 0 torn tail record(s) dropped"
+    "[registry] journal settled.jnl: 1 records replayed, 1 content ids, 1 chain parents, 0 remote marks, 0 torn tail record(s) dropped"
    ],
    "resubmission": {
     "http": 409,
@@ -124,7 +151,7 @@
    "http": 200,
    "work_id": 1,
    "verified": true,
-   "settle_s": 1.584,
+   "settle_s": 1.585,
    "edges": [
     {
      "side": "a",
@@ -155,16 +182,14 @@
      "credited": true
     },
     "worker": {
-     "gemm_us": 17014,
-     "prove_us": 341804
+     "gemm_us": 38528,
+     "prove_us": 338220
     }
    },
    "A_mark": {
     "content_marked_remote": 1,
     "propagation_s": 1.0,
-    "log_lines": [
-     "[decree] content b27e26e01ddee9cff391f0cfa26ce46fec672b2be04f02e0b13469ac4698a3fa marked settled on a peer \u2014 refused locally from now on"
-    ]
+    "log_lines": []
    },
    "A": {
     "http": 409,
@@ -175,6 +200,21 @@
     }
    },
    "refused_on_peer": true,
+   "A_content_decrees": {
+    "received": 2,
+    "bound": 2,
+    "marked": 1,
+    "unattributed": 0,
+    "dropped_unbound": 0,
+    "bad_signature": 0,
+    "conflicts": 0,
+    "forwarded_on_connect": 4,
+    "law": "DEF-445"
+   },
+   "A_attributed_mark_lines": [
+    "[decree] content b27e26e01ddee9cff391f0cfa26ce46fec672b2be04f02e0b13469ac4698a3fa marked settled on member 2 (epoch 1) \u2014 refused locally from now on"
+   ],
+   "attributed": true,
    "outcome": "the content decree of B's settlement reached A over the wire; A marked the content settled-on-a-peer and REFUSED it (409)"
   },
   "J5": {
@@ -208,7 +248,14 @@
      "records": 0,
      "torn_tail_dropped": 0,
      "content_marked_remote": 0,
-     "law": "DEF-440/DEF-441"
+     "law": "DEF-440/DEF-441/DEF-443",
+     "poisoned": false,
+     "error": "",
+     "failed_appends": 0,
+     "settlements_refused": 0,
+     "snapshots": 0,
+     "bytes": 0,
+     "snapshot_records": 100000
     }
    },
    "first_claim": {
@@ -220,17 +267,17 @@
     }
    },
    "restart": {
-    "killed_node_pid": 11476,
+    "killed_node_pid": 9353,
     "signal": "SIGKILL (node process only)",
     "alive_at_kill": true,
     "watchdog_lines_before_kill": [],
-    "holder_pid": 11460,
+    "holder_pid": 9325,
     "holder_survived": true,
-    "new_node_pid": 11560,
+    "new_node_pid": 9391,
     "same_namespaces": true,
     "api_up_after_s": 1.0,
-    "api_key_sha256_prefix": "5647adf8",
-    "old_key_sha256_prefix": "1c8618fe"
+    "api_key_sha256_prefix": "2c339063",
+    "old_key_sha256_prefix": "d76a46de"
    },
    "resubmission": {
     "http": 200,
@@ -244,47 +291,319 @@
    "credited_again": true,
    "outcome": "the DEFAULT (volatile) registry credited the SAME content AGAIN after the crash \u2014 the default law is unchanged (CA-R398); the journal law is opt-in"
   },
+  "J10": {
+   "before": {
+    "received": 3,
+    "bound": 3,
+    "marked": 2,
+    "unattributed": 0,
+    "dropped_unbound": 0,
+    "bad_signature": 0,
+    "conflicts": 0,
+    "forwarded_on_connect": 8,
+    "law": "DEF-445"
+   },
+   "after": {
+    "received": 4,
+    "bound": 4,
+    "marked": 2,
+    "unattributed": 1,
+    "dropped_unbound": 0,
+    "bad_signature": 1,
+    "conflicts": 0,
+    "forwarded_on_connect": 10,
+    "law": "DEF-445"
+   },
+   "log_lines": [
+    "[decree] signed content decree REJECTED: bad signature or unknown member 2",
+    "[decree] bound content decree DROPPED: the sender has no verified member identity"
+   ],
+   "attacked_content": {
+    "http": 200,
+    "work_id": 2,
+    "credit": {
+     "verified_done": true,
+     "settled_macs": 274625,
+     "credited": true
+    }
+   },
+   "outcome": "a decree with a BAD signature was rejected and an UNSIGNED decree was dropped; neither marked the content and the legitimate claim settled normally"
+  },
+  "J8": {
+   "disk": "16 KiB private tmpfs (the node's whole data directory)",
+   "settled_with_credit": [
+    {
+     "work_id": 1,
+     "batch": 0,
+     "settled_macs": 274625
+    },
+    {
+     "work_id": 2,
+     "batch": 1,
+     "settled_macs": 274625
+    },
+    {
+     "work_id": 3,
+     "batch": 2,
+     "settled_macs": 274625
+    },
+    {
+     "work_id": 4,
+     "batch": 3,
+     "settled_macs": 274625
+    },
+    {
+     "work_id": 5,
+     "batch": 4,
+     "settled_macs": 274625
+    },
+    {
+     "work_id": 6,
+     "batch": 5,
+     "settled_macs": 274625
+    },
+    {
+     "work_id": 7,
+     "batch": 6,
+     "settled_macs": 274625
+    },
+    {
+     "work_id": 8,
+     "batch": 7,
+     "settled_macs": 274625
+    },
+    {
+     "work_id": 9,
+     "batch": 8,
+     "settled_macs": 274625
+    },
+    {
+     "work_id": 10,
+     "batch": 9,
+     "settled_macs": 274625
+    },
+    {
+     "work_id": 11,
+     "batch": 10,
+     "settled_macs": 274625
+    },
+    {
+     "work_id": 12,
+     "batch": 11,
+     "settled_macs": 274625
+    },
+    {
+     "work_id": 13,
+     "batch": 12,
+     "settled_macs": 274625
+    },
+    {
+     "work_id": 14,
+     "batch": 13,
+     "settled_macs": 274625
+    },
+    {
+     "work_id": 15,
+     "batch": 14,
+     "settled_macs": 274625
+    },
+    {
+     "work_id": 16,
+     "batch": 15,
+     "settled_macs": 274625
+    },
+    {
+     "work_id": 17,
+     "batch": 16,
+     "settled_macs": 274625
+    },
+    {
+     "work_id": 18,
+     "batch": 17,
+     "settled_macs": 274625
+    },
+    {
+     "work_id": 19,
+     "batch": 18,
+     "settled_macs": 274625
+    },
+    {
+     "work_id": 20,
+     "batch": 19,
+     "settled_macs": 274625
+    },
+    {
+     "work_id": 21,
+     "batch": 20,
+     "settled_macs": 274625
+    },
+    {
+     "work_id": 22,
+     "batch": 21,
+     "settled_macs": 274625
+    }
+   ],
+   "refused": [
+    {
+     "work_id": 23,
+     "batch": 22,
+     "verified": true,
+     "status": "DONE",
+     "settled_macs": 0
+    }
+   ],
+   "refused_are_verified_done_zero_macs": true,
+   "journal_api_after_full": {
+    "registry_law": "journal",
+    "decree_law": "content",
+    "registry_journal": {
+     "records": 27,
+     "torn_tail_dropped": 0,
+     "content_marked_remote": 5,
+     "law": "DEF-440/DEF-441/DEF-443",
+     "poisoned": true,
+     "error": "FLUSH_FAILED on record type 4 (532 B): No space left on device",
+     "failed_appends": 1,
+     "settlements_refused": 1,
+     "snapshots": 0,
+     "bytes": 12279,
+     "snapshot_records": 100000
+    }
+   },
+   "journal_log_lines": {
+    "refusal": [
+     "[useful] claim work_id 23: JOURNAL_WRITE_FAILED (FLUSH_FAILED) \u2014 settled 0 MACs; no registry was touched, retry once the journal is healthy (DEF-443 fail-closed: no credit without a durable record)"
+    ],
+    "poison": [
+     "[registry] journal settled.jnl: FLUSH_FAILED on record type 4 (532 B): No space left on device \u2014 POISONED; settlement credit is REFUSED until the node is restarted with a healthy journal (fail-closed, DEF-443)"
+    ]
+   },
+   "resubmit_of_a_settled_content_http": 409,
+   "after_remount_and_restart": {
+    "journal_api": {
+     "registry_law": "journal",
+     "decree_law": "content",
+     "registry_journal": {
+      "records": 27,
+      "torn_tail_dropped": 1,
+      "content_marked_remote": 5,
+      "law": "DEF-440/DEF-441/DEF-443",
+      "poisoned": false,
+      "error": "",
+      "failed_appends": 0,
+      "settlements_refused": 0,
+      "snapshots": 0,
+      "bytes": 12279,
+      "snapshot_records": 100000
+     }
+    },
+    "restart": {
+     "killed_node_pid": 9356,
+     "signal": "SIGKILL (node process only)",
+     "alive_at_kill": true,
+     "watchdog_lines_before_kill": [],
+     "holder_pid": 9335,
+     "holder_survived": true,
+     "new_node_pid": 9582,
+     "same_namespaces": true,
+     "api_up_after_s": 1.0,
+     "api_key_sha256_prefix": "6caaa188",
+     "old_key_sha256_prefix": "bd6a5664"
+    },
+    "retry_of_a_refused_content": {
+     "http": 200,
+     "work_id": 1,
+     "credit": {
+      "verified_done": true,
+      "settled_macs": 274625,
+      "credited": true
+     }
+    }
+   },
+   "outcome": "the journal write FAILED when the disk filled; the node refused credit for every later claim (verified, 0 MACs, content not registered), kept its earlier settlements, and after the disk was enlarged and the node restarted the refused content settled normally"
+  },
+  "J9": {
+   "journal_api": {
+    "registry_law": "journal",
+    "decree_law": "content",
+    "registry_journal": {
+     "records": 1,
+     "torn_tail_dropped": 0,
+     "content_marked_remote": 20,
+     "law": "DEF-440/DEF-441/DEF-443",
+     "poisoned": false,
+     "error": "",
+     "failed_appends": 0,
+     "settlements_refused": 0,
+     "snapshots": 11,
+     "bytes": 2511,
+     "snapshot_records": 3
+    }
+   },
+   "pre_compaction_content_http": 409,
+   "error": "duplicate_work: content already settled",
+   "compaction_log_lines": [
+    "[registry] journal compacted: 1 snapshot record (21 content ids, 3 chain parents), previous file kept as .prev",
+    "[registry] journal compacted: 1 snapshot record (23 content ids, 3 chain parents), previous file kept as .prev"
+   ],
+   "outcome": "the journal was compacted into one snapshot record and the content settled BEFORE the compaction is still refused (409)"
+  },
   "J7": {
    "survivors": [],
    "killed": [
     {
      "node": "A",
-     "pid": 11434,
+     "pid": 9305,
      "role": "holder"
     },
     {
      "node": "A",
-     "pid": 11470,
+     "pid": 9345,
      "role": "node"
     },
     {
      "node": "A",
-     "pid": 11481,
+     "pid": 9362,
      "role": "node"
     },
     {
      "node": "B",
-     "pid": 11444,
+     "pid": 9315,
      "role": "holder"
     },
     {
      "node": "B",
-     "pid": 11473,
+     "pid": 9348,
      "role": "node"
     },
     {
      "node": "C",
-     "pid": 11460,
+     "pid": 9325,
      "role": "holder"
     },
     {
      "node": "C",
-     "pid": 11476,
+     "pid": 9353,
      "role": "node"
     },
     {
      "node": "C",
-     "pid": 11560,
+     "pid": 9391,
+     "role": "node"
+    },
+    {
+     "node": "D",
+     "pid": 9335,
+     "role": "holder"
+    },
+    {
+     "node": "D",
+     "pid": 9356,
+     "role": "node"
+    },
+    {
+     "node": "D",
+     "pid": 9582,
      "role": "node"
     }
    ],
@@ -322,39 +641,51 @@
    "pass": true
   },
   {
+   "gate": "J10",
+   "pass": true
+  },
+  {
+   "gate": "J8",
+   "pass": true
+  },
+  {
+   "gate": "J9",
+   "pass": true
+  },
+  {
    "gate": "J7",
    "pass": true
   }
  ],
  "findings": [],
- "verdict": "P19 VERIFIED: after a SIGKILL the journal-law node refuses the already-settled content and still honours the pre-crash chain parent; a peer's content decree makes a node refuse that content; the race and the volatile default are MEASURED and stated",
+ "verdict": "P20 VERIFIED: after a SIGKILL the journal-law node refuses the already-settled content and still honours the pre-crash chain parent; a FULL DISK refuses credit (never acknowledges a settlement without its durable record) and a retry after the disk is healed settles; the journal compacts into a snapshot; a peer's content decree makes a node refuse that content; the race and the volatile default are MEASURED and stated",
  "honest_scope": {
   "what_this_proves": "crash durability of the settled-content registry and the chain commitments on ONE machine's disk (the private tmpfs survives the node process), and asynchronous cross-node refusal of already-settled content when both nodes run the content law",
   "what_this_does_NOT_prove": "two physical machines (three stacks on one host, kernel-isolated); a simultaneous settlement race (J5 measures it; packet 5.4 remains open); store-and-forward (a decree is sent once, to the peers connected at settlement; a peer that reconnects later is not told \u2014 packet 5.3 is the durable answer); protection in a mixed fleet (a legacy-law node folds the decree but does not mark); Byzantine peers forging or withholding decrees",
   "api_key": "REDACTED (policy: never stored or logged)"
  },
  "timing": {
-  "total_s": 78.5
+  "total_s": 241.9
  },
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "1e5699ef7df3",
-  "git_commit_full": "1e5699ef7df3adcefc02c91d55082f250ac67a66",
+  "git_commit": "855bdd580a4f",
+  "git_commit_full": "855bdd580a4f5e9e276d7a866696a0f5b7cc8e83",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
   "build_type": "MinSizeRel",
   "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
   "node_binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node",
-  "node_binary_sha256": "e558bda787d9d2966bb9d34ca517fec74098026d857c8b0e1ffbfb8fd9391a04",
-  "node_cmd": "A: cd /tmp/hsma_isolated/node_A && exec taskset -c 0 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32233 --demand-policy strict --shape-law exact --registry-law journal --registry-journal settled.jnl --decree-law content | B: cd /tmp/hsma_isolated/node_B && exec taskset -c 1 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32234 --demand-policy strict --shape-law exact --verify-mode external-proof --seed 10.0.0.2:32233 --registry-law journal --registry-journal settled.jnl --decree-law content | C: cd /tmp/hsma_isolated/node_C && exec /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32235 --demand-policy strict --shape-law exact --seed 10.0.0.2:32233",
-  "experiment_cmd": "examples/pouw_experiment/registry_content_experiment.py --node-bin build/epoch_node --worker-bin build/claim_worker --repo . --receipt /tmp/p19_receipts/receipt_registry_content.json",
+  "node_binary_sha256": "5b75952c88c2072e9d8d0e968b54d769e33cfab16d566ebb968089257aa21f96",
+  "node_cmd": "A: cd /tmp/hsma_isolated/node_A && exec taskset -c 0 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32233 --demand-policy strict --shape-law exact --registry-law journal --registry-journal settled.jnl --decree-law content --registry-snapshot-records 3 | B: cd /tmp/hsma_isolated/node_B && exec taskset -c 1 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32234 --demand-policy strict --shape-law exact --verify-mode external-proof --seed 10.0.0.2:32233 --registry-law journal --registry-journal settled.jnl --decree-law content | C: cd /tmp/hsma_isolated/node_C && exec /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32235 --demand-policy strict --shape-law exact --seed 10.0.0.2:32233",
+  "experiment_cmd": "examples/pouw_experiment/registry_content_experiment.py --node-bin build/epoch_node --worker-bin build/claim_worker --repo . --receipt /tmp/p20_receipts/receipt_registry_content.json",
   "host": {
    "arch": "x86_64",
    "cpus": 2,
-   "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
+   "kernel": "5.10.134-013.15.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2026-12-30T09:10:04Z"
+  "generated_at_utc": "2026-12-30T15:07:53Z"
  }
 }
