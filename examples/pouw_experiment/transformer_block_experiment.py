@@ -29,18 +29,22 @@ by a chain edge the node RE-DERIVES from the verified parent. The integer
 oracle (pure Python) recomputes ALL NINE results from the raw pixels and the
 integer weights; the node's results must equal it element for element.
 
-THE MODEL IS TRAINED UNDER THE INTEGER LAWS (quantization-aware training,
-P19 fix): the certified attention softmax (DEF-431) reads INTEGER logits
-(floor(S/2^32)) and its table has one entry per NAT, so sub-nat attention
-structure cannot be represented at any scale. With the scores at 2^32 (the
-raw dot products read as logits — 8x sharper than the law-fixed scale below)
-a float model quantized after training collapsed (measured: 95.8% float ->
-7.1% under the exact laws). The score scale is therefore fixed so the op reads
-the raw dot products divided by 8, and the weights are trained through a
-float mirror of the exact laws (fake-quantized weights, floor on the scores,
-the e^{-d} table cut at 64 nats, the +I residual) with straight-through
-gradients; the model that the nodes verify is then scored under the EXACT
-integer laws over the whole test split.
+THE MODEL IS TRAINED UNDER THE INTEGER LAWS (quantization-aware training):
+the certified attention softmax (DEF-431) reads INTEGER logits (floor(S/2^32))
+and its table has one entry per NAT, so sub-nat attention structure cannot be
+represented at any scale. The first P19 draft scored 7.1% under the exact laws
+while its float model scored 95.8%; that draft's oracle/model code was
+rewritten and the rewritten EXACT oracle does NOT reproduce the collapse (the
+same float model quantized after training keeps 95.8% under the law-fixed
+scales AND under the sharper 2^32 score scale) — the cause was a defect of
+that draft's code, not isolated before the rewrite (owned, DEF-442). The
+weights are nevertheless trained through a float mirror of the exact laws
+(fake-quantized weights, floor on the scores, the e^{-d} table cut at 64 nats,
+the +I residual) with straight-through gradients, so that by CONSTRUCTION the
+trained model is the verified model; the model the nodes verify is then scored
+under the EXACT integer laws over the whole test split and every number is
+reported (the quantization-aware model did NOT beat post-training quantization
+on this task: three samples of 450 apart).
 
 HONEST SCOPE: a single block, single head, 65 tokens of 65 dims, no value
 projection, no pre-norm on the input, a residual on the attention sublayer
@@ -572,8 +576,9 @@ def main():
     par_f, acc_float, Xte_f, yte_f = train(epochs=15)
     print(f"   float reference test accuracy = {acc_float:.4f}")
     # the float model quantized AFTER training — under the law-fixed scales, and
-    # under the scale the first P19 draft used (scores at 2^32: the raw dot
-    # products read as logits, 8x sharper), which collapsed
+    # under the sharper scale the first P19 draft used (scores at 2^32: the raw
+    # dot products read as logits); the rewritten oracle does NOT reproduce that
+    # draft's 7.1% under either scale (owned, DEF-442)
     q_f = quantize(par_f)
     toks_f = np.hstack([Xte_f, np.ones((len(Xte_f), 1))]).astype(np.int64)
     acc_post = float((int_forward_np(toks_f, q_f).argmax(1) == yte_f).mean())
@@ -581,7 +586,7 @@ def main():
     q_sharp = quantize(par_f, sharp)
     acc_sharp = float((int_forward_np(toks_f, q_sharp).argmax(1) == yte_f).mean())
     print(f"   ... quantized after training: law-fixed scales = {acc_post:.4f}; scores at 2^32 (raw dot products "
-          f"as logits) = {acc_sharp:.4f} (the collapse that fixed the score scale)")
+          f"as logits) = {acc_sharp:.4f} (the first draft's 7.1% is NOT reproduced by this oracle)")
     par, acc_va, best_ep, Xte, yte, Xva, yva = train_qat()
     q = quantize(par)
     toks = np.hstack([Xte, np.ones((len(Xte), 1))]).astype(np.int64)
@@ -832,6 +837,11 @@ def main():
                   "float_reference_test_accuracy_no_integer_laws": acc_float,
                   "float_reference_quantized_after_training_law_fixed_scales": acc_post,
                   "float_reference_quantized_after_training_scores_at_2^32": acc_sharp,
+                  "note_on_the_first_draft": "the first P19 draft's integer model scored 0.0711 while its float model "
+                                             "scored 0.9578; that draft's oracle/model code was rewritten and the "
+                                             "rewritten exact oracle does NOT reproduce the collapse under any scale "
+                                             "table tested (all >= 0.953) — the cause was a defect of that draft, not "
+                                             "the laws or the scales, and was not isolated before the rewrite (DEF-442)",
                   "qat_validation_accuracy": acc_va, "qat_best_epoch": best_ep + 1,
                   "qat_float_mirror_test_accuracy": acc_mirror,
                   "exact_integer_law_accuracy": acc_int,
