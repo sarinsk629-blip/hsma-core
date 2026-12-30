@@ -1,8 +1,8 @@
 {
  "experiment": "hsma_p17_layernorm_chain",
- "timestamp_utc": "2026-12-29T14:47:39Z",
+ "timestamp_utc": "2026-12-30T08:49:29Z",
  "node": "http://localhost:33233",
- "software_commit": "317f99a14eba",
+ "software_commit": "1e5699ef7df3",
  "policy": "strict; shape law exact",
  "milestone": "P17-A (the external audit's first priority): the certified LayerNorm (DEF-433 v2 / DEF-434, the CONVENTIONAL algebra) CONSUMED by an actual inference chain \u2014 the node commits layernorm(verified L1) at settlement, the client derives the same bytes via the exact integer mirror, and the child claim's chain edge re-derives them at the door",
  "chain": [
@@ -12,12 +12,12 @@
  ],
  "claims": {
   "parent_L1": {
-   "work_id": 4,
+   "work_id": 1,
    "verified": true,
    "mirror": "4225/4225"
   },
   "LN_child_C": {
-   "work_id": 5,
+   "work_id": 2,
    "http": 200,
    "verified": true,
    "mirror": "4225/4225"
@@ -67,27 +67,27 @@
   "api_key": "REDACTED (policy: never stored or logged)"
  },
  "timing": {
-  "total_s": 81.8
+  "total_s": 82.8
  },
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "317f99a14eba",
-  "git_commit_full": "317f99a14eba881e92e9548498da48a99a5da631",
+  "git_commit": "1e5699ef7df3",
+  "git_commit_full": "1e5699ef7df3adcefc02c91d55082f250ac67a66",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
   "build_type": "MinSizeRel",
   "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
   "node_binary": "../../build/epoch_node",
-  "node_binary_sha256": "2981edf4f52077b33be6b498e5d0055617c825f8553d544c259f02c85a07dec2",
+  "node_binary_sha256": "e558bda787d9d2966bb9d34ca517fec74098026d857c8b0e1ffbfb8fd9391a04",
   "node_cmd": "HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
-  "experiment_cmd": "layernorm_chain_experiment.py --node http://localhost:33233 --node-log /tmp/hsma_p18_node/node.log --receipt /tmp/p18_receipts/receipt_layernorm_chain.json --repo ../.. --node-bin ../../build/epoch_node --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
+  "experiment_cmd": "layernorm_chain_experiment.py --node http://localhost:33233 --node-log /tmp/hsma_p18_node/node.log --receipt /tmp/p19_receipts/receipt_layernorm_chain.json --repo ../.. --node-bin ../../build/epoch_node --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
   "host": {
    "arch": "x86_64",
    "cpus": 2,
    "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2026-12-29T14:47:39Z"
+  "generated_at_utc": "2026-12-30T08:49:29Z"
  }
 }

@@ -1,8 +1,8 @@
 {
  "experiment": "hsma_p18_multilayer_inference",
- "timestamp_utc": "2026-12-29T14:46:15Z",
+ "timestamp_utc": "2026-12-30T08:48:04Z",
  "node": "http://localhost:33233",
- "software_commit": "317f99a14eba",
+ "software_commit": "1e5699ef7df3",
  "policy": "strict; shape law exact; recompute mode",
  "milestone": "P18 (the external audit's first priority): a GENUINE multi-layer model inference \u2014 trained W1, a real per-sample LayerNorm hop with gamma/beta BOUND to the model commitment, trained W2, a final readout \u2014 every op consuming the preceding layer's NODE-VERIFIED output, the final logits checked against an independent integer oracle",
  "model": {
@@ -115,23 +115,23 @@
  },
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "317f99a14eba",
-  "git_commit_full": "317f99a14eba881e92e9548498da48a99a5da631",
+  "git_commit": "1e5699ef7df3",
+  "git_commit_full": "1e5699ef7df3adcefc02c91d55082f250ac67a66",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
   "build_type": "MinSizeRel",
   "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
   "node_binary": "../../build/epoch_node",
-  "node_binary_sha256": "2981edf4f52077b33be6b498e5d0055617c825f8553d544c259f02c85a07dec2",
+  "node_binary_sha256": "e558bda787d9d2966bb9d34ca517fec74098026d857c8b0e1ffbfb8fd9391a04",
   "node_cmd": "HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
-  "experiment_cmd": "multilayer_inference_experiment.py --node http://localhost:33233 --node-log /tmp/hsma_p18_node/node.log --receipt /tmp/p18_receipts/receipt_multilayer_inference.json --repo ../.. --node-bin ../../build/epoch_node --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
+  "experiment_cmd": "multilayer_inference_experiment.py --node http://localhost:33233 --node-log /tmp/hsma_p18_node/node.log --receipt /tmp/p19_receipts/receipt_multilayer_inference.json --repo ../.. --node-bin ../../build/epoch_node --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
   "host": {
    "arch": "x86_64",
    "cpus": 2,
    "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2026-12-29T14:46:15Z"
+  "generated_at_utc": "2026-12-30T08:48:04Z"
  }
 }

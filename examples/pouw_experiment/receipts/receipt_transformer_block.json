@@ -1,0 +1,465 @@
+{
+ "experiment": "hsma_p19_transformer_block",
+ "timestamp_utc": "2026-12-30T09:06:05Z",
+ "node": "http://localhost:33233",
+ "node2": "http://localhost:33234",
+ "software_commit": "1e5699ef7df3",
+ "policy": "strict; shape law exact",
+ "milestone": "P19 (DEF-438): a TRANSFORMER BLOCK (embedding -> Q/K -> rotary -> scaled certified softmax + residual -> RMSNorm -> GELU-tanh MLP -> RMSNorm -> mean pooling -> readout) as a node-enforced claim chain on the recompute node and on the external-proof verifier, every intermediate and the final logits equal to an independent integer oracle",
+ "model": {
+  "architecture": "one self-attention block, single head, d=65, 65 tokens (64 pixels + 1 constant), rotary positions (base 10000), value projection = identity (so the attention residual is a unary op), tanh-GELU MLP, mean pooling, 10 classes",
+  "training_law": "quantization-aware: the weights are trained through a float mirror of the exact integer laws with straight-through gradients (numpy Adam, seed 42, best of 30 epochs by the VALIDATION split); the verified model is scored under the exact laws",
+  "float_reference_test_accuracy_no_integer_laws": 0.9577777777777777,
+  "float_reference_quantized_after_training_law_fixed_scales": 0.9577777777777777,
+  "float_reference_quantized_after_training_scores_at_2^32": 0.9577777777777777,
+  "note_on_the_first_draft": "the first P19 draft's integer model scored 0.0711 while its float model scored 0.9578; that draft's oracle/model code was rewritten and the rewritten exact oracle does NOT reproduce the collapse under any scale table tested (all >= 0.953) \u2014 the cause was a defect of that draft, not the laws or the scales, and was not isolated before the rewrite (DEF-442)",
+  "qat_validation_accuracy": 0.9802955665024631,
+  "qat_best_epoch": 16,
+  "qat_float_mirror_test_accuracy": 0.9555555555555556,
+  "exact_integer_law_accuracy": 0.9511111111111111,
+  "mirror_vs_exact_prediction_agreement": 0.9933333333333333,
+  "test_samples": 450,
+  "validation_samples": 203,
+  "quantization": "E x 2^8; Wq x 2^7; Wk x 2^6 (the scores sit at 2^29 so the attention op's floor(S/2^32) reads the raw float dot products / 8); W1/W2 x 2^7 (the GELU input sits at the law's 2^15); Wc x 2^10; RMSNorm gamma/beta x 2^8",
+  "attention_logit_resolution": "one nat (the certified table has one entry per integer logit)",
+  "attention_rows_spread_over_64": 15040,
+  "attention_rows_total": 29250,
+  "max_gelu_input_log2": 0.0
+ },
+ "chains": [
+  {
+   "label": "recompute",
+   "mode": "recompute",
+   "claims": [
+    {
+     "name": "X",
+     "work_id": 1,
+     "verified": true,
+     "oracle_match": "4225/4225",
+     "edges": null,
+     "demand_class": "provenanced",
+     "gemm_ms": null,
+     "prove_ms": null,
+     "verify_ms": null,
+     "worker": null
+    },
+    {
+     "name": "Q",
+     "work_id": 2,
+     "verified": true,
+     "oracle_match": "4225/4225",
+     "edges": [
+      {
+       "side": "a",
+       "op": "identity",
+       "parent_bound": true
+      }
+     ],
+     "demand_class": "provenanced",
+     "gemm_ms": null,
+     "prove_ms": null,
+     "verify_ms": null,
+     "worker": null
+    },
+    {
+     "name": "K",
+     "work_id": 3,
+     "verified": true,
+     "oracle_match": "4225/4225",
+     "edges": [
+      {
+       "side": "a",
+       "op": "identity",
+       "parent_bound": true
+      }
+     ],
+     "demand_class": "provenanced",
+     "gemm_ms": null,
+     "prove_ms": null,
+     "verify_ms": null,
+     "worker": null
+    },
+    {
+     "name": "S",
+     "work_id": 4,
+     "verified": true,
+     "oracle_match": "4225/4225",
+     "edges": [
+      {
+       "side": "a",
+       "op": "rope",
+       "parent_bound": true
+      },
+      {
+       "side": "b",
+       "op": "rope_transpose",
+       "parent_bound": true
+      }
+     ],
+     "demand_class": "provenanced",
+     "gemm_ms": null,
+     "prove_ms": null,
+     "verify_ms": null,
+     "worker": null
+    },
+    {
+     "name": "O",
+     "work_id": 5,
+     "verified": true,
+     "oracle_match": "4225/4225",
+     "edges": [
+      {
+       "side": "a",
+       "op": "attn_softmax",
+       "parent_bound": true
+      },
+      {
+       "side": "b",
+       "op": "identity",
+       "parent_bound": true
+      }
+     ],
+     "demand_class": "provenanced",
+     "gemm_ms": null,
+     "prove_ms": null,
+     "verify_ms": null,
+     "worker": null
+    },
+    {
+     "name": "H",
+     "work_id": 6,
+     "verified": true,
+     "oracle_match": "4225/4225",
+     "edges": [
+      {
+       "side": "a",
+       "op": "rmsnorm_affine",
+       "parent_bound": true
+      }
+     ],
+     "demand_class": "provenanced",
+     "gemm_ms": null,
+     "prove_ms": null,
+     "verify_ms": null,
+     "worker": null
+    },
+    {
+     "name": "Y",
+     "work_id": 7,
+     "verified": true,
+     "oracle_match": "4225/4225",
+     "edges": [
+      {
+       "side": "a",
+       "op": "gelu_tanh",
+       "parent_bound": true
+      }
+     ],
+     "demand_class": "provenanced",
+     "gemm_ms": null,
+     "prove_ms": null,
+     "verify_ms": null,
+     "worker": null
+    },
+    {
+     "name": "R",
+     "work_id": 8,
+     "verified": true,
+     "oracle_match": "4225/4225",
+     "edges": [
+      {
+       "side": "b",
+       "op": "rmsnorm_affine",
+       "parent_bound": true
+      }
+     ],
+     "demand_class": "provenanced",
+     "gemm_ms": null,
+     "prove_ms": null,
+     "verify_ms": null,
+     "worker": null
+    },
+    {
+     "name": "LG",
+     "work_id": 9,
+     "verified": true,
+     "oracle_match": "4225/4225",
+     "edges": [
+      {
+       "side": "b",
+       "op": "identity",
+       "parent_bound": true
+      }
+     ],
+     "demand_class": "provenanced",
+     "gemm_ms": null,
+     "prove_ms": null,
+     "verify_ms": null,
+     "worker": null
+    }
+   ],
+   "prediction": 7,
+   "all_verified": true,
+   "all_oracle": true
+  },
+  {
+   "label": "external-proof",
+   "mode": "external-proof",
+   "claims": [
+    {
+     "name": "X",
+     "work_id": 1,
+     "verified": true,
+     "oracle_match": "4225/4225",
+     "edges": null,
+     "demand_class": "provenanced",
+     "gemm_ms": null,
+     "prove_ms": null,
+     "verify_ms": null,
+     "worker": {
+      "gemm_us": 15241,
+      "prove_us": 343658,
+      "proof_wire_bytes": 2429
+     }
+    },
+    {
+     "name": "Q",
+     "work_id": 2,
+     "verified": true,
+     "oracle_match": "4225/4225",
+     "edges": [
+      {
+       "side": "a",
+       "op": "identity",
+       "parent_bound": true
+      }
+     ],
+     "demand_class": "provenanced",
+     "gemm_ms": null,
+     "prove_ms": null,
+     "verify_ms": null,
+     "worker": {
+      "gemm_us": 18205,
+      "prove_us": 345685,
+      "proof_wire_bytes": 2429
+     }
+    },
+    {
+     "name": "K",
+     "work_id": 3,
+     "verified": true,
+     "oracle_match": "4225/4225",
+     "edges": [
+      {
+       "side": "a",
+       "op": "identity",
+       "parent_bound": true
+      }
+     ],
+     "demand_class": "provenanced",
+     "gemm_ms": null,
+     "prove_ms": null,
+     "verify_ms": null,
+     "worker": {
+      "gemm_us": 18245,
+      "prove_us": 344192,
+      "proof_wire_bytes": 2429
+     }
+    },
+    {
+     "name": "S",
+     "work_id": 4,
+     "verified": true,
+     "oracle_match": "4225/4225",
+     "edges": [
+      {
+       "side": "a",
+       "op": "rope",
+       "parent_bound": true
+      },
+      {
+       "side": "b",
+       "op": "rope_transpose",
+       "parent_bound": true
+      }
+     ],
+     "demand_class": "provenanced",
+     "gemm_ms": null,
+     "prove_ms": null,
+     "verify_ms": null,
+     "worker": {
+      "gemm_us": 17113,
+      "prove_us": 338106,
+      "proof_wire_bytes": 2429
+     }
+    },
+    {
+     "name": "O",
+     "work_id": 5,
+     "verified": true,
+     "oracle_match": "4225/4225",
+     "edges": [
+      {
+       "side": "a",
+       "op": "attn_softmax",
+       "parent_bound": true
+      },
+      {
+       "side": "b",
+       "op": "identity",
+       "parent_bound": true
+      }
+     ],
+     "demand_class": "provenanced",
+     "gemm_ms": null,
+     "prove_ms": null,
+     "verify_ms": null,
+     "worker": {
+      "gemm_us": 18892,
+      "prove_us": 344797,
+      "proof_wire_bytes": 2429
+     }
+    },
+    {
+     "name": "H",
+     "work_id": 6,
+     "verified": true,
+     "oracle_match": "4225/4225",
+     "edges": [
+      {
+       "side": "a",
+       "op": "rmsnorm_affine",
+       "parent_bound": true
+      }
+     ],
+     "demand_class": "provenanced",
+     "gemm_ms": null,
+     "prove_ms": null,
+     "verify_ms": null,
+     "worker": {
+      "gemm_us": 20028,
+      "prove_us": 343889,
+      "proof_wire_bytes": 2429
+     }
+    },
+    {
+     "name": "Y",
+     "work_id": 7,
+     "verified": true,
+     "oracle_match": "4225/4225",
+     "edges": [
+      {
+       "side": "a",
+       "op": "gelu_tanh",
+       "parent_bound": true
+      }
+     ],
+     "demand_class": "provenanced",
+     "gemm_ms": null,
+     "prove_ms": null,
+     "verify_ms": null,
+     "worker": {
+      "gemm_us": 20183,
+      "prove_us": 344028,
+      "proof_wire_bytes": 2429
+     }
+    },
+    {
+     "name": "R",
+     "work_id": 8,
+     "verified": true,
+     "oracle_match": "4225/4225",
+     "edges": [
+      {
+       "side": "b",
+       "op": "rmsnorm_affine",
+       "parent_bound": true
+      }
+     ],
+     "demand_class": "provenanced",
+     "gemm_ms": null,
+     "prove_ms": null,
+     "verify_ms": null,
+     "worker": {
+      "gemm_us": 19035,
+      "prove_us": 344115,
+      "proof_wire_bytes": 2429
+     }
+    },
+    {
+     "name": "LG",
+     "work_id": 9,
+     "verified": true,
+     "oracle_match": "4225/4225",
+     "edges": [
+      {
+       "side": "b",
+       "op": "identity",
+       "parent_bound": true
+      }
+     ],
+     "demand_class": "provenanced",
+     "gemm_ms": null,
+     "prove_ms": null,
+     "verify_ms": null,
+     "worker": {
+      "gemm_us": 15684,
+      "prove_us": 342573,
+      "proof_wire_bytes": 2429
+     }
+    }
+   ],
+   "prediction": 7,
+   "all_verified": true,
+   "all_oracle": true
+  }
+ ],
+ "gates": [
+  {
+   "gate": "G1 every one of the nine claims of the recompute chain verified",
+   "pass": true
+  },
+  {
+   "gate": "G2 every intermediate result of the recompute chain equals the integer oracle (9 x 4225/4225)",
+   "pass": true
+  },
+  {
+   "gate": "G3 the final logits equal the oracle and the predicted class is the integer model's own prediction",
+   "pass": true
+  },
+  {
+   "gate": "G4 the SAME chain on the external-proof verifier: every claim verified with gemm=0/prove=0 on the node and every result equal to the oracle",
+   "pass": true
+  }
+ ],
+ "verdict": "P19 VERIFIED: the transformer op set (rotary embedding, the scaled certified attention softmax with its residual, RMSNorm with model-bound gamma/beta on the token axis, tanh-GELU) is node-enforced inside a real attention+MLP block; every verified result equals the independent integer oracle",
+ "honest_scope": {
+  "what_this_proves": "a one-block attention model runs as a chain of node-enforced claims whose every derived operand the node re-derives from the verified parent (rope, rope_transpose, attn_softmax, rmsnorm_affine, gelu_tanh), on a recompute node and on an external-proof verifier",
+  "what_this_does_NOT_prove": "a competitive transformer (single head, no value projection, no MLP residual \u2014 the chain law's derivations are unary \u2014 no pre-norm on the input, a small digits model); multi-head attention; a commercial inference marketplace; accuracy is LOCAL CONTEXT",
+  "api_key": "REDACTED (policy: never stored or logged)"
+ },
+ "timing": {
+  "total_s": 374.3
+ },
+ "provenance": {
+  "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
+  "git_commit": "1e5699ef7df3",
+  "git_commit_full": "1e5699ef7df3adcefc02c91d55082f250ac67a66",
+  "git_dirty": false,
+  "git_dirty_files": [],
+  "git_dirty_allowed": false,
+  "build_type": "MinSizeRel",
+  "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
+  "node_binary": "../../build/epoch_node",
+  "node_binary_sha256": "e558bda787d9d2966bb9d34ca517fec74098026d857c8b0e1ffbfb8fd9391a04",
+  "node_cmd": "HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
+  "experiment_cmd": "transformer_block_experiment.py --node http://localhost:33233 --node2 http://localhost:33234 --node-log /tmp/hsma_p19_tr/n1/node.log --receipt /tmp/p19_receipts/receipt_transformer_block.json --repo ../.. --node-bin ../../build/epoch_node --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
+  "host": {
+   "arch": "x86_64",
+   "cpus": 2,
+   "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
+   "python": "3.12.16"
+  },
+  "generated_at_utc": "2026-12-30T09:06:05Z"
+ }
+}
