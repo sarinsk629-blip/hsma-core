@@ -190,6 +190,7 @@ replayed against the running node and must return 409 — verdict gate G7.
    its surviving namespaces with the same data dir accepted the SAME content
    again and credited it again (274,625 MACs twice) — only the API keys
    survive on disk. The window is a recorded observation now, not an inference.
+   **NARROWED AT P19 (DEF-440, opt-in `--registry-law journal`, default volatile):** the node appends every settlement (content id + work id), every chain commitment and every remote mark to a hash-chained journal and replays it at boot (a torn tail is truncated and counted; a broken chain in a complete record refuses to boot). MEASURED on the isolated fleet (`receipts/receipt_registry_content.json`): after a SIGKILL of the node process the journal-law node REFUSES the already-settled content (409) and still verifies a relu child of the pre-crash chain parent; the DEFAULT volatile node, given the identical crash, credits the same content AGAIN (the control). The window therefore remains OPEN BY DEFAULT and is closed only for operators who opt in; the demand registrations (models/datasets) are still process memory.
 2. **Cross-node double-count (T3) — OPEN.** Node-local registries do not see
    each other. Detection exists (pool `content_dupes`, and every node's submit
    gate rejects content it already settled — so a duplicate earns credit on at
@@ -201,6 +202,7 @@ replayed against the running node and must return 409 — verdict gate G7.
    fleet):** the same (n, a, b) submitted to two nodes in separate network and
    mount namespaces with separate keys was credited by BOTH (274,625 MACs
    each) — the boundary is now a recorded observation, not an inference.
+   **NARROWED AT P19 (DEF-441, opt-in `--decree-law content`, default legacy):** the content id rides the claim decree (75 B), the settling node gossips the decree to its connected peers over the wire, and a content-law node that receives it marks the content settled-on-a-peer and REFUSES it locally. MEASURED on the isolated fleet: a content settled on the external-proof verifier was refused by the seed 1.0 s later (409 "settled on a peer"). Still open, stated: a SIMULTANEOUS submission to two nodes credited both in one run and one in another (timing — the law is asynchronous); a peer that reconnects after the settlement is not told (the decree is sent once); a legacy-law node folds the decree but does not mark; a decree is not authenticated by the settler (a peer could gossip a decree for content it never settled — packet Q15). The default law is unchanged, so T3 remains OPEN BY DEFAULT; the durable fleet-level fix stays with packet 5.3/5.4.
 3. **Sybil operators (T4) — bounded, not solved.** Stake caps bound per-member
    voice; the fleet aggregation of §5 must dedup content before credit.
 4. **Above-rung claims are digest-tier.** For 64 < n ≤ 256 the tier-2 recompute

@@ -378,9 +378,14 @@ inline bool softmax_row_bytes(const std::vector<fp::fe>& C, std::size_t row0,
 //   Identity note: the parent's content identity covers (n, a, b) only; the
 //           affine digest is taken from the model the parent was BOUND to at
 //           its first settlement (first-write-wins), stated.
+// P19 (DEF-438): the TRANSFORMER op set — laws in transformerops.hpp.
+// RMSNorm is affine-only (its parameters ride the model commitment like
+// DEF-435's; a gamma-only model registers beta = 0).
 enum class ChainOp : std::uint8_t {
     IDENTITY = 0, RELU = 1, TRANSPOSE = 2, SOFTMAX = 3, LAYERNORM = 4,
-    LAYERNORM_SAMPLE = 5, LAYERNORM_SAMPLE_AFFINE = 6
+    LAYERNORM_SAMPLE = 5, LAYERNORM_SAMPLE_AFFINE = 6,
+    GELU_TANH = 7, RMSNORM_AFFINE = 8, RMSNORM_SAMPLE_AFFINE = 9,
+    ROPE = 10, ROPE_TRANSPOSE = 11, ATTN_SOFTMAX = 12
 };
 
 inline const char* chain_op_name(ChainOp op) noexcept {
@@ -391,6 +396,12 @@ inline const char* chain_op_name(ChainOp op) noexcept {
         case ChainOp::LAYERNORM:                 return "layernorm";
         case ChainOp::LAYERNORM_SAMPLE:          return "layernorm_sample";
         case ChainOp::LAYERNORM_SAMPLE_AFFINE:   return "layernorm_sample_affine";
+        case ChainOp::GELU_TANH:                return "gelu_tanh";
+        case ChainOp::RMSNORM_AFFINE:           return "rmsnorm_affine";
+        case ChainOp::RMSNORM_SAMPLE_AFFINE:    return "rmsnorm_sample_affine";
+        case ChainOp::ROPE:                     return "rope";
+        case ChainOp::ROPE_TRANSPOSE:           return "rope_transpose";
+        case ChainOp::ATTN_SOFTMAX:               return "attn_softmax";
         default:                                 return "identity";
     }
 }
@@ -412,6 +423,15 @@ inline bool chain_op_from_name(const char* s, std::size_t len, ChainOp& out) noe
         && std::memcmp(s, "layernorm_sample", sizeof("layernorm_sample") - 1) == 0) {
         out = ChainOp::LAYERNORM_SAMPLE; return true;
     }
+#define HSMA_OP_NAME(name_, op_) \
+    if (len == sizeof(name_) - 1 && std::memcmp(s, name_, sizeof(name_) - 1) == 0) { out = op_; return true; }
+    HSMA_OP_NAME("gelu_tanh", ChainOp::GELU_TANH)
+    HSMA_OP_NAME("rmsnorm_affine", ChainOp::RMSNORM_AFFINE)
+    HSMA_OP_NAME("rmsnorm_sample_affine", ChainOp::RMSNORM_SAMPLE_AFFINE)
+    HSMA_OP_NAME("rope", ChainOp::ROPE)
+    HSMA_OP_NAME("rope_transpose", ChainOp::ROPE_TRANSPOSE)
+    HSMA_OP_NAME("attn_softmax", ChainOp::ATTN_SOFTMAX)
+#undef HSMA_OP_NAME
     return false;
 }
 
@@ -610,6 +630,9 @@ inline void layernorm_sample_bytes(const std::vector<fp::fe>& C, unsigned n,
     }
 }
 
+// P19 (DEF-438): the transformer ops — stated in transformerops.hpp
+#include <hsma/transformerops.hpp>
+
 // apply op to the verified result matrix -> canonical LE bytes
 inline void apply_op(ChainOp op, const std::vector<fp::fe>& C, unsigned n,
                      std::vector<std::uint8_t>& out) {
@@ -641,6 +664,18 @@ inline void apply_op(ChainOp op, const std::vector<fp::fe>& C, unsigned n,
     } else if (op == ChainOp::LAYERNORM_SAMPLE) {
         // DEF-435: per-sample (column-wise) certified LayerNorm, affine-free
         layernorm_sample_bytes(C, n, nullptr, nullptr, out.data());
+    } else if (op == ChainOp::GELU_TANH) {
+        gelu_tanh_bytes(C, C.size(), out.data());
+    } else if (op == ChainOp::RMSNORM_AFFINE) {
+        rmsnorm_bytes(C, n, nullptr, nullptr, false, out.data());          // affine-free stage
+    } else if (op == ChainOp::RMSNORM_SAMPLE_AFFINE) {
+        rmsnorm_bytes(C, n, nullptr, nullptr, true, out.data());           // affine-free stage
+    } else if (op == ChainOp::ROPE) {
+        rope_bytes(C, n, false, out.data());
+    } else if (op == ChainOp::ROPE_TRANSPOSE) {
+        rope_bytes(C, n, true, out.data());
+    } else if (op == ChainOp::ATTN_SOFTMAX) {
+        attn_softmax_bytes(C, n, out.data());
     } else {   // TRANSPOSE: out[i*n + j] = C[j*n + i]
         for (unsigned i = 0; i < n; ++i)
             for (unsigned j = 0; j < n; ++j)
@@ -657,6 +692,10 @@ inline void apply_op_affine(ChainOp op, const std::vector<fp::fe>& C, unsigned n
     out.assign(C.size() * 32, 0);
     if (op == ChainOp::LAYERNORM_SAMPLE_AFFINE)
         layernorm_sample_bytes(C, n, gamma, beta, out.data());
+    else if (op == ChainOp::RMSNORM_AFFINE)
+        rmsnorm_bytes(C, n, gamma, beta, false, out.data());
+    else if (op == ChainOp::RMSNORM_SAMPLE_AFFINE)
+        rmsnorm_bytes(C, n, gamma, beta, true, out.data());
     else
         apply_op(op, C, n, out);   // every other op is parameter-free
 }
@@ -672,6 +711,12 @@ inline usefulwork::ContentId chain_commitment(ChainOp op, unsigned n,
     static const char DOM_LN[]  = "HSMA/POUW/CHAIN-LAYERNORM/v2";  // 28 chars (P15, DEF-433 v2/DEF-434)
     static const char DOM_LNS[] = "HSMA/POUW/CHAIN-LAYERNORM-SAMPLE/v1";         // 35 chars (P18, DEF-435)
     static const char DOM_LNSA[] = "HSMA/POUW/CHAIN-LAYERNORM-SAMPLE-AFFINE/v1"; // 43 chars (P18, DEF-435)
+    static const char DOM_GE[] = "HSMA/POUW/CHAIN-GELU-TANH/v1";                     // P19, DEF-438
+    static const char DOM_RN[] = "HSMA/POUW/CHAIN-RMSNORM-AFFINE/v1";
+    static const char DOM_RNS[] = "HSMA/POUW/CHAIN-RMSNORM-SAMPLE-AFFINE/v1";
+    static const char DOM_RP[] = "HSMA/POUW/CHAIN-ROPE/v1";
+    static const char DOM_RPT[] = "HSMA/POUW/CHAIN-ROPE-TRANSPOSE/v1";
+    static const char DOM_SE[] = "HSMA/POUW/CHAIN-ATTN-SOFTMAX/v1";
     const char* dom; std::size_t dlen;
     if (op == ChainOp::RELU)                      { dom = DOM_RE;   dlen = sizeof(DOM_RE) - 1; }
     else if (op == ChainOp::TRANSPOSE)            { dom = DOM_TR;   dlen = sizeof(DOM_TR) - 1; }
@@ -679,6 +724,12 @@ inline usefulwork::ContentId chain_commitment(ChainOp op, unsigned n,
     else if (op == ChainOp::LAYERNORM)            { dom = DOM_LN;   dlen = sizeof(DOM_LN) - 1; }
     else if (op == ChainOp::LAYERNORM_SAMPLE)     { dom = DOM_LNS;  dlen = sizeof(DOM_LNS) - 1; }
     else if (op == ChainOp::LAYERNORM_SAMPLE_AFFINE) { dom = DOM_LNSA; dlen = sizeof(DOM_LNSA) - 1; }
+    else if (op == ChainOp::GELU_TANH)               { dom = DOM_GE;  dlen = sizeof(DOM_GE) - 1; }
+    else if (op == ChainOp::RMSNORM_AFFINE)          { dom = DOM_RN;  dlen = sizeof(DOM_RN) - 1; }
+    else if (op == ChainOp::RMSNORM_SAMPLE_AFFINE)   { dom = DOM_RNS; dlen = sizeof(DOM_RNS) - 1; }
+    else if (op == ChainOp::ROPE)                    { dom = DOM_RP;  dlen = sizeof(DOM_RP) - 1; }
+    else if (op == ChainOp::ROPE_TRANSPOSE)          { dom = DOM_RPT; dlen = sizeof(DOM_RPT) - 1; }
+    else if (op == ChainOp::ATTN_SOFTMAX)            { dom = DOM_SE;  dlen = sizeof(DOM_SE) - 1; }
     else                                          { dom = DOM_ID;   dlen = sizeof(DOM_ID) - 1; }
     std::vector<std::uint8_t> cat;
     cat.reserve(dlen + 4 + len);
@@ -707,6 +758,12 @@ struct ChainCommit {
     usefulwork::ContentId layernorm{};  // DEF-433: the certified row-wise LayerNorm bytes (P15)
     usefulwork::ContentId layernorm_sample{};         // DEF-435: per-sample affine-free (P18)
     usefulwork::ContentId layernorm_sample_affine{};  // DEF-435: per-sample with the parent model's gamma/beta
+    usefulwork::ContentId gelu_tanh{};                // DEF-438: certified tanh-GELU (P19)
+    usefulwork::ContentId rmsnorm_affine{};           // DEF-438: row-wise RMSNorm with the parent model's gamma/beta
+    usefulwork::ContentId rmsnorm_sample_affine{};    // DEF-438: column-wise RMSNorm with the parent model's gamma/beta
+    usefulwork::ContentId rope{};                     // DEF-438: rotary embedding, rows = tokens
+    usefulwork::ContentId rope_transpose{};           // DEF-438: transpose(rope(C))
+    usefulwork::ContentId attn_softmax{};             // DEF-438: softmax(floor(S/2^32)) + I (the attention residual)
 };
 
 // DEF-435: compute EVERY commitment of a verified result at settlement —
@@ -728,10 +785,19 @@ inline ChainCommit chain_commit_all(const std::vector<fp::fe>& C, unsigned n,
     cc.softmax = commit(ChainOp::SOFTMAX);
     cc.layernorm = commit(ChainOp::LAYERNORM);
     cc.layernorm_sample = commit(ChainOp::LAYERNORM_SAMPLE);
+    cc.gelu_tanh = commit(ChainOp::GELU_TANH);
+    cc.rope = commit(ChainOp::ROPE);
+    cc.rope_transpose = commit(ChainOp::ROPE_TRANSPOSE);
+    cc.attn_softmax = commit(ChainOp::ATTN_SOFTMAX);
     if (gamma != nullptr && beta != nullptr) {
         apply_op_affine(ChainOp::LAYERNORM_SAMPLE_AFFINE, C, n, gamma, beta, opb);
         cc.layernorm_sample_affine = chain_commitment(ChainOp::LAYERNORM_SAMPLE_AFFINE, n,
                                                       opb.data(), opb.size());
+        apply_op_affine(ChainOp::RMSNORM_AFFINE, C, n, gamma, beta, opb);
+        cc.rmsnorm_affine = chain_commitment(ChainOp::RMSNORM_AFFINE, n, opb.data(), opb.size());
+        apply_op_affine(ChainOp::RMSNORM_SAMPLE_AFFINE, C, n, gamma, beta, opb);
+        cc.rmsnorm_sample_affine = chain_commitment(ChainOp::RMSNORM_SAMPLE_AFFINE, n,
+                                                    opb.data(), opb.size());
     }
     return cc;
 }
@@ -783,6 +849,22 @@ inline EdgeStatus edge_check(const ChainRegistryView& v,
         case ChainOp::SOFTMAX:                   ok = (got == it->second.softmax);                  break;
         case ChainOp::LAYERNORM:                 ok = (got == it->second.layernorm);                break;
         case ChainOp::LAYERNORM_SAMPLE:          ok = (got == it->second.layernorm_sample);         break;
+        case ChainOp::GELU_TANH:                 ok = (got == it->second.gelu_tanh);                break;
+        case ChainOp::ROPE:                      ok = (got == it->second.rope);                     break;
+        case ChainOp::ROPE_TRANSPOSE:            ok = (got == it->second.rope_transpose);           break;
+        case ChainOp::ATTN_SOFTMAX:               ok = (got == it->second.attn_softmax);               break;
+        case ChainOp::RMSNORM_AFFINE: {
+            const usefulwork::ContentId zero{};
+            if (it->second.rmsnorm_affine == zero) return EdgeStatus::AFFINE_UNBOUND;
+            ok = (got == it->second.rmsnorm_affine);
+            break;
+        }
+        case ChainOp::RMSNORM_SAMPLE_AFFINE: {
+            const usefulwork::ContentId zero{};
+            if (it->second.rmsnorm_sample_affine == zero) return EdgeStatus::AFFINE_UNBOUND;
+            ok = (got == it->second.rmsnorm_sample_affine);
+            break;
+        }
         case ChainOp::LAYERNORM_SAMPLE_AFFINE: {
             const usefulwork::ContentId zero{};
             if (it->second.layernorm_sample_affine == zero) return EdgeStatus::AFFINE_UNBOUND;

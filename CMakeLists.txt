@@ -475,6 +475,18 @@ target_include_directories(test_step81 PRIVATE include generated)
 add_test(NAME step81_conformance COMMAND test_step81)
 set_tests_properties(step81_conformance PROPERTIES TIMEOUT 120)
 
+# ---- P19 (DEF-438): the certified transformer ops (tanh-GELU, RMSNorm, RoPE, softmax+I)
+add_executable(test_step82 conformance/test_step82_transformer_ops.cpp)
+target_include_directories(test_step82 PRIVATE include generated)
+add_test(NAME step82_conformance COMMAND test_step82)
+set_tests_properties(step82_conformance PROPERTIES TIMEOUT 120)
+
+# ---- P19 (DEF-439/440/441): the durable registry journal, the content decree, the model side
+add_executable(test_step83 conformance/test_step83_registry_journal.cpp)
+target_include_directories(test_step83 PRIVATE include generated)
+add_test(NAME step83_conformance COMMAND test_step83)
+set_tests_properties(step83_conformance PROPERTIES TIMEOUT 120)
+
 # ---- P14 (CA-R405): the INDEPENDENT WORKER (the worker/verifier split's
 # computing side; the node verifies its proof without the n^3 recompute)
 add_executable(claim_worker tools/claim_worker.cpp)

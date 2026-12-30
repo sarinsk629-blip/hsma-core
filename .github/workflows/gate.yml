@@ -1,6 +1,21 @@
 name: HSMA Gate
 
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  # The backfill path. Under the CA-R404 two-commit discipline the production
+  # commit and its evidence commit are pushed together, so the gate ran once,
+  # on the pushed tip (the evidence commit), and the commit status it
+  # publishes landed on that tip alone — the production commit the receipts
+  # cite had no status. This trigger runs the same gate on any commit of this
+  # repository and publishes the status for THAT commit. The `push` and
+  # `pull_request` triggers above are unchanged (no filters, as before).
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'The commit to gate; empty = the branch head'
+        required: false
+        type: string
 
 jobs:
   gate:
@@ -10,7 +25,8 @@ jobs:
     # `GET /repos/{owner}/{repo}/commits/{sha}/status` (the combined status an
     # external auditor reads) returns. The final step below posts the status
     # itself with the built-in GITHUB_TOKEN and needs `statuses: write`;
-    # `contents: read` is what actions/checkout needs.
+    # `contents: read` is what actions/checkout needs — and the commit lookup
+    # that precedes it on a workflow_dispatch.
     permissions:
       contents: read
       statuses: write
@@ -23,7 +39,93 @@ jobs:
     # or build defect — the timeout is runway, not a pass criterion.
     timeout-minutes: 90
     steps:
+      # `inputs` is a context in every event but is only POPULATED for
+      # workflow_dispatch (and workflow_call). GitHub's contexts reference
+      # says the `inputs` context "is only available in a reusable workflow or
+      # in a workflow triggered by the workflow_dispatch event", and that
+      # dereferencing a property that does not exist "will evaluate to an
+      # empty string". So on push and pull_request `inputs.sha` is '' — an
+      # empty string, never an error — and every use of it below falls
+      # through to the behaviour those events always had.
+      - name: Resolve the `sha` input to a commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA_INPUT: ${{ inputs.sha }}
+        run: |
+          # A pasted value may carry whitespace; neither a SHA nor a git ref can.
+          REQUESTED=$(printf '%s' "$SHA_INPUT" | tr -d '[:space:]')
+          if [ -z "$REQUESTED" ]; then
+            # push, pull_request, or a dispatch with an empty `sha`: no
+            # override — the checkout below takes its default.
+            echo "no sha input: gating the event's own commit ${{ github.sha }}"
+            exit 0
+          fi
+          if printf '%s' "$REQUESTED" | grep -Eq '^[0-9a-fA-F]{40}$'; then
+            # A full SHA: actions/checkout fetches a 40-hex `ref` by object id.
+            CHECKOUT_SHA=$(printf '%s' "$REQUESTED" | tr 'A-F' 'a-f')
+          elif printf '%s' "$REQUESTED" | grep -q '\.\.' \
+               || ! printf '%s' "$REQUESTED" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._/-]*$'; then
+            # Anything else would travel on a URL path, where it could be
+            # truncated or rewritten into a DIFFERENT lookup: refused, never guessed.
+            echo "::error::the sha input '$REQUESTED' is not a SHA and not a plain branch or tag name — use the full 40-character SHA"
+            exit 1
+          else
+            # A branch/tag name or an ABBREVIATED SHA. actions/checkout cannot
+            # take an abbreviated SHA: it treats `ref` as a commit only when
+            # that is exactly 40 hex characters and otherwise requires an
+            # existing branch or tag of that name ("A branch or tag with the
+            # name '...' could not be found"). The commits API resolves a name
+            # or an abbreviated SHA to the full SHA, which is then what gets
+            # fetched and gated.
+            LOOKUP="$RUNNER_TEMP/sha_lookup.json"
+            HTTP=$(curl -sS -o "$LOOKUP" -w '%{http_code}' \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "${{ github.api_url }}/repos/${{ github.repository }}/commits/$REQUESTED") || HTTP="000 (curl exit $?)"
+            CHECKOUT_SHA=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("sha") or "")' "$LOOKUP" 2>/dev/null || true)
+            if [ "${HTTP:0:1}" != "2" ] || ! printf '%s' "$CHECKOUT_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+              echo "::error::could not resolve the sha input '$REQUESTED' to a commit of ${{ github.repository }} (HTTP $HTTP) — use a full 40-character SHA, an abbreviated SHA of a commit in this repository, or a branch or tag name"
+              if [ -f "$LOOKUP" ]; then cat "$LOOKUP"; echo; fi
+              exit 1
+            fi
+            # An abbreviated SHA must resolve to a commit that carries it as its prefix.
+            case "$REQUESTED" in
+              *[!0-9a-fA-F]*) ;;                                        # a name, not hex: the lookup stands
+              *) PREFIX=$(printf '%s' "$REQUESTED" | tr 'A-F' 'a-f')
+                 case "$CHECKOUT_SHA" in
+                   "$PREFIX"*) ;;
+                   *) echo "::error::the sha input '$REQUESTED' resolved to $CHECKOUT_SHA, which does not carry it as a prefix — refusing to gate a different commit (a branch or tag whose name is itself hexadecimal must be given by its full SHA)"
+                      exit 1 ;;
+                 esac ;;
+            esac
+          fi
+          echo "CHECKOUT_SHA=$CHECKOUT_SHA" >> "$GITHUB_ENV"
+          echo "sha input '$REQUESTED' -> commit $CHECKOUT_SHA"
+
       - uses: actions/checkout@v4
+        with:
+          # CHECKOUT_SHA is set only by the step above, and only when a `sha`
+          # input was given. Every other run — push, pull_request, a dispatch
+          # with an empty `sha` — hands actions/checkout an EMPTY ref, which
+          # is its default path: it fetches exactly the event's own commit
+          # (GITHUB_SHA) onto the event's branch. That is the checkout these
+          # runs always had, so their behaviour is unchanged. github.ref is
+          # deliberately NOT passed explicitly: a branch ref makes the action
+          # fetch the branch tip at fetch time, which a newer push may already
+          # have moved past GITHUB_SHA.
+          ref: ${{ env.CHECKOUT_SHA }}
+
+      # The commit the gate actually tests. Everything after this point — and
+      # the commit status in particular — must name THIS commit, never
+      # GITHUB_SHA: on a workflow_dispatch GITHUB_SHA is only the head of the
+      # dispatched branch, which is not the commit under test when `sha` was
+      # given.
+      - name: Record the tested commit
+        run: |
+          TESTED_SHA=$(git rev-parse HEAD)
+          echo "TESTED_SHA=$TESTED_SHA" >> "$GITHUB_ENV"
+          echo "tested commit: $TESTED_SHA"
 
       - name: Install dependencies
         run: |
@@ -52,12 +154,32 @@ jobs:
       # reports it (the audit could not confirm a green GitHub CI status
       # through that API because Actions only writes check-runs). Runs on
       # every outcome; the token is the built-in GITHUB_TOKEN — never a
-      # hard-coded secret.
+      # hard-coded secret. The status is published FOR the commit the gate
+      # checked out and tested, so a workflow_dispatch on an older commit puts
+      # the status on that commit, not on the dispatched branch's head.
       - name: Publish the commit status (context gate/continuous)
         # fork PRs: the built-in token is read-only there, so a POST would
         # 403 and paint a green gate red — skipped for them only
         if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork != true)
         run: |
+          # The commit this status is for: the one the gate checked out and
+          # tested ("Record the tested commit") — never GITHUB_SHA, which on a
+          # workflow_dispatch is only the head of the dispatched branch.
+          STATUS_SHA="${TESTED_SHA:-}"
+          if [ -z "$STATUS_SHA" ]; then
+            # Nothing was checked out (the checkout, or the `sha` lookup before
+            # it, failed), so nothing was tested and no commit gets a status:
+            # a status is only ever published for a commit that was under test.
+            if [ "${{ job.status }}" = success ]; then
+              # cannot happen — the tested commit is recorded before the gate
+              # runs — but a green gate must never go unpublished
+              echo "::error::the gate PASSED but the tested commit is unknown — failing the job"
+              exit 1
+            fi
+            echo "::warning::no commit was checked out, so no commit status is published (the job is already '${{ job.status }}')"
+            exit 0
+          fi
+
           # job.status -> status state. The status API knows only
           # success | failure | error | pending — there is NO "cancelled"
           # state, so a cancelled job is published as "error"; any other
@@ -79,7 +201,9 @@ jobs:
           else
             SUMMARY="job status: ${{ job.status }} — no gate receipt was written (see the run log)"
           fi
-          DESCRIPTION="HSMA gate: $SUMMARY"
+          # The description names the commit that was gated, right after the
+          # prefix, so the 140-character cap below can never cut the SHA off.
+          DESCRIPTION="HSMA gate @ $STATUS_SHA: $SUMMARY"
           DESCRIPTION=${DESCRIPTION:0:139}   # the API caps description at 140 characters
 
           TARGET_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
@@ -102,12 +226,12 @@ jobs:
             -H "Authorization: Bearer ${{ github.token }}" \
             -H "Accept: application/vnd.github+json" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
-            "${{ github.api_url }}/repos/${{ github.repository }}/statuses/${{ github.sha }}" \
+            "${{ github.api_url }}/repos/${{ github.repository }}/statuses/$STATUS_SHA" \
             -d "$PAYLOAD") || HTTP="000 (curl exit $?)"
 
           case "$HTTP" in
             2*)
-              echo "commit status '$STATE' published on context gate/continuous (HTTP $HTTP): $DESCRIPTION"
+              echo "commit status '$STATE' published on context gate/continuous for commit $STATUS_SHA (HTTP $HTTP): $DESCRIPTION"
               exit 0
               ;;
           esac

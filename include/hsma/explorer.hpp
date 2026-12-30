@@ -119,6 +119,7 @@ struct WorkItem {
     // bytes and the registries — the paperwork is never trusted on its own.
     bool demand_declared = false;        // any demand field present
     usefulwork::ContentId demand_model_cid{};    // zero = not declared
+    bool demand_model_side_b = false;           // P19 (DEF-439): the model rides field 'b' (the dataset then rides 'a')
     usefulwork::ContentId demand_dataset_cid{};  // zero = not declared
     std::uint64_t demand_batch_index = 0;
     usefuldemand::DemandClass demand_class = usefuldemand::DemandClass::UNBOUND;
@@ -263,6 +264,194 @@ inline std::uint64_t g_chain_ineligible_skipped = 0; // 0-credit claims NOT comm
 // fields on a recompute node are a loud 400, and an external node refuses a
 // claim without them (fail-closed, no silent modes).
 inline std::string g_verify_mode = "recompute";
+// ── P19 (DEF-440): the DURABLE REGISTRY JOURNAL + the CONTENT DECREE LAW ───
+// T2 (restart double-credit) and T3 (cross-node double-credit) were MEASURED
+// live at P18 (receipt_fleet_isolated: the same content credited twice across
+// nodes and again after a process restart). Two opt-in laws close what a
+// single honest node can close without touching the hash chain, the epoch
+// header or the agreement gate (those remain the review-gated 5.1-5.4 path):
+//
+//   --registry-law journal|volatile (default volatile = the P18 law)
+//     journal: every credit-settling content id, every chain commitment and
+//     every remote mark is APPENDED to a hash-chained journal in the node's
+//     data directory (fsync per record) and REPLAYED at boot, so a restarted
+//     node refuses the content it already settled (HTTP 409) and still knows
+//     its chain parents. Honest scope: durable against CRASHES; an operator
+//     who deletes or rewrites the file can still re-credit — only the
+//     consensus-committed history (5.1-5.4) protects against that.
+//   --decree-law legacy|content (default legacy = the 43-byte claim decree)
+//     content: the claim-decree payload carries the CONTENT ID behind the
+//     folded digest (75 bytes; the fold still hashes the first 32 bytes, so
+//     the hash chain and pi_E are unchanged). A node that folds a peer's
+//     content decree marks that content settled-remotely and refuses it
+//     locally (409). Honest scope: propagation is asynchronous — a claim
+//     submitted before the peer's decree arrives still credits (the
+//     simultaneous-settlement race is the 5.4 agreement-gate work); mixed
+//     fleets (some nodes legacy) do NOT get the protection.
+inline std::string g_registry_law = "volatile";      // --registry-law
+inline std::string g_decree_law = "legacy";          // --decree-law
+inline std::string g_registry_journal_path;          // empty = no journal
+inline std::FILE* g_registry_journal = nullptr;
+inline std::array<std::uint8_t, 32> g_journal_chain{};   // running chain hash
+inline std::uint64_t g_journal_records = 0;          // records replayed at boot
+inline std::uint64_t g_journal_torn_tail = 0;        // incomplete tail records dropped at boot
+inline std::uint64_t g_content_remote_marked = 0;    // content ids marked settled-elsewhere
+inline std::mutex g_journal_mutex;
+inline constexpr std::uint64_t CONTENT_REMOTE = ~0ull;   // the settled-elsewhere sentinel
+enum : std::uint8_t { JREC_CONTENT = 1, JREC_CHAIN = 2, JREC_REMOTE = 3 };
+
+// record = type(1) | len(2, LE) | payload(len) | chain(32)
+// chain  = SHA256(prev_chain || type || len || payload)
+namespace registry_journal_detail {
+inline void put16(std::vector<std::uint8_t>& v, std::uint16_t x) {
+    v.push_back((std::uint8_t)x); v.push_back((std::uint8_t)(x >> 8));
+}
+inline void put32(std::vector<std::uint8_t>& v, const std::array<std::uint8_t, 32>& b) {
+    v.insert(v.end(), b.begin(), b.end());
+}
+inline std::array<std::uint8_t, 32> chain_of(const std::array<std::uint8_t, 32>& prev,
+                                             std::uint8_t type, std::uint16_t len,
+                                             const std::uint8_t* payload) {
+    std::vector<std::uint8_t> cat;
+    cat.reserve(32 + 3 + len);
+    put32(cat, prev);
+    cat.push_back(type);
+    put16(cat, len);
+    cat.insert(cat.end(), payload, payload + len);
+    std::array<std::uint8_t, 32> out{};
+    digest::sha256(cat.data(), cat.size(), out.data());
+    return out;
+}
+} // namespace registry_journal_detail
+
+// Open (and replay) the journal. Returns false ONLY when a COMPLETE record
+// fails the chain check (mid-file corruption or rewriting) — the caller must
+// refuse to boot. An incomplete tail record (a torn write) is dropped and the
+// file truncated to the last complete record, loudly.
+inline bool registry_journal_open(std::string path, std::string* why = nullptr) {   // BY VALUE: the caller may pass the global itself
+    std::lock_guard<std::mutex> lk(g_journal_mutex);
+    if (g_registry_journal) { std::fclose(g_registry_journal); g_registry_journal = nullptr; }
+    g_registry_journal_path.clear();
+    g_journal_chain.fill(0);
+    g_journal_records = 0;
+    g_journal_torn_tail = 0;
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) {   // no journal yet: start one (and KEEP the handle for appends)
+        f = std::fopen(path.c_str(), "ab");
+        if (!f) { if (why) *why = "cannot create " + path; return false; }
+        g_registry_journal = f;
+        g_registry_journal_path = path;
+        return true;
+    }
+    std::vector<std::uint8_t> buf;
+    {   std::uint8_t tmp[65536]; std::size_t r;
+        while ((r = std::fread(tmp, 1, sizeof(tmp), f)) > 0) buf.insert(buf.end(), tmp, tmp + r); }
+    std::fclose(f);
+    std::size_t off = 0;
+    const std::size_t total = buf.size();
+    while (off < total) {
+        if (off + 3 > total) { ++g_journal_torn_tail; break; }
+        const std::uint8_t type = buf[off];
+        const std::uint16_t len = (std::uint16_t)(buf[off + 1] | (buf[off + 2] << 8));
+        if (off + 3 + (std::size_t)len + 32 > total) { ++g_journal_torn_tail; break; }
+        const std::uint8_t* payload = buf.data() + off + 3;
+        std::array<std::uint8_t, 32> stored{};
+        std::memcpy(stored.data(), payload + len, 32);
+        const auto expect = registry_journal_detail::chain_of(g_journal_chain, type, len, payload);
+        if (expect != stored) {
+            if (why) *why = "journal chain broken at record " + std::to_string(g_journal_records) +
+                            " (mid-file corruption or rewriting — refusing to boot)";
+            return false;
+        }
+        g_journal_chain = stored;
+        if (type == JREC_CONTENT && len == 40) {
+            usefulwork::ContentId cid{};
+            std::uint64_t wid = 0;
+            for (int k = 0; k < 32; ++k) cid[(std::size_t)k] = payload[k];
+            for (int k = 0; k < 8; ++k) wid |= (std::uint64_t)payload[32 + k] << (8 * k);
+            g_content_settled[cid] = wid;
+        } else if (type == JREC_CHAIN && len == 32 + 13 * 32 + 8) {
+            usefulwork::ContentId parent{};
+            for (int k = 0; k < 32; ++k) parent[(std::size_t)k] = payload[k];
+            usefulchain::ChainCommit cc{};
+            usefulwork::ContentId* fields[13] = {
+                &cc.identity, &cc.relu, &cc.transpose, &cc.softmax, &cc.layernorm,
+                &cc.layernorm_sample, &cc.layernorm_sample_affine, &cc.gelu_tanh,
+                &cc.rmsnorm_affine, &cc.rmsnorm_sample_affine, &cc.rope,
+                &cc.rope_transpose, &cc.attn_softmax};
+            for (int d = 0; d < 13; ++d)
+                for (int k = 0; k < 32; ++k) (*fields[d])[(std::size_t)k] = payload[32 + d * 32 + k];
+            std::uint64_t ep = 0;
+            for (int k = 0; k < 8; ++k) ep |= (std::uint64_t)payload[32 + 13 * 32 + k] << (8 * k);
+            g_chain_commits[parent] = cc;      // first-write-wins semantics preserved by replay order
+            g_chain_epochs[parent] = ep;
+        } else if (type == JREC_REMOTE && len == 32) {
+            usefulwork::ContentId cid{};
+            for (int k = 0; k < 32; ++k) cid[(std::size_t)k] = payload[k];
+            if (!g_content_settled.count(cid)) g_content_settled[cid] = CONTENT_REMOTE;
+            ++g_content_remote_marked;
+        }
+        ++g_journal_records;
+        off += 3 + (std::size_t)len + 32;
+    }
+    if (off != total) {   // torn tail: truncate to the last complete record
+        std::FILE* t = std::fopen(path.c_str(), "r+b");
+        if (t) {
+            if (::ftruncate(fileno(t), (off_t)off) != 0) { /* reported by the counters */ }
+            std::fclose(t);
+        }
+    }
+    f = std::fopen(path.c_str(), "ab");
+    if (!f) { if (why) *why = "cannot reopen " + path; return false; }
+    g_registry_journal = f;
+    g_registry_journal_path = path;
+    return true;
+}
+
+// append one record (fsync'd). No-op in volatile mode.
+inline void registry_journal_append(std::uint8_t type, const std::vector<std::uint8_t>& payload) {
+    std::lock_guard<std::mutex> lk(g_journal_mutex);
+    if (!g_registry_journal) return;
+    std::vector<std::uint8_t> rec;
+    rec.push_back(type);
+    registry_journal_detail::put16(rec, (std::uint16_t)payload.size());
+    rec.insert(rec.end(), payload.begin(), payload.end());
+    g_journal_chain = registry_journal_detail::chain_of(g_journal_chain, type, (std::uint16_t)payload.size(), payload.data());
+    registry_journal_detail::put32(rec, g_journal_chain);
+    if (std::fwrite(rec.data(), 1, rec.size(), g_registry_journal) != rec.size()) return;
+    std::fflush(g_registry_journal);
+    fsync(fileno(g_registry_journal));
+    ++g_journal_records;
+}
+inline void journal_content_settled(const usefulwork::ContentId& cid, std::uint64_t work_id) {
+    if (!g_registry_journal) return;
+    std::vector<std::uint8_t> pl(cid.begin(), cid.end());
+    for (int k = 0; k < 8; ++k) pl.push_back((std::uint8_t)(work_id >> (8 * k)));
+    registry_journal_append(JREC_CONTENT, pl);
+}
+inline void journal_chain_commit(const usefulwork::ContentId& parent, const usefulchain::ChainCommit& cc,
+                                 std::uint64_t epoch) {
+    if (!g_registry_journal) return;
+    std::vector<std::uint8_t> pl(parent.begin(), parent.end());
+    const usefulwork::ContentId* fields[13] = {
+        &cc.identity, &cc.relu, &cc.transpose, &cc.softmax, &cc.layernorm,
+        &cc.layernorm_sample, &cc.layernorm_sample_affine, &cc.gelu_tanh,
+        &cc.rmsnorm_affine, &cc.rmsnorm_sample_affine, &cc.rope,
+        &cc.rope_transpose, &cc.attn_softmax};
+    for (int d = 0; d < 13; ++d) pl.insert(pl.end(), fields[d]->begin(), fields[d]->end());
+    for (int k = 0; k < 8; ++k) pl.push_back((std::uint8_t)(epoch >> (8 * k)));
+    registry_journal_append(JREC_CHAIN, pl);
+}
+// the settled-elsewhere mark (the content decree law); returns true when NEW
+inline bool mark_content_remote(const usefulwork::ContentId& cid) {
+    {   std::lock_guard<std::mutex> lk(g_work_mutex);   // the registry's lock (the duplicate gate reads under it)
+        if (g_content_settled.count(cid)) return false;
+        g_content_settled[cid] = CONTENT_REMOTE; }
+    ++g_content_remote_marked;
+    if (g_registry_journal)
+        registry_journal_append(JREC_REMOTE, std::vector<std::uint8_t>(cid.begin(), cid.end()));
+    return true;
+}
 
 // P15 (DEF-432): the QUEUE-ADMISSION bound — a proof-verifying node skips
 // the n^3 recompute but still pays O(n^2) + sum-check per claim, so an
@@ -367,6 +556,8 @@ inline std::string build_json(const NodeState& ns) noexcept {
         "  \"demand_policy\": \"%s\",\n"
         "  \"shape_law\": \"%s\",\n"
         "  \"verify_mode\": \"%s\",\n"
+        "  \"registry_law\": \"%s\", \"decree_law\": \"%s\",\n"
+        "  \"registry_journal\": {\"records\": %llu, \"torn_tail_dropped\": %llu, \"content_marked_remote\": %llu, \"law\": \"DEF-440/DEF-441\"},\n"
         "  \"chain_bounds\": {\"cap\": %llu, \"quota_epoch\": %llu, \"retention_epochs\": %llu, \"law\": \"DEF-430\"},\n"
         "  \"queue_cap\": %llu,\n"
         "  \"demand_law\": \"DEF-427 (P1 registered models + P2 dataset provenance; docs/ECONOMIC_USEFULNESS_DESIGN.md)\",\n"
@@ -377,8 +568,7 @@ inline std::string build_json(const NodeState& ns) noexcept {
         ns.total_rows, ns.total_vars, ns.peer_count, ns.port,
         ns.pouw_inner, (unsigned long long)ns.pouw_weight, ns.pouw_verify.c_str(),
         (unsigned long long)ns.uptime_s, (unsigned long long)ns.hb_consensus,
-        g_demand_policy.c_str(), g_shape_law.c_str(), g_verify_mode.c_str(),
-        (unsigned long long)g_chain_cap,
+        g_demand_policy.c_str(), g_shape_law.c_str(), g_verify_mode.c_str(), g_registry_law.c_str(), g_decree_law.c_str(), (unsigned long long)g_journal_records, (unsigned long long)g_journal_torn_tail, (unsigned long long)g_content_remote_marked,         (unsigned long long)g_chain_cap,
         (unsigned long long)g_chain_quota_epoch,
         (unsigned long long)g_chain_retention_epochs,
         (unsigned long long)g_queue_cap);
@@ -774,6 +964,7 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
             // registries; the settlement site RE-DERIVES everything from the
             // verifier-held bytes (the paperwork is never trusted on its own).
             usefulwork::ContentId demand_model{}, demand_dataset{};
+            bool demand_model_on_b = false;           // P19 (DEF-439): "model_side": "b"
             std::uint64_t demand_index = 0;
             bool demand_bound = false, demand_prov = false, demand_declared = false;
             usefuldemand::DemandClass demand_class = usefuldemand::DemandClass::UNBOUND;
@@ -789,19 +980,40 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                     if (p + 64 > post_body.size()) return false;
                     return usefuldemand::cid_from_hex(post_body.c_str() + p, out);
                 };
+                // P19 (DEF-439): "model_side": "a" (default, the historical law)
+                // | "b" — the registered model may ride EITHER operand side
+                // (a tokens x dims operand times a dims x dims weight on the
+                // b-side); the dataset then rides the OTHER side. Loud member,
+                // fail-closed on any other value.
+                const auto msp = json_member_str(post_body, "\"model_side\"");
+                if (msp != std::string::npos) {
+                    if (post_body.compare(msp, 1, "b") == 0) demand_model_on_b = true;
+                    else if (post_body.compare(msp, 1, "a") != 0)
+                        demand_err = "model_side must be \"a\" or \"b\"";
+                }
+                std::vector<std::uint8_t> a_le, b_le;
+                if (has_in) {
+                    a_le.resize(Ain.size() * 32);
+                    for (std::size_t k = 0; k < Ain.size(); ++k)
+                        fp::fe_to_le_bytes(Ain[k], reinterpret_cast<std::byte*>(a_le.data() + k * 32));
+                    b_le.resize(Bin.size() * 32);
+                    for (std::size_t k = 0; k < Bin.size(); ++k)
+                        fp::fe_to_le_bytes(Bin[k], reinterpret_cast<std::byte*>(b_le.data() + k * 32));
+                }
+                const std::uint8_t* model_bytes = demand_model_on_b ? b_le.data() : a_le.data();
+                const std::size_t model_len = demand_model_on_b ? b_le.size() : a_le.size();
+                const std::uint8_t* data_bytes = demand_model_on_b ? a_le.data() : b_le.data();
+                const std::size_t data_len = demand_model_on_b ? a_le.size() : b_le.size();
                 if (demand_declared && !has_in) {
                     demand_err = "demand paperwork requires ingested a/b (the binding rides the submitted bytes)";
-                } else if (mcp != std::string::npos) {
+                } else if (!demand_err && mcp != std::string::npos) {
                     if (!hex64(mcp, demand_model)) {
                         demand_err = "model_cid must be 64 hex chars";
                     } else {
                         // P1 binding check over the CANONICAL LE bytes (the
                         // same canonicalization bind_inputs used at ingestion)
-                        std::vector<std::uint8_t> a_le(Ain.size() * 32);
-                        for (std::size_t k = 0; k < Ain.size(); ++k)
-                            fp::fe_to_le_bytes(Ain[k], reinterpret_cast<std::byte*>(a_le.data() + k * 32));
                         std::lock_guard<std::mutex> lk(g_demand_mutex);
-                        if (!usefuldemand::model_binding_ok(g_demand_models, demand_model, n, a_le.data(), a_le.size()))
+                        if (!usefuldemand::model_binding_ok(g_demand_models, demand_model, n, model_bytes, model_len))
                             demand_err = "model binding REJECTED: sha256(a) does not match the registered model (unknown model_cid or wrong weights)";
                         else
                             demand_bound = true;
@@ -816,11 +1028,8 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                         demand_err = "dataset_cid without batch_index: provenance needs the batch index";
                     } else {
                         demand_index = std::strtoull(post_body.c_str() + bip, nullptr, 10);
-                        std::vector<std::uint8_t> b_le(Bin.size() * 32);
-                        for (std::size_t k = 0; k < Bin.size(); ++k)
-                            fp::fe_to_le_bytes(Bin[k], reinterpret_cast<std::byte*>(b_le.data() + k * 32));
                         std::lock_guard<std::mutex> lk(g_demand_mutex);
-                        if (!usefuldemand::provenance_ok(g_demand_datasets, demand_dataset, demand_index, b_le.data(), b_le.size()))
+                        if (!usefuldemand::provenance_ok(g_demand_datasets, demand_dataset, demand_index, data_bytes, data_len))
                             demand_err = "provenance REJECTED: sha256(b) does not match the registered dataset batch at that index (unknown dataset_cid, out-of-range index, or wrong batch)";
                         else
                             demand_prov = true;
@@ -927,7 +1136,7 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                         chain_err = "chain_b_op without chain_b_parent";
                     if (chain_err.empty() && cap != std::string::npos) {
                         if (!parse_edge(cap, caop, chain_a_parent, chain_a_op)) {
-                            chain_err = "chain_a edge malformed (parent must be 64 hex; op must be identity|relu|transpose|softmax|layernorm|layernorm_sample|layernorm_sample_affine)";
+                            chain_err = "chain_a edge malformed (parent must be 64 hex; op must be identity|relu|transpose|softmax|layernorm|layernorm_sample|layernorm_sample_affine|gelu_tanh|rmsnorm_affine|rmsnorm_sample_affine|rope|rope_transpose|attn_softmax";
                         } else {
                             std::vector<std::uint8_t> a_le(Ain.size() * 32);
                             for (std::size_t k = 0; k < Ain.size(); ++k)
@@ -945,7 +1154,7 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                     }
                     if (chain_err.empty() && cbp != std::string::npos) {
                         if (!parse_edge(cbp, cbop, chain_b_parent, chain_b_op)) {
-                            chain_err = "chain_b edge malformed (parent must be 64 hex; op must be identity|relu|transpose|softmax|layernorm|layernorm_sample|layernorm_sample_affine)";
+                            chain_err = "chain_b edge malformed (parent must be 64 hex; op must be identity|relu|transpose|softmax|layernorm|layernorm_sample|layernorm_sample_affine|gelu_tanh|rmsnorm_affine|rmsnorm_sample_affine|rope|rope_transpose|attn_softmax";
                         } else {
                             std::vector<std::uint8_t> b_le(Bin.size() * 32);
                             for (std::size_t k = 0; k < Bin.size(); ++k)
@@ -1001,8 +1210,11 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                         gate_cid_v2 = usefuldemand::content_identity_v2(n, ic, demand_model);
                     auto sit = g_content_settled.find(gate_cid);
                     if (sit != g_content_settled.end()) {
-                        dup = "duplicate_work: content already settled";
-                        dup_wid = sit->second;
+                        // P19 (DEF-441): a settled-elsewhere mark names itself
+                        dup = (sit->second == CONTENT_REMOTE)
+                            ? "duplicate_work: content already settled on a peer (decree-law content)" : 
+                              "duplicate_work: content already settled";
+                        dup_wid = (sit->second == CONTENT_REMOTE) ? 0 : sit->second;
                     } else if (demand_bound) {
                         // DEF-427: the model-bound identity settles once too —
                         // the same (n,A,B,MODEL) bytes are ONE computation no
@@ -1170,6 +1382,7 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                 // settlement site re-derives the class from the bytes.
                 g_work_queue.back().demand_declared = demand_declared;
                 g_work_queue.back().demand_model_cid = demand_model;
+                g_work_queue.back().demand_model_side_b = demand_model_on_b;
                 g_work_queue.back().demand_dataset_cid = demand_dataset;
                 g_work_queue.back().demand_batch_index = demand_index;
                 g_work_queue.back().demand_class = demand_class;

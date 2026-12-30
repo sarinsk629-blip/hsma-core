@@ -50,6 +50,7 @@
 #include <hsma/pouw.hpp>
 #include <hsma/econ/stake.hpp>
 #include <hsma/sha256.hpp>
+#include <vector>
 #include <cstdint>
 #include <map>
 #include <array>
@@ -163,6 +164,32 @@ inline bool settle_permitted(bool epoch_digest_agrees) noexcept {
 inline std::uint64_t voice_of(const econ::StakeRegistry& reg,
                               std::uint64_t member) noexcept {
     return reg.cluster_capped_weight(member);
+}
+
+// ── P19 (DEF-441): the CONTENT-BEARING CLAIM DECREE (the packet's 5.1,
+// implemented behind --decree-law content; the legacy payload is unchanged)
+//   legacy : [digest(32)][work_id(8)][n(2)][0xC1]                      = 43 bytes
+//   content: legacy || content_id(32)                                   = 75 bytes
+// The fold hashes the FIRST 32 bytes only (the chain tip), so the hash chain
+// and pi_E are identical under both laws; the type byte stays at offset 42.
+inline constexpr std::size_t CLAIM_DECREE_LEGACY_LEN = 43;
+inline constexpr std::size_t CLAIM_DECREE_CONTENT_LEN = 75;
+inline constexpr std::uint8_t CLAIM_DECREE_TYPE = 0xC1;
+inline std::vector<std::uint8_t> claim_decree_extend(const std::vector<std::uint8_t>& legacy,
+                                                     const ContentId& cid) {
+    std::vector<std::uint8_t> out(legacy);
+    out.insert(out.end(), cid.begin(), cid.end());
+    return out;
+}
+// true iff payload is a well-formed CONTENT claim decree (75 bytes, type at 42)
+inline bool claim_decree_content(const std::vector<std::uint8_t>& payload, ContentId& cid_out) {
+    if (payload.size() != CLAIM_DECREE_CONTENT_LEN) return false;
+    if (payload[42] != CLAIM_DECREE_TYPE) return false;
+    for (int k = 0; k < 32; ++k) cid_out[(std::size_t)k] = payload[CLAIM_DECREE_LEGACY_LEN + k];
+    return true;
+}
+inline bool claim_decree_is_legacy(const std::vector<std::uint8_t>& payload) {
+    return payload.size() == CLAIM_DECREE_LEGACY_LEN && payload[42] == CLAIM_DECREE_TYPE;
 }
 
 } // namespace hsma::usefulwork

@@ -34,7 +34,9 @@ import time
 def _git(repo, *args):
     try:
         out = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, timeout=30)
-        return out.stdout.strip()
+        # NEVER .strip(): the porcelain's leading status columns are significant
+        # (a bare strip ate the first line's " M " and named ".github/x" as "github/x")
+        return out.stdout.rstrip("\n")
     except Exception:
         return ""
 
