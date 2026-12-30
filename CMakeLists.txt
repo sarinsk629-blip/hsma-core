@@ -494,11 +494,27 @@ target_include_directories(test_step85 PRIVATE include generated)
 add_test(NAME step85_conformance COMMAND test_step85)
 set_tests_properties(step85_conformance PROPERTIES TIMEOUT 180)
 set_tests_properties(step83_conformance PROPERTIES TIMEOUT 120)
+add_executable(test_step86 conformance/test_step86_authenticated_decree.cpp)
+target_include_directories(test_step86 PRIVATE include generated)
+add_test(NAME step86_conformance COMMAND test_step86)
+set_tests_properties(step86_conformance PROPERTIES TIMEOUT 180)
 
 # ---- P14 (CA-R405): the INDEPENDENT WORKER (the worker/verifier split's
 # computing side; the node verifies its proof without the n^3 recompute)
 add_executable(claim_worker tools/claim_worker.cpp)
 target_include_directories(claim_worker PRIVATE include generated)
+
+# ---- P21 (DEF-448): golden vectors for the independent Python verifier
+add_executable(poseidon_vectors tools/poseidon_vectors.cpp)
+target_include_directories(poseidon_vectors PRIVATE include generated)
+
+# ---- P21 (DEF-450): signs an authenticated decree for the fleet gates
+add_executable(decree_sign tools/decree_sign.cpp)
+target_include_directories(decree_sign PRIVATE include generated)
+
+# ---- P21 (DEF-449): the C++ side of the proof mutation campaign
+add_executable(mutation_driver tools/mutation_driver.cpp)
+target_include_directories(mutation_driver PRIVATE include generated)
 
 # ---- P16: the CONTINUOUS fuzzing harness (clang + libFuzzer only; OFF by
 # default so the standard gate never depends on clang). Build:

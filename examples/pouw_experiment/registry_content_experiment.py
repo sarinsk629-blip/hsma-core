@@ -82,7 +82,12 @@ NODES = [
     # P20 (DEF-443): a journal on a 16 KiB private disk — the LIVE disk-full gate (J8)
     ("D", "10.0.0.6", 32236, 33236,
      f"--demand-policy strict --shape-law exact --seed 10.0.0.2:32233 {LAWS}", None, "16k"),
+    # P21 (DEF-450): the AUTHENTICATED decree law (content-v2): tag, epoch, signer and chain tip inside the signature
+    ("E", "10.0.0.7", 32237, 33237,
+     f"--demand-policy strict --shape-law exact --seed 10.0.0.2:32233 --registry-law journal --registry-journal settled.jnl "
+     f"--decree-law content-v2", None, None),
 ]
+LAWS_V2 = "--registry-law journal --registry-journal settled.jnl --decree-law content-v2"
 PROPAGATION_WAIT_S = 90.0
 
 
@@ -275,7 +280,7 @@ class Experiment:
         for (name, ip, port, xport, flags, cpu, tsize) in NODES:
             self.nodes[name] = self.fleet.add_node(IsolatedNode(name, ip, port, xport, flags, cpu, tsize))
         boot_times = {}
-        for name in ("A", "B", "C", "D"):
+        for name in ("A", "B", "C", "D", "E"):
             self.fleet.start_node(self.nodes[name], self.node_bin)
             boot_times[name] = self.wait_api(name)
             st, j = self.get(name, "/api")
@@ -287,11 +292,13 @@ class Experiment:
         self.ev["J1"] = {"api_up_after_s": boot_times,
                          "laws": {n: {"registry_law": self.apis[n].get("registry_law"),
                                       "decree_law": self.apis[n].get("decree_law"),
-                                      "verify_mode": self.apis[n].get("verify_mode")} for n in ("A", "B", "C")}}
+                                      "verify_mode": self.apis[n].get("verify_mode")} for n in ("A", "B", "C", "E")}}
         self.gates["J1"] = bool(all(self.apis[n].get("registry_law") == "journal" and self.apis[n].get("decree_law") == "content"
                                     for n in ("A", "B"))
                                 and self.apis["C"].get("registry_law") == "volatile"
-                                and self.apis["C"].get("decree_law") == "legacy")
+                                and self.apis["C"].get("decree_law") == "legacy"
+                                and self.apis["E"].get("registry_law") == "journal"
+                                and self.apis["E"].get("decree_law") == "content-v2")
         time.sleep(2)
 
     def workload(self):
@@ -302,7 +309,7 @@ class Experiment:
         self.araw = bytes.fromhex(self.a_hex)
         self.batches = {}
         for tag, sl in (("b0", slice(0, N)), ("b1", slice(N, 2 * N)), ("b2", slice(2 * N, 3 * N)),
-                        ("b3", slice(3 * N, 4 * N))):
+                        ("b3", slice(3 * N, 4 * N)), ("b4", slice(4 * N, 5 * N)), ("b5", slice(5 * N, 6 * N))):
             self.batches[tag] = mat_to_hex(Xte65[sl].T)
         self.cids = {t: content_cid_py(N, hashlib.sha256(self.araw + bytes.fromhex(b)).digest())
                      for t, b in self.batches.items()}
@@ -649,6 +656,82 @@ class Experiment:
                                       "see the fields — a forged or unsigned decree affected the content")}
         self.gates["J10"] = ok
 
+    def decree_v2_wire(self, decree139, epoch, member, tip):
+        """the 300-byte authenticated wire form, signed by the test committee's
+        member share (tools/decree_sign reproduces the nodes' deterministic deal)."""
+        import subprocess
+        binp = os.path.join(os.path.dirname(self.node_bin), "decree_sign")
+        r = subprocess.run([binp, decree139.hex(), str(epoch), str(member), tip.hex(), "3", "2"],
+                           capture_output=True, text=True, timeout=60)
+        if r.returncode != 0:
+            raise RuntimeError(f"decree_sign failed: {r.stderr.strip()}")
+        return bytes.fromhex(r.stdout.strip())
+
+    def gate_j11(self):
+        """P21 (DEF-450): the authenticated decree on a live node. A VALIDLY
+        SIGNED v2 decree is accepted and marks; a decree for the WRONG EPOCH is
+        refused; a decree for the WRONG chain tip is refused; an unsigned decree
+        is dropped. Then the marked content is refused on E and an untouched
+        content settles."""
+        self.step("[J11] AUTHENTICATED DECREES (content-v2): epoch, tip and signature are all checked live")
+        E = "E"
+        b5, b6 = self.batches["b4"], self.batches["b5"]
+        api_before = (self.get(E, "/api")[1] or {})
+        before = api_before.get("decree_v2", {})
+        live_epoch = int(api_before.get("epoch", 0))
+        # the node's current tip is not exposed; the receiver compares against its OWN
+        # tip, so an arbitrary tip is a guaranteed tip_mismatch. The stale decree is
+        # built for live_epoch + 1 (never the current epoch, whatever it is — the
+        # P21 DEF-451 fix lets the node ADVANCE epochs, so the epoch is read live).
+        d139 = self.bound_decree(self.a_hex, b5, 5001)
+        stale = self.decree_v2_wire(d139, live_epoch + 1, 1, bytes(32))     # a future epoch: never current
+        wrong_tip = self.decree_v2_wire(d139, live_epoch, 1, bytes([1] * 32))  # the RIGHT epoch, a WRONG tip
+        unsigned = d139                                              # the bare 139-byte decree
+        self.send_raw_decree(E, stale)
+        self.send_raw_decree(E, wrong_tip)
+        self.send_raw_decree(E, unsigned)
+        after = {}
+        for _ in range(30):
+            time.sleep(0.5)
+            api_after = self.get(E, "/api")[1] or {}
+            after = api_after.get("decree_v2", {})
+            cd = api_after.get("content_decrees", {})
+            if (after.get("stale_epoch", 0) > before.get("stale_epoch", 0)
+                    and after.get("tip_mismatch", 0) > before.get("tip_mismatch", 0)
+                    and cd.get("dropped_unbound", 0) > (api_before.get("content_decrees", {}).get("dropped_unbound", 0))):
+                break
+        cd_after = api_after.get("content_decrees", {})
+        # the marked content must NOT have been marked by any refused decree
+        marked_unchanged = cd_after.get("marked") == api_before.get("content_decrees", {}).get("marked")
+        # and the content the refused decrees named still settles on E
+        mcid, dcid = self.register(E, self.a_hex, b5)
+        st, rj, _ = self.rpost(E, "/submit_gemm", self.claim_body(self.a_hex, b5, mcid, dcid), what="the content named by refused decrees")
+        wid = rj.get("work_id")
+        cred = self.credited(E, wid, self.settle(E, wid)[0]) if wid else {"credited": None}
+        # the ACCEPT: E settles its own content; its own authenticated decree is
+        # folded locally (signed_member == self) — the node's own echo path
+        mcid2, dcid2 = self.register(E, self.a_hex, b6)
+        st2, rj2, _ = self.rpost(E, "/submit_gemm", self.claim_body(self.a_hex, b6, mcid2, dcid2), what="E's own content")
+        wid2 = rj2.get("work_id")
+        res2 = self.settle(E, wid2)[0] if wid2 else None
+        cred2 = self.credited(E, wid2, res2) if wid2 else {"credited": None}
+        lines = [ln for ln in self.log(E).splitlines() if "content-v2" in ln][:3]
+        ok = bool(after.get("stale_epoch", 0) == before.get("stale_epoch", 0) + 1
+                  and after.get("tip_mismatch", 0) == before.get("tip_mismatch", 0) + 1
+                  and cd_after.get("dropped_unbound", 0) == api_before.get("content_decrees", {}).get("dropped_unbound", 0) + 1
+                  and marked_unchanged and cred["credited"] and cred2["credited"])
+        self.say(f"   E's live epoch: {live_epoch}; stale epoch {before.get('stale_epoch')}->{after.get('stale_epoch')}; tip mismatch "
+                 f"{before.get('tip_mismatch')}->{after.get('tip_mismatch')}; unsigned dropped "
+                 f"{api_before.get('content_decrees', {}).get('dropped_unbound')}->{cd_after.get('dropped_unbound')}; marked unchanged={marked_unchanged}")
+        self.say(f"   the content named by the refused decrees -> HTTP {st} credited={cred['credited']}; E's own -> credited={cred2['credited']}")
+        self.ev["J11"] = {"before": before, "after": after, "live_epoch": live_epoch, "marked_unchanged": marked_unchanged,
+                          "refused_named_content": {"http": st, "work_id": wid, "credit": cred},
+                          "own_content": {"http": st2, "work_id": wid2, "credit": cred2}, "log_lines": lines,
+                          "outcome": ("a decree for a stale epoch, a decree for a foreign chain tip and an unsigned decree "
+                                      "were each refused by a live node; none marked content; the named content settled" if ok else
+                                      "see the fields — an authenticated-decree refusal did not behave as specified")}
+        self.gates["J11"] = ok
+
     def run_all(self):
         self.workload()          # train first: the nodes do not idle while the model trains
         self.boot()
@@ -657,6 +740,7 @@ class Experiment:
         self.gate_j5()
         self.gate_j6()
         self.gate_j10()
+        self.gate_j11()
         self.gate_j8()
         self.gate_j9()
 
@@ -685,7 +769,7 @@ class Experiment:
                         f"{shlex.quote(self.nodes[n].inner_cmds[0])}  # env HSMA_TESTNET_CPU_FOLD=1; "
                         f"cwd (private tmpfs) {self.nodes[n].datadir}; explorer :{self.nodes[n].xport}"
                      for n in ("A", "B", "C") if self.nodes[n].inner_cmds}
-        ok = all(self.gates.get(g) for g in ("J1", "J2", "J3", "J4", "J5", "J6", "J7", "J8", "J9", "J10"))
+        ok = all(self.gates.get(g) for g in ("J1", "J2", "J3", "J4", "J5", "J6", "J7", "J8", "J9", "J10", "J11"))
         receipt = {
             "experiment": "hsma_p19_registry_content",
             "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),

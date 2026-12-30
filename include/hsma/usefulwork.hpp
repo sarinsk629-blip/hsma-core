@@ -229,6 +229,66 @@ inline bool claim_decree_is_legacy(const std::vector<std::uint8_t>& payload) {
     return payload.size() == CLAIM_DECREE_LEGACY_LEN && payload[42] == CLAIM_DECREE_TYPE;
 }
 
+// ── P21 (DEF-450): the AUTHENTICATED DECREE (the packet's 5.2, behind
+// --decree-law content-v2). The P20 bound decree (139 B) is internally
+// consistent but its SIGNATURE preimage is the bare decree: no tag, no epoch,
+// no signer, no chain tip. Three consequences the identity audit found (F1,
+// F2, F5): replay protection was a 256-entry FNV FIFO that any peer could
+// flush; a decree was folded into whatever epoch it arrived in; and nothing
+// separated a decree signature from a vote signature except the length.
+// THE LAW: the signed message is
+//   "HSM_CONTENT_DECREE_v2|" (22) || epoch(u32 BE) || member(u64 BE)
+//   || chain_tip(32) || decree(139)                                      = 205 bytes
+// and the wire form is that message || sigma(96) = 301 bytes. The member id, the epoch
+// and the chain tip are INSIDE the signature. A receiver requires:
+//   tag, its own current epoch (a decree is for the epoch it was settled in),
+//   a chain tip equal to its own current accumulator tip, the claim binding
+//   (claim_decree_content) and one pairing against the CLAIMED member's key.
+// A replay of a decree from an earlier epoch or an earlier tip fails the
+// epoch/tip equality; a replay within the same (epoch, tip) is a no-op mark.
+// Replay protection no longer depends on a FIFO.
+inline constexpr char DECREE_V2_TAG[] = "HSM_CONTENT_DECREE_v2|";
+inline constexpr std::size_t DECREE_V2_TAG_LEN = sizeof(DECREE_V2_TAG) - 1;                        // 22 (derived, never typed)
+inline constexpr std::size_t DECREE_V2_PREIMAGE_LEN = DECREE_V2_TAG_LEN + 4 + 8 + 32 + CLAIM_DECREE_CONTENT_LEN;   // 205
+inline constexpr std::size_t DECREE_V2_WIRE_LEN = DECREE_V2_PREIMAGE_LEN + 96;                      // 301
+
+inline std::vector<std::uint8_t> decree_v2_preimage(std::uint32_t epoch, std::uint64_t member,
+                                                    const std::uint8_t chain_tip[32],
+                                                    const std::vector<std::uint8_t>& decree139) {
+    std::vector<std::uint8_t> b;
+    b.reserve(DECREE_V2_PREIMAGE_LEN);
+    b.insert(b.end(), DECREE_V2_TAG, DECREE_V2_TAG + DECREE_V2_TAG_LEN);
+    for (int i = 3; i >= 0; --i) b.push_back((std::uint8_t)(epoch >> (8 * i)));
+    for (int i = 7; i >= 0; --i) b.push_back((std::uint8_t)(member >> (8 * i)));
+    b.insert(b.end(), chain_tip, chain_tip + 32);
+    b.insert(b.end(), decree139.begin(), decree139.end());
+    return b;
+}
+
+struct DecreeV2 {
+    std::uint32_t epoch{};
+    std::uint64_t member{};
+    std::uint8_t chain_tip[32]{};
+    std::vector<std::uint8_t> decree;       // the 139-byte bound decree
+    std::uint8_t sigma[96]{};               // the BLS partial (x || y, each 6 limbs BE)
+    std::vector<std::uint8_t> preimage;     // the 204 signed bytes
+    bool ok{false};
+};
+// parse the 300-byte wire form (no cryptography here; the caller verifies)
+inline DecreeV2 decree_v2_parse(const std::uint8_t* p, std::size_t len) {
+    DecreeV2 d{};
+    if (len != DECREE_V2_WIRE_LEN) return d;
+    for (std::size_t i = 0; i < DECREE_V2_TAG_LEN; ++i) if (p[i] != (std::uint8_t)DECREE_V2_TAG[i]) return d;
+    for (int i = 0; i < 4; ++i) d.epoch = (d.epoch << 8) | p[DECREE_V2_TAG_LEN + i];
+    for (int i = 0; i < 8; ++i) d.member = (d.member << 8) | p[DECREE_V2_TAG_LEN + 4 + i];
+    std::memcpy(d.chain_tip, p + DECREE_V2_TAG_LEN + 12, 32);
+    d.decree.assign(p + DECREE_V2_TAG_LEN + 44, p + DECREE_V2_TAG_LEN + 44 + CLAIM_DECREE_CONTENT_LEN);
+    std::memcpy(d.sigma, p + DECREE_V2_PREIMAGE_LEN, 96);
+    d.preimage.assign(p, p + DECREE_V2_PREIMAGE_LEN);
+    d.ok = true;
+    return d;
+}
+
 
 // P20 (DEF-444): THE DECREE-DIGEST MAP. A claim decree's first 32 bytes are a
 // SHA-256 digest, uniform over 2^256; the field modulus p is a 255-bit prime,
@@ -256,7 +316,7 @@ inline fp::fe decree_digest_to_field(const std::uint8_t* p32) noexcept {
         digest::sha256(msg, sizeof(msg), dig);
         for (int i = 0; i < 32; ++i) b[i] = std::byte(dig[i]);
         const auto c = fp::fe_from_le_bytes(b);
-        if (c.ok) return c.value;                      // expected after ~1.33 tries
+        if (c.ok) return c.value;                      // expected after 4 tries (p/2^256 = 0.25 accept per hash)
     }
 }
 } // namespace hsma::usefulwork

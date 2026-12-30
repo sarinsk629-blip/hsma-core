@@ -57,6 +57,7 @@ using hsma::explorer::WorkStatus;
 using hsma::explorer::WorkItem;
 using hsma::explorer::g_work_queue;
 using hsma::explorer::g_work_done;
+static constexpr std::size_t WORK_DONE_KEEP = 256;   // DEF-453: the bounded /result window
 using hsma::explorer::g_next_work_id;
 using hsma::explorer::g_work_mutex;
 
@@ -216,7 +217,7 @@ static void content_remember(const std::vector<std::uint8_t>& pl) {
     if (g_recent_content_decrees.size() > RECENT_CONTENT_DECREES) g_recent_content_decrees.pop_front();
 }
 static void content_store_and_forward(int fd) {
-    if (explorer::g_decree_law != "content" || fd < 0) return;
+    if ((explorer::g_decree_law != "content" && explorer::g_decree_law != "content-v2") || fd < 0) return;
     unsigned sent = 0;
     for (const auto& pl : g_recent_content_decrees) {
         p2p::Message dm{};
@@ -729,15 +730,33 @@ static void chain_push(const fp::fe& v) {
 }
 
 // handle an incoming decree entry: add it to the current epoch
-// P2-08: DEFECT-168 fix - seen-message fingerprints (FNV-1a, FIFO cap 256).
+// P2-08: DEFECT-168 fix - seen-message fingerprints (cap 256).
+// P21 (DEF-450, closing identity-audit F1): the P20 dedup had two weaknesses.
+//   (a) the fingerprint was recorded BEFORE validation, so 256 junk messages
+//       flushed every honest fingerprint and a replayed signed decree folded
+//       again; now a fingerprint is recorded only when the decree is ACCEPTED
+//       (seen_check / seen_record are separate calls).
+//   (b) the fingerprint was a 64-bit FNV-1a value (trivially collidable by a
+//       peer choosing payloads); now it is SHA-256 over the payload.
 // Safe failure direction: a false positive only skips a re-gossip/fold.
-static std::vector<std::uint64_t> seen_fps;
-static bool seen_or_add(const std::vector<std::uint8_t>& p) {
-    std::uint64_t h = 1469598103934665603ull;
-    for (std::uint8_t b : p) { h ^= b; h *= 1099511628211ull; }
-    for (std::uint64_t f : seen_fps) if (f == h) return true;
-    seen_fps.push_back(h);
+static std::vector<std::array<std::uint8_t, 32>> seen_fps;
+static std::array<std::uint8_t, 32> seen_fp_of(const std::vector<std::uint8_t>& p) {
+    std::array<std::uint8_t, 32> h{};
+    digest::sha256(p.data(), p.size(), h.data());
+    return h;
+}
+static bool seen_check(const std::vector<std::uint8_t>& p) {
+    const auto h = seen_fp_of(p);
+    for (const auto& f : seen_fps) if (f == h) return true;
+    return false;
+}
+static void seen_record(const std::vector<std::uint8_t>& p) {
+    seen_fps.push_back(seen_fp_of(p));
     if (seen_fps.size() > 256) seen_fps.erase(seen_fps.begin());
+}
+[[maybe_unused]] static bool seen_or_add(const std::vector<std::uint8_t>& p) {
+    if (seen_check(p)) return true;
+    seen_record(p);
     return false;
 }
 
@@ -796,7 +815,7 @@ static bool handle_decree(const std::vector<std::uint8_t>& payload, bool from_wi
     auto decree_t0 = std::chrono::steady_clock::now();
     // P2-08: DEFECT-170 - a re-received decree would DOUBLE-FOLD into the
     // accumulator. Fingerprint dedup, safe direction.
-    if (seen_or_add(payload)) { std::printf("[decree] duplicate entry - skipped\n"); return false; }
+    if (seen_check(payload)) { std::printf("[decree] duplicate entry - skipped\n"); return false; }
     if (payload.size() < 32) return false;
     // P20 (DEF-445): a CLAIM decree under the content law must be BOUND before it
     // is folded: its digest must cover its own content fields (ic, result digest,
@@ -805,7 +824,7 @@ static bool handle_decree(const std::vector<std::uint8_t>& payload, bool from_wi
     usefulwork::ContentId rcid{};
     std::uint64_t rmark_member = 0;
     bool is_bound_claim = false;
-    if (from_wire && explorer::g_decree_law == "content" && payload.size() >= 43 && payload[42] == usefulwork::CLAIM_DECREE_TYPE) {
+    if (from_wire && (explorer::g_decree_law == "content" || explorer::g_decree_law == "content-v2") && payload.size() >= 43 && payload[42] == usefulwork::CLAIM_DECREE_TYPE) {
         ++explorer::g_content_decrees_received;
         std::array<std::uint8_t, 32> ric{}; std::uint64_t rwid = 0; unsigned rn = 0;
         if (!usefulwork::claim_decree_content(payload, rcid, &ric, &rwid, &rn)) {
@@ -819,12 +838,15 @@ static bool handle_decree(const std::vector<std::uint8_t>& payload, bool from_wi
         // claimed member's key); without one, the transport's verified identity
         // (DEF-395) is the fallback. An UNATTRIBUTED claim decree is dropped
         // whole — never folded, never marked: an unknown sender can neither
-        // refuse content here nor add to this node's accumulator.
-        rmark_member = signed_member ? signed_member
-                      : ((fd >= 0 && g_fd_member.count(fd)) ? g_fd_member[fd] : 0);
+        // P21 (DEF-450, closing identity-audit F3): a mark rests on a SIGNATURE, never
+        // on the transport connection. The P20 fallback attributed an UNSIGNED 139-B
+        // decree to whichever member the peer's socket had once voted as; that let a
+        // peer suppress legitimate content without signing anything. Under the content
+        // laws an unsigned decree is unattributed and dropped.
+        rmark_member = signed_member;
         if (rmark_member == 0) {
             ++explorer::g_content_decrees_unattributed;
-            std::printf("[decree] bound content decree DROPPED: the sender has no verified member identity\n");
+            std::printf("[decree] bound content decree DROPPED: unsigned (no verified signer)\n");
             return false;
         }
     }
@@ -915,8 +937,13 @@ static bool handle_decree(const std::vector<std::uint8_t>& payload, bool from_wi
     ++g_acc.count;
     
     std::printf("[fold] decree %u/%u folded, SAT\n", decree_count, g_k_entries);
-    return true;
-    
+    seen_record(payload);   // DEF-450: recorded only on the ACCEPTED path
+    // (P21, DEF-451: the P20 refactor left a `return true;` HERE, which made
+    // the whole epoch-completion block below unreachable — current_epoch never
+    // advanced past 0, the per-epoch registries never reset, π_E was never
+    // produced from decree progress. Found by the P21 settlement audit; the
+    // P20 fleet never reached g_k_entries decrees, so no test saw it.)
+
     // when the epoch is full, produce the π_E
     if (decree_count >= g_k_entries) {
         std::printf("[pi_E] epoch %u complete — producing π_E...\n", current_epoch);
@@ -968,6 +995,7 @@ static bool handle_decree(const std::vector<std::uint8_t>& payload, bool from_wi
         reset_epoch_ceremony();   // DEF-398: the ceremony is PER-EPOCH
         rotate_dkg();             // s4: the committee re-dealt from the NEW chain tip
     }
+    return true;
 }
 
 int main(int argc, char* argv[]) {
@@ -1074,7 +1102,7 @@ int main(int argc, char* argv[]) {
             // P19 (DEF-441): content = claim decrees carry the content id
             // (peers mark it settled-elsewhere); legacy = the 43-byte payload
             explorer::g_decree_law = argv[i + 1];
-            if (explorer::g_decree_law != "content" && explorer::g_decree_law != "legacy") {
+            if (explorer::g_decree_law != "content" && explorer::g_decree_law != "legacy" && explorer::g_decree_law != "content-v2") {
                 std::printf("[boot] --decree-law must be legacy|content (got %s)\n", argv[i + 1]);
                 return 2;
             }
@@ -2141,6 +2169,7 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                 // peers its content is settled: a local disk fault on one node must never
                                 // burn the content fleet-wide. The retry settles and folds normally.
                                 if (!journal_refused_l) {
+                                const fp::fe dprev_for_decree = digest_chain_fe.back();   // DEF-450: the tip BEFORE this decree folds
                                 std::vector<std::uint8_t> claim_id(32);
                                 {   std::vector<std::uint8_t> mat;
                                     auto put64 = [&](std::uint64_t v){ for (int b=0;b<8;++b) mat.push_back((std::uint8_t)(v >> (8*b))); };
@@ -2167,14 +2196,30 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                 std::printf("[claim] work_id %llu (n=%u) folded into the accumulator as a claim-decree\n",
                                     (unsigned long long)w.id, w.n);
                                 g_epoch_claims.push_back(pl);   // s2: the audit pool
-                                // P19 (DEF-441): under --decree-law content the claim
-                                // decree ALSO rides the wire to every peer as a
-                                // DECREE_ENTRY — the proven receive path folds it and
-                                // marks the content settled-on-a-peer (409 locally).
-                                // The legacy law transmits nothing (CA-R398: the default
-                                // is unchanged); a legacy RECEIVER folds the first 32
-                                // bytes and does not mark (mixed fleets are not protected).
-                                if (explorer::g_decree_law == "content") {
+                                if (explorer::g_decree_law == "content-v2") {
+                                    // P21 (DEF-450): the AUTHENTICATED decree. The signed preimage carries
+                                    // the tag, the epoch, the signer and the chain tip BEFORE this decree
+                                    // was folded (the receiver compares it to its own current tip).
+                                    std::uint8_t tip_le[32];
+                                    {   const auto c = fp::fe_to_canonical(dprev_for_decree);
+                                        std::memcpy(tip_le, c.l.data(), 32); }
+                                    const auto pre = usefulwork::decree_v2_preimage(current_epoch, (std::uint64_t)g_self_member, tip_le, pl);
+                                    std::vector<std::uint8_t> wire = pre;
+                                    const auto sig = msscvote::sign_vote(g_own_share, pre);
+                                    std::uint64_t ax[6], ay[6];
+                                    if (threshold::g1::to_affine(sig, ax, ay)) {
+                                        for (int i = 0; i < 6; ++i) for (int b = 7; b >= 0; --b) wire.push_back((std::uint8_t)((ax[i] >> (8 * b)) & 0xFF));
+                                        for (int i = 0; i < 6; ++i) for (int b = 7; b >= 0; --b) wire.push_back((std::uint8_t)((ay[i] >> (8 * b)) & 0xFF));
+                                        p2p::Message dm{};
+                                        dm.type = p2p::DECREE_ENTRY;
+                                        dm.payload = wire;
+                                        unsigned sent = 0;
+                                        for (int fd : peer_fds) if (p2p::send_message(fd, dm)) ++sent;
+                                        std::printf("[decree] authenticated decree (%zu B, content-v2) sent to %u/%zu peers\n",
+                                            wire.size(), sent, peer_fds.size());
+                                        content_remember(wire);
+                                    }
+                                } else if (explorer::g_decree_law == "content") {
                                     // the SIGNED wire form: bound decree || sig(96) || member(8 BE)
                                     std::vector<std::uint8_t> wire = pl;
                                     const auto sig = msscvote::sign_vote(g_own_share, pl);
@@ -2197,6 +2242,13 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                             }
                         }
                         g_work_done[w.id] = w;
+                        // P21 (DEF-453): g_work_done is BOUNDED. Each entry carries the full
+                        // A, B and C matrices (~6 MB at n = 256) and the P20 map never
+                        // evicted: a long-running node grew without limit. The most recent
+                        // WORK_DONE_KEEP completed claims stay reachable for /result and the
+                        // verifier audit; older ones are released (their credit, content
+                        // mark and chain commit are already durable in the journal).
+                        while (g_work_done.size() > WORK_DONE_KEEP) g_work_done.erase(g_work_done.begin());
                         g_work_queue.erase(std::remove_if(g_work_queue.begin(),
                             g_work_queue.end(),
                             [&w](const WorkItem& item) { return item.id == w.id; }),
@@ -3069,7 +3121,46 @@ else if (hdr_v2_ok)
                         // member's key. A bad signature drops the whole decree.
                         std::vector<std::uint8_t> inner = msg.payload;
                         std::uint64_t signed_member = 0;
-                        if (explorer::g_decree_law == "content" && msg.payload.size() == 243 && msg.payload[42] == usefulwork::CLAIM_DECREE_TYPE) {
+                        // P21 (DEF-450): the AUTHENTICATED decree (content-v2). The signed
+                        // 204-byte preimage carries the tag, the epoch, the signer and the
+                        // chain tip; the receiver checks ALL of them before the pairing, so a
+                        // replay from another epoch or tip, a cross-role signature and an
+                        // unsigned decree are all refused by construction (the FIFO is no
+                        // longer the replay defence). An unsigned decree under content-v2
+                        // is never attributed (the P20 transport-identity fallback is
+                        // closed: a mark must rest on a signature).
+                        if (explorer::g_decree_law == "content-v2") {
+                            if (msg.payload.size() == usefulwork::DECREE_V2_WIRE_LEN) {
+                                const auto dv = usefulwork::decree_v2_parse(msg.payload.data(), msg.payload.size());
+                                bool ok = dv.ok;
+                                if (ok && dv.epoch != current_epoch) { ok = false; ++explorer::g_decree_v2_stale; }
+                                if (ok) {
+                                    // the tip: the receiver's OWN current accumulator tip, canonical LE
+                                    const auto mine = fp::fe_to_canonical(digest_chain_fe.back());
+                                    if (std::memcmp(mine.l.data(), dv.chain_tip, 32) != 0) { ok = false; ++explorer::g_decree_v2_tip_mismatch; }
+                                }
+                                if (ok) {
+                                    std::uint64_t ax[6], ay[6];
+                                    for (int k = 0; k < 6; ++k) { ax[k] = 0; ay[k] = 0;
+                                        for (int b = 0; b < 8; ++b) { ax[k] = (ax[k] << 8) | dv.sigma[k * 8 + b]; ay[k] = (ay[k] << 8) | dv.sigma[48 + k * 8 + b]; } }
+                                    const threshold::g2::G2Pt* Y = nullptr;
+                                    for (const auto& [jid, Yj] : g_members) if (jid == dv.member) { Y = &Yj; break; }
+                                    const auto sigma = threshold::g1::from_affine(ax, ay);
+                                    if (Y && msscvote::verify_vote_member(sigma, dv.preimage, *Y)) {
+                                        signed_member = dv.member;
+                                        inner = dv.decree;
+                                        ++explorer::g_decree_v2_accepted;
+                                    } else { ok = false; ++explorer::g_content_decrees_badsig; }
+                                }
+                                if (!ok) { inner.clear(); std::printf("[decree] content-v2 decree REJECTED (tag/epoch/tip/signature)\n"); }
+                            } else {
+                                // not a v2 wire form: under content-v2 ONLY the authenticated
+                                // form is processed. Legacy 43/139/243-byte decrees are dropped
+                                // (never folded, never marked, never re-gossiped).
+                                ++explorer::g_content_decrees_dropped;
+                                inner.clear();
+                            }
+                        } else if (explorer::g_decree_law == "content" && msg.payload.size() == 243 && msg.payload[42] == usefulwork::CLAIM_DECREE_TYPE) {
                             const std::uint8_t* p = msg.payload.data();
                             std::uint64_t ax[6], ay[6], mem = 0;
                             for (int i = 0; i < 6; ++i) { ax[i] = 0; ay[i] = 0;

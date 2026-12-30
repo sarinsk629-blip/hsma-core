@@ -322,6 +322,8 @@ struct RemoteMark { std::uint64_t member{}; std::uint64_t epoch{}; std::array<st
 inline std::map<usefulwork::ContentId, RemoteMark> g_content_remote_attr;
 inline std::uint64_t g_content_decrees_received = 0, g_content_decrees_bound = 0, g_content_decrees_unattributed = 0;
 inline std::uint64_t g_content_decrees_dropped = 0, g_content_conflicts = 0, g_content_forwarded = 0, g_content_decrees_badsig = 0;
+// P21 (DEF-450): the authenticated-decree (content-v2) refusal counters
+inline std::uint64_t g_decree_v2_stale = 0, g_decree_v2_tip_mismatch = 0, g_decree_v2_accepted = 0;
 
 inline const char* journal_status_name(JournalStatus st) {
     switch (st) {
@@ -410,6 +412,32 @@ inline std::FILE* open_append_private(const std::string& path, bool* created) {
 // be opened/created — the caller must refuse to boot. An incomplete tail
 // record (a torn write) is dropped and the file truncated to the last
 // complete record, loudly.
+// P21 (DEF-452, snapshot audit F2): is this file a COMPLETE, hash-valid snapshot
+// generation? A sidecar is only trusted if it parses as exactly one JREC_SNAPSHOT
+// record whose chain hash (from the zero tip) matches. A torn .tmp beside a good
+// .prev must never win the recovery.
+inline bool journal_file_is_valid_snapshot(const std::string& path) {
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return false;
+    std::vector<std::uint8_t> buf;
+    {   std::uint8_t tmp[65536]; std::size_t r;
+        while ((r = std::fread(tmp, 1, sizeof(tmp), f)) > 0) buf.insert(buf.end(), tmp, tmp + r); }
+    std::fclose(f);
+    if (buf.size() < 7 + 32) return false;
+    if (buf[0] != JREC_SNAPSHOT || buf[1] != 0xFF || buf[2] != 0xFF) return false;
+    const std::uint32_t len = (std::uint32_t)buf[3] | ((std::uint32_t)buf[4] << 8) |
+                              ((std::uint32_t)buf[5] << 16) | ((std::uint32_t)buf[6] << 24);
+    if (buf.size() != 7 + (std::size_t)len + 32) return false;      // exactly one record, nothing else
+    std::vector<std::uint8_t> cat;
+    registry_journal_detail::put32(cat, std::array<std::uint8_t, 32>{});
+    cat.push_back(JREC_SNAPSHOT); cat.push_back(0xFF); cat.push_back(0xFF);
+    for (int k = 0; k < 4; ++k) cat.push_back((std::uint8_t)(len >> (8 * k)));
+    cat.insert(cat.end(), buf.begin() + 7, buf.begin() + 7 + (std::size_t)len);
+    std::array<std::uint8_t, 32> h{}, stored{};
+    digest::sha256(cat.data(), cat.size(), h.data());
+    std::memcpy(stored.data(), buf.data() + 7 + len, 32);
+    return h == stored;
+}
 inline bool registry_journal_open(std::string path, std::string* why = nullptr) {   // BY VALUE: the caller may pass the global itself
     std::lock_guard<std::mutex> lk(g_journal_mutex);
     if (g_registry_journal) { std::fclose(g_registry_journal); g_registry_journal = nullptr; }
@@ -435,10 +463,19 @@ inline bool registry_journal_open(std::string path, std::string* why = nullptr) 
         // forget every settlement). .tmp first (the newer state), then .prev.
         const std::string tmp = path + ".tmp", prev = path + ".prev";
         struct stat cst{};
-        if (::stat(tmp.c_str(), &cst) == 0 && cst.st_size > 0 && ::rename(tmp.c_str(), path.c_str()) == 0)
-            std::fprintf(stderr, "[registry] journal was missing: recovered the pending snapshot (.tmp)\n");
-        else if (::stat(prev.c_str(), &cst) == 0 && ::rename(prev.c_str(), path.c_str()) == 0)
-            std::fprintf(stderr, "[registry] journal was missing: recovered the previous generation (.prev)\n");
+        // the pending snapshot is trusted ONLY if it is a complete, hash-valid
+        // generation; otherwise the previous generation is recovered instead
+        // (snapshot audit F2: a torn .tmp used to win and boot with an empty registry)
+        if (::stat(tmp.c_str(), &cst) == 0 && journal_file_is_valid_snapshot(tmp) && ::rename(tmp.c_str(), path.c_str()) == 0)
+            std::fprintf(stderr, "[registry] journal was missing: recovered the pending snapshot (.tmp, verified)\n");
+        else {
+            if (::stat(tmp.c_str(), &cst) == 0) {
+                ::rename(tmp.c_str(), (tmp + ".torn").c_str());
+                std::fprintf(stderr, "[registry] a TORN pending snapshot (.tmp) was set aside as .tmp.torn\n");
+            }
+            if (::stat(prev.c_str(), &cst) == 0 && ::rename(prev.c_str(), path.c_str()) == 0)
+                std::fprintf(stderr, "[registry] journal was missing: recovered the previous generation (.prev)\n");
+        }
         f = std::fopen(path.c_str(), "rb");
     }
     if (!f) {   // no journal yet: start one (and KEEP the handle for appends)
@@ -606,7 +643,12 @@ inline JournalStatus registry_journal_append(std::uint8_t type, const std::vecto
     int err = 0;
     if (std::fwrite(rec.data(), 1, rec.size(), g_registry_journal) != rec.size()) { st = JournalStatus::WriteFailed; err = errno ? errno : EIO; }
     else if (std::fflush(g_registry_journal) != 0) { st = JournalStatus::FlushFailed; err = errno ? errno : EIO; }
-    else if (::fsync(::fileno(g_registry_journal)) != 0) { st = JournalStatus::SyncFailed; err = errno ? errno : EIO; }
+    else {   // P21 (DEF-452): fsync with EINTR retry — an interrupted fsync must not be read as failure
+        while (::fsync(::fileno(g_registry_journal)) != 0) {
+            if (errno == EINTR) continue;
+            st = JournalStatus::SyncFailed; err = errno; break;
+        }
+    }
     if (st != JournalStatus::Ok) {
         g_journal_poisoned = true;
         ++g_journal_failed_appends;
@@ -714,28 +756,76 @@ inline bool registry_journal_snapshot(std::string* why = nullptr) {
     const std::string tmp = g_registry_journal_path + ".tmp";
     const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
     if (fd < 0) { if (why) *why = std::string("cannot create snapshot: ") + std::strerror(errno); return false; }
-    bool wok = ::write(fd, out.data(), out.size()) == (ssize_t)out.size();
-    if (wok) wok = ::fsync(fd) == 0;
-    ::close(fd);
+    // P21 (DEF-452, the snapshot durability law): every step below CHECKS its
+    // result and reports the failure; nothing is ignored. A short write is
+    // retried until the whole buffer is durable; fsync, link, rename and the
+    // directory fsync are all checked; a reopen failure POISONS the journal
+    // (the P20 code nulled the handle and silently credited memory-only).
+    bool wok = true;
+    {   // the complete write loop (write() may write fewer bytes than asked)
+        std::size_t off = 0;
+        while (off < out.size()) {
+            const ssize_t w = ::write(fd, out.data() + off, out.size() - off);
+            if (w < 0) {
+                if (errno == EINTR) continue;
+                wok = false; break;
+            }
+            off += (std::size_t)w;
+        }
+    }
+    if (wok) {
+        // fsync with EINTR retry
+        while (::fsync(fd) != 0) { if (errno != EINTR) { wok = false; break; } }
+    }
+    if (::close(fd) != 0 && wok) wok = false;
     if (!wok) { ::unlink(tmp.c_str()); if (why) *why = "snapshot write/sync failed"; return false; }
     // ONE atomic replace: rename(tmp, journal) is atomic on POSIX; the old generation is
     // kept as .prev through a hard link made BEFORE the replace (never a two-rename window)
     const std::string prev = g_registry_journal_path + ".prev";
     ::unlink(prev.c_str());
-    (void)::link(g_registry_journal_path.c_str(), prev.c_str());
-    if (::rename(tmp.c_str(), g_registry_journal_path.c_str()) != 0) {
+    while (::link(g_registry_journal_path.c_str(), prev.c_str()) != 0) {
+        if (errno == EINTR) continue;
+        if (why) *why = std::string("cannot preserve the previous generation: ") + std::strerror(errno);
+        ::unlink(tmp.c_str());
+        return false;
+    }
+    while (::rename(tmp.c_str(), g_registry_journal_path.c_str()) != 0) {
+        if (errno == EINTR) continue;
         if (why) *why = std::string("cannot install the snapshot: ") + std::strerror(errno);
         ::unlink(tmp.c_str());
         return false;
     }
-    {   // the directory entry must be durable too
-        const std::string dir = g_registry_journal_path.substr(0, g_registry_journal_path.find_last_of('/'));
-        const int dfd = ::open(dir.empty() ? "." : dir.c_str(), O_RDONLY | O_DIRECTORY);
-        if (dfd >= 0) { (void)::fsync(dfd); ::close(dfd); }
+    {   // the directory entry must be durable too (CHECKED: an ignored failure here
+        // leaves the rename un-durable — a crash could resurrect the old generation)
+        // the directory of the journal: a path with no slash lives in "." (the P20
+        // derivation returned the WHOLE path for "settled_registry.jnl", so the
+        // directory fsync silently never ran on the default path — snapshot audit F1)
+        const std::string dir = g_registry_journal_path.find_last_of('/') == std::string::npos
+                              ? std::string(".") : g_registry_journal_path.substr(0, g_registry_journal_path.find_last_of('/'));
+        const int dfd = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY);
+        if (dfd < 0) {
+            if (why) *why = std::string("cannot open the journal directory: ") + std::strerror(errno);
+            g_journal_poisoned = true; g_journal_error = "snapshot directory fsync failed (open)";
+            return false;
+        }
+        bool dok = true;
+        while (::fsync(dfd) != 0) { if (errno != EINTR) { dok = false; break; } }
+        if (::close(dfd) != 0 && dok) dok = false;
+        if (!dok) {
+            if (why) *why = "the snapshot rename is not durable (directory fsync failed)";
+            g_journal_poisoned = true; g_journal_error = "snapshot directory fsync failed";
+            return false;
+        }
     }
     std::fclose(g_registry_journal);
     g_registry_journal = registry_journal_detail::open_append_private(g_registry_journal_path, nullptr);
-    if (!g_registry_journal) { if (why) *why = "cannot reopen the snapshot"; return false; }
+    if (!g_registry_journal) {
+        // the snapshot IS installed and durable, but this process can no longer append:
+        // poison so every later settlement is REFUSED until restart (never memory-only credit)
+        if (why) *why = "cannot reopen the snapshot";
+        g_journal_poisoned = true; g_journal_error = "cannot reopen the snapshot after compaction";
+        return false;
+    }
     g_journal_chain = h;
     g_journal_bytes = out.size();
     g_journal_records = 1;
@@ -847,7 +937,8 @@ inline std::string build_json(const NodeState& ns) noexcept {
         "  \"shape_law\": \"%s\",\n"
         "  \"verify_mode\": \"%s\", \"challenge_law\": \"%s\",\n"
         "  \"registry_law\": \"%s\", \"decree_law\": \"%s\",\n"
-        "  \"content_decrees\": {\"received\": %llu, \"bound\": %llu, \"marked\": %llu, \"unattributed\": %llu, \"dropped_unbound\": %llu, \"bad_signature\": %llu, \"conflicts\": %llu, \"forwarded_on_connect\": %llu, \"law\": \"DEF-445\"},\n"
+        "  \"content_decrees\": {\"received\": %llu, \"bound\": %llu, \"marked\": %llu, \"unattributed\": %llu, \"dropped_unbound\": %llu, \"bad_signature\": %llu, \"conflicts\": %llu, \"forwarded_on_connect\": %llu, \"law\": \"DEF-445/450\"},\n"
+        "  \"decree_v2\": {\"accepted\": %llu, \"stale_epoch\": %llu, \"tip_mismatch\": %llu},\n"
         "  \"registry_journal\": {\"records\": %llu, \"torn_tail_dropped\": %llu, \"content_marked_remote\": %llu, \"law\": \"DEF-440/DEF-441/DEF-443\", "
         "\"poisoned\": %s, \"error\": \"%s\", \"failed_appends\": %llu, \"settlements_refused\": %llu, \"snapshots\": %llu, \"bytes\": %llu, \"snapshot_records\": %llu},\n"
         "  \"chain_bounds\": {\"cap\": %llu, \"quota_epoch\": %llu, \"retention_epochs\": %llu, \"law\": \"DEF-430\"},\n"
@@ -863,7 +954,7 @@ inline std::string build_json(const NodeState& ns) noexcept {
         g_demand_policy.c_str(), g_shape_law.c_str(), g_verify_mode.c_str(), pouw::g_challenge_law, g_registry_law.c_str(), g_decree_law.c_str(),
         (unsigned long long)g_content_decrees_received, (unsigned long long)g_content_decrees_bound, (unsigned long long)g_content_remote_marked,
         (unsigned long long)g_content_decrees_unattributed, (unsigned long long)g_content_decrees_dropped, (unsigned long long)g_content_decrees_badsig,
-        (unsigned long long)g_content_conflicts, (unsigned long long)g_content_forwarded, (unsigned long long)g_journal_records, (unsigned long long)g_journal_torn_tail, (unsigned long long)g_content_remote_marked,
+        (unsigned long long)g_content_conflicts, (unsigned long long)g_content_forwarded, (unsigned long long)g_decree_v2_accepted, (unsigned long long)g_decree_v2_stale, (unsigned long long)g_decree_v2_tip_mismatch, (unsigned long long)g_journal_records, (unsigned long long)g_journal_torn_tail, (unsigned long long)g_content_remote_marked,
         g_journal_poisoned ? "true" : "false", g_journal_error.c_str(), (unsigned long long)g_journal_failed_appends,
         (unsigned long long)g_journal_settle_refused, (unsigned long long)g_journal_snapshots, (unsigned long long)g_journal_bytes,
         (unsigned long long)g_registry_snapshot_records,         (unsigned long long)g_chain_cap,
