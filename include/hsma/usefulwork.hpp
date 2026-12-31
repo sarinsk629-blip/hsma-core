@@ -61,7 +61,13 @@ namespace hsma::usefulwork {
 // the fleet band, stated ONCE (mirrors explorer's work-API law: n in [1,256],
 // claims record only n > 64)
 inline constexpr unsigned CLAIM_N_MIN = 65;    // smallest claimable rung
-inline constexpr unsigned CLAIM_N_MAX = 256;   // the work-API ceiling
+inline constexpr unsigned CLAIM_N_MAX = 256;   // the work-API ceiling (the DEFAULT; --claim-n-max raises it, P23 DEF-464)
+// P23 (DEF-464): the ceiling at run time. The 256 was TIER2_RUNG — a rung chosen
+// for the node's OWN recompute budget (one 256^3 field GEMM = 629 ms on the P13
+// host), not a limit of the proof system. A verifier that checks a sum-check
+// instead of recomputing is not bound by it. Default 256 (bit-identical, CA-R398).
+inline unsigned g_claim_n_max_runtime = CLAIM_N_MAX;
+inline bool in_claim_band(unsigned n) noexcept { return n > 64 && n <= g_claim_n_max_runtime; }
 
 // (a) the credit law — the PRIMITIVE, epoch-scoped form (what test_step72
 // pins): one work id settles once per epoch, zero for failed/forged claims
@@ -73,7 +79,7 @@ inline std::uint64_t settle_claim(std::map<std::uint64_t, std::uint64_t>& settle
                                   unsigned n,
                                   std::size_t a_n, std::size_t b_n, std::size_t c_n) noexcept {
     if (!proof_verified) return 0;
-    if (n <= 64 || n > CLAIM_N_MAX) return 0;          // outside the claim band
+    if (!in_claim_band(n)) return 0;                  // outside the claim band
     if (settled.count(work_id)) return 0;              // once-only law
     const std::uint64_t w = pouw::weight_checked(n, n, n, a_n, b_n, c_n, 1);
     if (w == 0) return 0;                              // the shape law refused
@@ -123,7 +129,7 @@ inline std::uint64_t settle_claim(std::map<std::uint64_t, std::uint64_t>& settle
     // P20 (DEF-444): register_state=false computes the credit without writing
     // (the journal law commits the memory state only after its durable record)
     if (!proof_verified) return 0;
-    if (n <= 64 || n > CLAIM_N_MAX) return 0;          // outside the claim band
+    if (!in_claim_band(n)) return 0;                  // outside the claim band
     const ContentId cid = content_identity(n, ic);
     if (content_settled.count(cid)) return 0;          // (e): the content settles ONCE
     if (settled.count(work_id)) return 0;              // (a): the work id settles once per epoch

@@ -115,7 +115,10 @@ inline ParseResult parse_gemm_proof_v2(const std::uint8_t* data, std::size_t len
         out.error = "truncated dims"; return out;
     }
     // overflow-safe shape pre-check (the same law pouw::shape_ok enforces;
-    // checked HERE so the vector sizes below are provably sane before alloc)
+    // checked HERE so the vector sizes below are provably sane before alloc).
+    // 2^28 elements = 8 GiB of one matrix in field form: a memory bound on a
+    // hostile-declared shape, not a protocol limit (n = 16,384 is 2^28). The
+    // 10,000 x 10,000 target is 10^8 elements < 2^27, inside this bound.
     if (rows == 0 || cols == 0 || inner == 0 ||
         (std::uint64_t)rows * inner > (std::uint64_t)1 << 28 ||
         (std::uint64_t)inner * cols > (std::uint64_t)1 << 28 ||
@@ -151,7 +154,7 @@ inline ParseResult parse_gemm_proof_v2(const std::uint8_t* data, std::size_t len
         if (tnv != expect_nv) {
             out.error = "transcript rounds inconsistent with the declared shape (DEF-432)"; return out;
         }
-        if (expect_nv > 24u) { out.error = "implausible transcript depth (DEF-432)"; return out; }
+        if (expect_nv > pouw::g_max_sumcheck_vars) { out.error = "implausible transcript depth (DEF-432)"; return out; }
         // the length bound BEFORE the T vectors allocate: with tnv pinned,
         // onv can add at most 4*tnv*32 bytes; a blob outside this window is
         // refuse-without-allocate

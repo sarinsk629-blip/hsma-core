@@ -512,3 +512,25 @@ script against the P22 binary.
 
 The soundness bound in `docs/POUW_PROOF_SPEC.md` was corrected: the wrong-output term is (rows + cols − 2)/p = 510/p ≈ 2^−245
 at 256² (P21 said 16/p); the 128-bit claim is unchanged because it is dominated by the commitment assumption.
+
+## Actual results — the large claims and the corrected economics (P23)
+
+**Scripts:** `large_claim_experiment.py` (one external-proof node booted with
+`--claim-n-max 4096 --large-claim-dir …`, `HSMA_TESTNET_CPU_FOLD=1`, the independent
+`claim_worker --raw`, registration and claims by FILE), `recompute_baselines.py` (the
+float64 reference, the exact 17-bit-limb recompute verified against big integers) and
+`tools/economics_scale` (the verifier's components without proving, to n = 4,096).
+
+| n | status | MACs credited | proof wire | node verify | worker field GEMM | numpy float64 |
+|---|---|---|---|---|---|---|
+| 256 | DONE, verified | 16,777,216 | 2,717 B | 19.8 ms | 0.49 s | 0.49 ms |
+| 512 | DONE, verified | 134,217,728 | 3,005 B | 84.6 ms | 6.15 s | 3.0 ms |
+| 1,024 | DONE, verified | 1,073,741,824 | 3,293 B | 371.8 ms | 88.2 s | 16.3 ms |
+| 2,048 | DONE, verified | 8,589,934,592 | 3,581 B | 1,600.6 ms | 839 s | 127 ms |
+
+The reading of these numbers — which recompute is exact, where the verifier's time goes,
+why a Freivalds round is the honest competitor when the verifier holds the data, and why
+the succinct commitment is the real path — is `docs/ECONOMIC_FEASIBILITY.md`.
+Honest scope: one CPU-only host (2 cores, SHA extensions, 7 GB), a testnet node under the
+CPU-fold opt-in, the worker on the same host. The n = 10,000 rows in that document are
+modelled from n = 4,096 by the n² law.

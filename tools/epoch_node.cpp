@@ -1112,6 +1112,20 @@ int main(int argc, char* argv[]) {
         } else if (std::strcmp(argv[i], "--chain-retention-epochs") == 0 && i + 1 < argc) {
             explorer::g_chain_retention_epochs = std::strtoull(argv[i + 1], nullptr, 10);
             ++i;
+        } else if (std::strcmp(argv[i], "--claim-n-max") == 0 && i + 1 < argc) {
+            // P23 (DEF-464): raise the work-API ceiling (default 256 = TIER2_RUNG, unchanged).
+            const unsigned v = (unsigned)std::strtoul(argv[i + 1], nullptr, 10);
+            if (v < 64 || v > 16384) { std::fprintf(stderr, "FATAL: --claim-n-max must be in [64, 16384] (2^28 elements is the parser's memory bound)\n"); return 1; }
+            explorer::g_claim_n_max = v;
+            usefulwork::g_claim_n_max_runtime = v;
+            pouw::g_max_sumcheck_vars = v <= 4096 ? 24 : 27;   // DEF-432: the hostile-transcript depth follows the ceiling
+            ++i;
+        } else if (std::strcmp(argv[i], "--ingest-cap-mb") == 0 && i + 1 < argc) {
+            explorer::INGEST_CAP = (std::size_t)std::strtoull(argv[i + 1], nullptr, 10) * 1024u * 1024u;
+            ++i;
+        } else if (std::strcmp(argv[i], "--large-claim-dir") == 0 && i + 1 < argc) {
+            explorer::g_large_claim_dir = argv[i + 1];
+            ++i;
         } else if (std::strcmp(argv[i], "--member-id") == 0 && i + 1 < argc) {
             // P22 (DEF-460): an EXPLICIT member id. The P1-P21 default derives the id
             // from the listening port (== DEFAULT_PORT ? 1 : 2), so two fleet nodes on
@@ -1495,6 +1509,8 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
             explorer::g_content_settled.size(), explorer::g_chain_commits.size(),
             (unsigned long long)explorer::g_content_remote_marked, (unsigned long long)explorer::g_journal_torn_tail);
     }
+    std::printf("  claim_n_max: %u  ingest_cap_mb: %zu  large_claim_dir: %s\n", explorer::g_claim_n_max,
+                explorer::INGEST_CAP / (1024u * 1024u), explorer::g_large_claim_dir.empty() ? "(off)" : explorer::g_large_claim_dir.c_str());
     std::printf("  registry_law: %s  decree_law: %s  settle_law: %s  member: %u  committee_n: %llu\n",
                 explorer::g_registry_law.c_str(), explorer::g_decree_law.c_str(), explorer::g_settle_law.c_str(),
                 g_self_member, (unsigned long long)g_cfg_n);

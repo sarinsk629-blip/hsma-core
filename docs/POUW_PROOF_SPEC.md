@@ -25,8 +25,12 @@ The verifier holds $A$, $B$ and the **delivered** $C$ (the "external-proof" tran
 recompute mode holds its own $A, B$ and the delivered $C$. The verifier never performs the $rkc$ multiply.
 
 Dimensions: $r, c, k$ are unsigned 32-bit; the node admits $64 < n \le 256$ for square $n \times n$ claims
-(`usefulwork::CLAIM_N_MAX`), the proof system itself accepts any $r, c, k \ge 1$ with
-$r k, k c, r c \le 2^{28}$.
+by default (`usefulwork::CLAIM_N_MAX`), or $64 < n \le \texttt{--claim-n-max}$ (at most 16,384) when the operator
+raises the band (DEF-464); the proof system itself accepts any $r, c, k \ge 1$ with
+$r k, k c, r c \le 2^{28}$ and $\lceil\log_2 k\rceil \le 27$. The verifier's cost is
+$\Theta(n^2)$ — three array commitments (a hash of every canonical element) and three folds — and is
+modelled in `docs/ECONOMIC_FEASIBILITY.md` (DEF-463). The claim $\sum_{i,j}\gamma^i\delta^j C_{ij}$ is
+computed row by row (one multiply per element); the value is the same integer either way (DEF-463).
 
 **What is NOT proved:** that $A$ is a registered model's weights, that $B$ is a real input, or that the result
 is useful. Those are binding checks (Pedersen vector commitments against a registration, `verify_gemm_v3`) and

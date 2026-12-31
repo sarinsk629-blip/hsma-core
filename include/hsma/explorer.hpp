@@ -294,6 +294,9 @@ inline std::string g_verify_mode = "recompute";
 //     fleets (some nodes legacy) do NOT get the protection.
 inline std::string g_registry_law = "volatile";      // --registry-law
 inline std::string g_settle_law = "open";            // --settle-law open|elected (P22 DEF-460: the elected settler; review-gated)
+inline std::size_t INGEST_CAP = 16u * 1024u * 1024u;   // --ingest-cap-mb (P23 DEF-464)
+inline unsigned g_claim_n_max = 256;                   // --claim-n-max (P23 DEF-464): the work-API ceiling, stated once
+inline std::string g_large_claim_dir;                  // --large-claim-dir (P23 DEF-465): raw-byte claim delivery
 inline std::string g_decree_law = "legacy";          // --decree-law
 inline std::string g_registry_journal_path;          // empty = no journal
 inline std::FILE* g_registry_journal = nullptr;
@@ -915,7 +918,7 @@ inline bool check_rate_limit(const std::string& key) {
 // default OFF: 64 < n <= 256, honest label on every response it touches,
 // startup override print when active.
 inline bool cpu_fold_band_allowed(unsigned n) noexcept {
-    if (n <= 64 || n > 256) return false;
+    if (n <= 64 || n > g_claim_n_max) return false;
     const char* e = std::getenv("HSMA_TESTNET_CPU_FOLD");
     return e != nullptr && e[0] != '\0' && e[0] != '0';
 }
@@ -1095,6 +1098,30 @@ inline std::size_t json_member_str(const std::string& t, const char* key) noexce
     if (p == std::string::npos || p >= t.size() || t[p] != '"') return std::string::npos;
     return p + 1;
 }
+// P23 (DEF-465): read a file-named claim member (a_file / b_file / c_file / proof_file)
+// from --large-claim-dir as RAW canonical LE bytes. A plain file name only: no path
+// separator, no "..". Returns false with a reason on any refusal.
+inline bool read_claim_file(const std::string& post_body, const char* member,
+                            std::vector<std::uint8_t>& out, std::string& why) {
+    const std::size_t mp = post_body.find("\"" + std::string(member) + "\":");
+    if (mp == std::string::npos) return true;                 // not named: nothing to do
+    if (g_large_claim_dir.empty()) { why = std::string(member) + " requires --large-claim-dir (DEF-465)"; return false; }
+    const std::size_t q1 = post_body.find('"', mp + std::strlen(member) + 3);
+    const std::size_t q2 = post_body.find('"', q1 + 1);
+    if (q1 == std::string::npos || q2 == std::string::npos) { why = std::string(member) + " is malformed"; return false; }
+    const std::string name = post_body.substr(q1 + 1, q2 - q1 - 1);
+    if (name.empty() || name.size() > 128 || name.find('/') != std::string::npos ||
+        name.find('\\') != std::string::npos || name.find("..") != std::string::npos) {
+        why = std::string(member) + " must be a plain file name"; return false;
+    }
+    std::FILE* fp = std::fopen((g_large_claim_dir + "/" + name).c_str(), "rb");
+    if (!fp) { why = std::string(member) + " cannot be opened"; return false; }
+    out.clear();
+    std::uint8_t tmp[65536]; std::size_t r;
+    while ((r = std::fread(tmp, 1, sizeof(tmp), fp)) > 0) out.insert(out.end(), tmp, tmp + r);
+    std::fclose(fp);
+    return true;
+}
 inline void serve_request(int fd, const NodeState& ns) noexcept {
     load_api_keys_once();
     // Phase 6.3: seed the founder's testnet key (idempotent)
@@ -1104,7 +1131,12 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
     // ingestion wall (CA-R296). Headers until \r\n\r\n, then the
     // Content-Length body, capped. SO_RCVTIMEO (set at accept) bounds
     // every recv — the loop cannot hang.
-    static constexpr std::size_t INGEST_CAP = 16u * 1024u * 1024u;
+    // P23 (DEF-464): the body cap is a boot flag. The 16 MiB constant capped the
+    // claimable shape at n ~ 360 over the JSON-hex transport (a and b alone are
+    // 2 x 32 n^2 hex characters); the 10,000 x 10,000 target needs ~20 GB over
+    // that transport, which is why the large-shape path registers the model and
+    // delivers the batch as binary (--large-claim, DEF-465). The DEFAULT is
+    // unchanged (CA-R398).
     std::string req;
     req.reserve(8192);
     {
@@ -1218,9 +1250,11 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
             // (or unparseable) n is now a hard rejection: the API contract is
             // ENFORCED, not buried under a silent fallback. A missing "n"
             // still defaults to the fleet band (documented behavior).
-            if (n == 0 || n > 256) {
+            if (n == 0 || n > g_claim_n_max) {
                 const std::string gb =
-                    "{\"error\":\"n out of range: 1 <= n <= 256 (n>256 commit-then-deliver 6.11c is not implemented)\",\"max_direct\":256}";
+                    g_claim_n_max > 256
+                        ? "{\"error\":\"n out of range: 1 <= n <= --claim-n-max\",\"max_direct\":" + std::to_string(g_claim_n_max) + "}"
+                        : "{\"error\":\"n out of range: 1 <= n <= 256 (n>256 commit-then-deliver 6.11c is not implemented)\",\"max_direct\":256}";
                 const std::string gr = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "
                     + std::to_string(gb.size()) + "\r\nConnection: close\r\n\r\n" + gb;
                 send(fd, gr.c_str(), gr.size(), 0);
@@ -1233,7 +1267,11 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
 // GPU nodes may submit up to 256 — anchor-verified only (9.8s/claim: too costly
 // for fleet cross-verification; the response carries the honest label).
         if (n > 64 && !pouw::gpu_available() && !cpu_fold_band_allowed(n)) {
-            std::string gb = "{\"error\":\"n>64 requires GPU backend (CPU would stall the heartbeat)\",\"note\":\"CPU-only testnet nodes may set HSMA_TESTNET_CPU_FOLD=1 for the measured receipt band 64<n<=256 (the 6.16 rung_probe receipt)\"}";
+            // P23 (DEF-464): the band follows --claim-n-max; the default text is unchanged
+            std::string gb = g_claim_n_max == 256
+                ? "{\"error\":\"n>64 requires GPU backend (CPU would stall the heartbeat)\",\"note\":\"CPU-only testnet nodes may set HSMA_TESTNET_CPU_FOLD=1 for the measured receipt band 64<n<=256 (the 6.16 rung_probe receipt)\"}"
+                : "{\"error\":\"n>64 requires GPU backend (CPU would stall the heartbeat)\",\"note\":\"CPU-only testnet nodes may set HSMA_TESTNET_CPU_FOLD=1 for the receipt band 64<n<=claim-n-max (here "
+                  + std::to_string(g_claim_n_max) + "; raised above the measured 256 rung — testnet receipt only)\"}";
             std::string gr = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "
                 + std::to_string(gb.size()) + "\r\nConnection: close\r\n\r\n" + gb;
             send(fd, gr.c_str(), gr.size(), 0);
@@ -1257,7 +1295,20 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                 // DEF-425: whitespace-tolerant a/b lookup (see json_member_pos).
                 const std::size_t ap = json_member_str(post_body, "\"a\"");
                 const std::size_t bp2 = json_member_str(post_body, "\"b\"");
-                if (ap != std::string::npos || bp2 != std::string::npos) {
+                // P23 (DEF-465): a file-delivered claim carries "a_file"/"b_file" and NO
+                // hex member — the ingest block must run for it too (the bytes, the
+                // commitment, the tags and the demand binding all ride this block).
+                const bool a_by_file = post_body.find("\"a_file\":") != std::string::npos;
+                const bool b_by_file = post_body.find("\"b_file\":") != std::string::npos;
+                if ((ap != std::string::npos && a_by_file) || (bp2 != std::string::npos && b_by_file)) {
+                    const std::string eb = "{\"error\":\"ambiguous delivery: a member rides either hex (\"a\"/\"b\") or a file (\"a_file\"/\"b_file\"), never both\",\"law\":\"DEF-465 large-claim delivery (fail-closed, no work id consumed)\"}";
+                    const std::string er = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "
+                        + std::to_string(eb.size()) + "\r\nConnection: close\r\n\r\n" + eb;
+                    send(fd, er.c_str(), er.size(), 0);
+                    close(fd);
+                    return;
+                }
+                if (ap != std::string::npos || bp2 != std::string::npos || a_by_file || b_by_file) {
                     auto hexbytes = [](const std::string& t, std::size_t start) -> std::vector<std::uint8_t> {
                         std::vector<std::uint8_t> out;
                         std::size_t i = start;
@@ -1276,6 +1327,27 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                     };
                     auto rawA = (ap != std::string::npos) ? hexbytes(post_body, ap) : std::vector<std::uint8_t>{};
                     auto rawB = (bp2 != std::string::npos) ? hexbytes(post_body, bp2) : std::vector<std::uint8_t>{};
+                    // P23 (DEF-465): THE LARGE-CLAIM DELIVERY. A JSON-hex body caps the
+                    // claimable shape at n ~ 360 (a and b alone are 2 x 64 n^2 characters
+                    // against the ingest cap); the 10,000 x 10,000 target is ~20 GB of hex.
+                    // Behind --large-claim-dir <dir> a submission may name FILES instead:
+                    // "a_file"/"b_file"/"c_file"/"proof_file" are names inside that one
+                    // directory (no path separators, no ".."), read as RAW canonical LE
+                    // bytes — exactly what the hex decoder produces, so every downstream
+                    // law (commitment, canonical parse, shape gate, proofserde) is
+                    // unchanged. Off by default: a *_file member without the flag is a 400.
+                    {   std::string why; std::vector<std::uint8_t> fa, fb;
+                        if (!read_claim_file(post_body, "a_file", fa, why) || !read_claim_file(post_body, "b_file", fb, why)) {
+                            const std::string eb = "{\"error\":\"" + why + "\",\"law\":\"DEF-465 large-claim delivery (fail-closed, no work id consumed)\"}";
+                            const std::string er = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "
+                                + std::to_string(eb.size()) + "\r\nConnection: close\r\n\r\n" + eb;
+                            send(fd, er.c_str(), er.size(), 0);
+                            close(fd);
+                            return;
+                        }
+                        if (!fa.empty()) rawA = fa;
+                        if (!fb.empty()) rawB = fb;
+                    }
                     {   // 6.11b: the commitment (heap, DEF-315) — fills the route-scope ic
                         std::vector<std::uint8_t> cat(rawA.size() + rawB.size());
                         std::memcpy(cat.data(), rawA.data(), rawA.size());
@@ -1671,8 +1743,12 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
             std::vector<fp::fe> Cin;
             std::vector<std::uint8_t> proofblob;
             {
-                const auto cp = json_member_str(post_body, "\"c\"");
-                const auto pp2 = json_member_str(post_body, "\"proof\"");
+                auto cp = json_member_str(post_body, "\"c\"");
+                auto pp2 = json_member_str(post_body, "\"proof\"");
+                const bool c_hex = (cp != std::string::npos), proof_hex = (pp2 != std::string::npos);
+                // DEF-465: a file-named c/proof stands in for the hex member (the branch below reads the file)
+                if (cp == std::string::npos && post_body.find("\"c_file\"") != std::string::npos) cp = 0;
+                if (pp2 == std::string::npos && post_body.find("\"proof_file\"") != std::string::npos) pp2 = 0;
                 const bool c_present = (cp != std::string::npos);
                 const bool p_present = (pp2 != std::string::npos);
                 if (c_present || p_present) {
@@ -1710,8 +1786,19 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                         }
                         return out;
                     };
-                    const auto craw = hexbytes2(post_body, cp);
-                    proofblob = hexbytes2(post_body, pp2);
+                    const bool c_by_file = post_body.find("\"c_file\":") != std::string::npos;
+                    const bool proof_by_file = post_body.find("\"proof_file\":") != std::string::npos;
+                    if ((c_hex && c_by_file) || (proof_hex && proof_by_file)) {
+                        reject("ambiguous delivery: a member rides either hex (\"c\"/\"proof\") or a file (\"c_file\"/\"proof_file\"), never both (DEF-465)");
+                        return;
+                    }
+                    auto craw = c_by_file ? std::vector<std::uint8_t>{} : hexbytes2(post_body, cp);
+                    proofblob = proof_by_file ? std::vector<std::uint8_t>{} : hexbytes2(post_body, pp2);
+                    {   std::string why; std::vector<std::uint8_t> fc, fp_;
+                        if (!read_claim_file(post_body, "c_file", fc, why) || !read_claim_file(post_body, "proof_file", fp_, why)) { reject(why); return; }
+                        if (!fc.empty()) craw = fc;
+                        if (!fp_.empty()) proofblob = fp_;
+                    }
                     const std::size_t need = (std::size_t)n * n * 32;
                     // DEF-432: the WIRE-SIZE admission law — the legal proof
                     // size is a pure function of the shape (the parser's
@@ -1827,7 +1914,9 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                 // The cpu-fold backend label rides the SAME object now (the
                 // old suffix was overwritten when data was ingested — the
                 // label loss the 65x65 receipts show).
-                const char* tier = (n <= 64) ? "fleet" : "anchor-only (verify cost 9.8s at 256)";
+                // P23 (DEF-464): above the measured 256 rung the label names the raised band
+                const std::string tier_raised = "cpu-fold-band above 256 (--claim-n-max " + std::to_string(g_claim_n_max) + "; testnet receipt only)";
+                const char* tier = (n <= 64) ? "fleet" : (n > 256 ? tier_raised.c_str() : "anchor-only (verify cost 9.8s at 256)");
                 const bool cpu_band = (n > 64 && !pouw::gpu_available());
                 char tb[512];
                 std::snprintf(tb, sizeof(tb),
@@ -1900,7 +1989,18 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
         // NOT that the model is real or demanded (design doc §3).
         const auto wpos = json_member_str(post_body, "\"weights\"");
         const auto wnp = json_member_pos(post_body, "\"n\"");
-        if (wpos != std::string::npos) {
+        // P23 (DEF-465): "weights_file" names a RAW canonical-LE file inside
+        // --large-claim-dir (the same delivery law as a_file/b_file): the
+        // 10,000 x 10,000 target model is 3.2 GB — it can never ride JSON hex.
+        const bool w_by_file = post_body.find("\"weights_file\":") != std::string::npos;
+        if (wpos != std::string::npos && w_by_file) {
+            const std::string eb = "{\"error\":\"ambiguous registration: weights ride either hex (\"weights\") or a file (\"weights_file\"), never both\",\"law\":\"DEF-465 large-claim delivery (fail-closed)\"}";
+            const std::string er = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "
+                + std::to_string(eb.size()) + "\r\nConnection: close\r\n\r\n" + eb;
+            send(fd, er.c_str(), er.size(), 0);
+            close(fd);
+            return;
+        } else if (wpos != std::string::npos || w_by_file) {
             // P18: a refused registration is a REAL 400 (the v1 path returned
             // the error body with a 200 — the "lying receipt" class the
             // dataset path already fixed; CA-R398: no silent status quo)
@@ -1916,9 +2016,46 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                 return;
             } else {
                 const unsigned wn = (unsigned)std::atoi(post_body.c_str() + wnp);
-                if (wn == 0 || wn > 256) {
-                    model_400("n out of range: 1 <= n <= 256", "DEF-427 model registration (fail-closed)");
+                if (wn == 0 || wn > g_claim_n_max) {
+                    model_400("n out of range: 1 <= n <= --claim-n-max (default 256)", "DEF-427 model registration (fail-closed)");
                     return;
+                } else if (w_by_file) {
+                    std::string why; std::vector<std::uint8_t> wraw;
+                    if (!read_claim_file(post_body, "weights_file", wraw, why)) {
+                        model_400(why.c_str(), "DEF-465 large-claim delivery (fail-closed)");
+                        return;
+                    }
+                    if (wraw.size() != (std::size_t)wn * wn * 32) {
+                        model_400("weights_file must hold n*n canonical 32-byte field elements (raw LE)", "DEF-427 model registration (fail-closed)");
+                        return;
+                    }
+                    // canonical check (DEC-105): the bytes ARE the model — refuse >= p
+                    for (std::size_t k = 0; k < wraw.size() / 32; ++k) {
+                        if (!fp::fe_from_le_bytes(reinterpret_cast<const std::byte*>(wraw.data() + k * 32)).ok) {
+                            model_400("weights_file carries a non-canonical field element (DEC-105)", "DEF-427 model registration (fail-closed)");
+                            return;
+                        }
+                    }
+                    const auto mcid = usefuldemand::model_identity(wn, wraw.data(), wraw.size());
+                    std::array<std::uint8_t, 32> whash{};
+                    digest::sha256(wraw.data(), wraw.size(), whash.data());
+                    bool fresh = false;
+                    {   std::lock_guard<std::mutex> lk(g_demand_mutex);
+                        fresh = g_demand_models.find(mcid) == g_demand_models.end();
+                        if (fresh) g_demand_models[mcid] = usefuldemand::RegisteredModel{wn, whash, {}, {}};
+                    }
+                    char mh[65], nh[65];
+                    usefuldemand::cid_to_hex(mcid, mh);
+                    for (int k = 0; k < 32; ++k) std::snprintf(nh + k*2, 3, "%02x", whash[k]);
+                    char rbuf[1400];
+                    std::snprintf(rbuf, sizeof(rbuf),
+                        "{\"model_cid\":\"%s\",\"weights_sha256\":\"%s\",\"n\":%u,"
+                        "\"registered\":true,\"fresh\":%s,\"affine\":false,\"delivery\":\"weights_file\","
+                        "\"law\":\"sha256('HSMA/POUW/MODEL/v1'||le32(n)||a_bytes) (DEF-427 P1; file delivery DEF-465)\","
+                        "\"honest_scope\":\"proves the weights bytes are bound to this cid; does NOT prove the model is real, trained, demanded, or that the registrar is accountable (Sybil-open until the P1.5 identity/bond step)\"}",
+                        mh, nh, wn, fresh ? "true" : "false");
+                    body = rbuf;
+                    content_type = "application/json";
                 } else {
                     auto hexbytes = [](const std::string& t, std::size_t start) -> std::vector<std::uint8_t> {
                         std::vector<std::uint8_t> out;
@@ -2051,13 +2188,94 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
         // garbage dataset — P3's problem, design doc §4).
         const auto dnp = json_member_pos(post_body, "\"n\"");
         const auto bpos = json_member_pos(post_body, "\"batches\"");   // an ARRAY — position scan, not the string-value helper
-        if (dnp == std::string::npos || bpos == std::string::npos) {
-            body = "{\"error\":\"register with {\\\"n\\\":N,\\\"batches\\\":[b_hex,...]} (n*n canonical 32-byte field elements per batch)\"}";
+        // P23 (DEF-465): "batch_files": ["name.bin", ...] — RAW canonical-LE
+        // files inside --large-claim-dir, one per batch (the file-delivery law).
+        const auto bfpos = json_member_pos(post_body, "\"batch_files\"");
+        if (bfpos != std::string::npos && bpos != std::string::npos) {
+            const std::string eb = "{\"error\":\"ambiguous registration: batches ride either hex (\"batches\") or files (\"batch_files\"), never both\",\"law\":\"DEF-465 large-claim delivery (fail-closed)\"}";
+            const std::string er = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "
+                + std::to_string(eb.size()) + "\r\nConnection: close\r\n\r\n" + eb;
+            send(fd, er.c_str(), er.size(), 0);
+            close(fd);
+            return;
+        }
+        if (bfpos != std::string::npos && dnp == std::string::npos) {
+            body = "{\"error\":\"register with {\\\"n\\\":N,\\\"batch_files\\\":[name,...]}\"}";
+            content_type = "application/json";
+        } else if (bfpos != std::string::npos) {
+            const unsigned dn = (unsigned)std::atoi(post_body.c_str() + dnp);
+            if (dn == 0 || dn > g_claim_n_max) {
+                body = "{\"error\":\"n out of range: 1 <= n <= --claim-n-max (default 256)\"}";
+                content_type = "application/json";
+            } else {
+                // the plain names inside the array (each a JSON string)
+                std::vector<std::string> names;
+                {   std::size_t i = bfpos;
+                    while (i + 1 < post_body.size() && post_body[i] != '[') ++i;
+                    ++i;
+                    while (i < post_body.size() && post_body[i] != ']') {
+                        if (post_body[i] == '"') {
+                            const std::size_t j = post_body.find('"', i + 1);
+                            if (j == std::string::npos) break;
+                            names.push_back(post_body.substr(i + 1, j - i - 1));
+                            i = j + 1;
+                        } else ++i;
+                    }
+                }
+                const char* derr = nullptr;
+                if (names.empty()) derr = "batch_files must be a non-empty array of plain file names";
+                if (!derr && names.size() > 4096) derr = "too many batches (cap 4096 per dataset)";
+                std::vector<usefulwork::ContentId> bcids;
+                if (!derr) {
+                    for (const auto& nm : names) {
+                        std::vector<std::uint8_t> rb;
+                        std::string why;
+                        // the file reader takes the body; build a tiny body carrying this one name
+                        const std::string one = "{\"batch_file\":\"" + nm + "\"}";
+                        if (!read_claim_file(one, "batch_file", rb, why)) { derr = "batch_files: a name is not a plain file name, or --large-claim-dir is not set"; break; }
+                        if (rb.size() != (std::size_t)dn * dn * 32) { derr = "each batch file must hold n*n canonical 32-byte field elements (raw LE)"; break; }
+                        for (std::size_t k = 0; k < rb.size() / 32; ++k)
+                            if (!fp::fe_from_le_bytes(reinterpret_cast<const std::byte*>(rb.data() + k * 32)).ok) { derr = "a batch file carries a non-canonical field element (DEC-105)"; break; }
+                        if (derr) break;
+                        bcids.push_back(usefuldemand::batch_commitment(rb.data(), rb.size()));
+                    }
+                    if (!derr && !usefuldemand::dataset_law_ok(bcids))
+                        derr = "dataset registration REJECTED: duplicate batch commitments (the index-replay hole — each batch must be distinct)";
+                }
+                if (derr) {
+                    const std::string eb = std::string("{\"error\":") + derr + ",\"law\":\"DEF-427 P2 dataset registration (file delivery DEF-465; fail-closed)\"}";
+                    const std::string er = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "
+                        + std::to_string(eb.size()) + "\r\nConnection: close\r\n\r\n" + eb;
+                    send(fd, er.c_str(), er.size(), 0);
+                    close(fd);
+                    return;
+                }
+                const auto dcid = usefuldemand::dataset_identity(dn, bcids);
+                bool fresh = false;
+                {   std::lock_guard<std::mutex> lk(g_demand_mutex);
+                    fresh = g_demand_datasets.find(dcid) == g_demand_datasets.end();
+                    if (fresh) g_demand_datasets[dcid] = usefuldemand::RegisteredDataset{dn, bcids};
+                }
+                char dh[65];
+                usefuldemand::cid_to_hex(dcid, dh);
+                char dbuf[1024];
+                std::snprintf(dbuf, sizeof(dbuf),
+                    "{\"dataset_cid\":\"%s\",\"n\":%u,\"batches\":%zu,"
+                    "\"registered\":true,\"fresh\":%s,\"delivery\":\"batch_files\","
+                    "\"law\":\"sha256('HSMA/POUW/DATASET/v1'||le32(n)||le64(count)||concat(batch_cid)) (DEF-427 P2)\","
+                    "\"honest_scope\":\"proves inputs are bound to a committed distinct-batch list; does NOT prove the list is valuable demand (P3)\","
+                    "\"usage\":\"submit_gemm with model_cid+dataset_cid+batch_index\"}",
+                    dh, dn, bcids.size(), fresh ? "true" : "false");
+                body = dbuf;
+                content_type = "application/json";
+            }
+        } else if (dnp == std::string::npos || bpos == std::string::npos) {
+            body = "{\"error\":\"register with {\\\"n\\\":N,\\\"batches\\\":[b_hex,...]} or {\\\"n\\\":N,\\\"batch_files\\\":[name,...]} (n*n canonical 32-byte field elements per batch)\"}";
             content_type = "application/json";
         } else {
             const unsigned dn = (unsigned)std::atoi(post_body.c_str() + dnp);
-            if (dn == 0 || dn > 256) {
-                body = "{\"error\":\"n out of range: 1 <= n <= 256\"}";
+            if (dn == 0 || dn > g_claim_n_max) {
+                body = "{\"error\":\"n out of range: 1 <= n <= --claim-n-max (default 256)\"}";
                 content_type = "application/json";
             } else {
                 // a tolerant scan for the hex items of the "batches" array

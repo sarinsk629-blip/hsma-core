@@ -10,11 +10,38 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+// HSMA_HAVE_SHA_NI: the x86-64 SHA extensions (Intel Ice Lake+/Zen+, AMD Zen+):
+// a hardware SHA-256 block transform. Runtime-dispatched, never assumed.
+#if (defined(__x86_64__) || defined(_M_X64)) && !defined(HSMA_NO_SHA_NI)
+#define HSMA_HAVE_SHA_NI 1
+#include <immintrin.h>
+#endif
 
 namespace hsma::digest {
 
+#ifdef HSMA_HAVE_SHA_NI
+inline void sha256_block_ni(std::uint32_t state[8], const std::uint8_t* block) noexcept;
+inline bool sha_ni_available() noexcept;
+// the explicit switch (default ON when the CPU has it): the conformance test
+// flips it to cross-check the two block transforms in one process.
+inline bool g_sha_ni_enabled = true;
+#endif
+
 class Sha256 {
 public:
+    // the FIPS-180-4 round constants (shared by the portable and the hardware path)
+    static constexpr std::uint32_t K[64] = {
+        0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,
+        0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,
+        0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,
+        0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+        0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,
+        0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,
+        0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,
+        0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+        0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,
+        0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,
+        0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2};
     Sha256() noexcept { reset(); }
     void reset() noexcept {
         h_ = {0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,
@@ -51,18 +78,12 @@ private:
         return (x >> n) | (x << (32 - n));
     }
     void compress(const std::uint8_t* p) noexcept {
-        static constexpr std::uint32_t K[64] = {
-            0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,
-            0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,
-            0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,
-            0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
-            0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,
-            0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,
-            0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,
-            0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
-            0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,
-            0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,
-            0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2};
+#ifdef HSMA_HAVE_SHA_NI
+        if (g_sha_ni_enabled && sha_ni_available()) { sha256_block_ni(h_.data(), p); return; }
+#endif
+        compress_portable(p);
+    }
+    void compress_portable(const std::uint8_t* p) noexcept {
         std::uint32_t w[64];
         for (int i = 0; i < 16; ++i)
             w[i] = (std::uint32_t)p[4*i]<<24 | (std::uint32_t)p[4*i+1]<<16
@@ -91,6 +112,61 @@ private:
     std::uint64_t len_ = 0;
     std::size_t   blen_ = 0;
 };
+
+#ifdef HSMA_HAVE_SHA_NI
+// P23 (DEF-466): the hardware block transform. Same function, different
+// instructions — the digest is bit-identical to the portable path (the
+// conformance test cross-checks both on every length class). Chosen at RUN
+// TIME from the CPUID SHA bit; a CPU without it never reaches this code.
+__attribute__((target("sha,sse4.1")))
+inline void sha256_block_ni(std::uint32_t state[8], const std::uint8_t* block) noexcept {
+    __m128i st0, st1, msg, tmp, t[4], abef_save, cdgh_save;
+    const __m128i mask = _mm_set_epi64x(0x0c0d0e0f08090a0bLL, 0x0405060700010203LL);
+    tmp  = _mm_loadu_si128((const __m128i*)state);
+    st1  = _mm_loadu_si128((const __m128i*)(state + 4));
+    tmp  = _mm_shuffle_epi32(tmp, 0xB1);
+    st1  = _mm_shuffle_epi32(st1, 0x1B);
+    st0  = _mm_alignr_epi8(tmp, st1, 8);
+    st1  = _mm_blend_epi16(st1, tmp, 0xF0);
+    abef_save = st0; cdgh_save = st1;
+    for (int g = 0; g < 16; ++g) {
+        const int cur = g & 3;
+        if (g < 4) t[g] = _mm_shuffle_epi8(_mm_loadu_si128((const __m128i*)(block + 16 * g)), mask);
+        msg = _mm_add_epi32(t[cur], _mm_set_epi32(Sha256::K[4*g+3], Sha256::K[4*g+2], Sha256::K[4*g+1], Sha256::K[4*g]));
+        st1 = _mm_sha256rnds2_epu32(st1, st0, msg);
+        if (g >= 3) {
+            const __m128i part = _mm_alignr_epi8(t[cur], t[(cur + 3) & 3], 4);
+            t[(cur + 1) & 3] = _mm_add_epi32(t[(cur + 1) & 3], part);
+            if (g < 15) t[(cur + 1) & 3] = _mm_sha256msg2_epu32(t[(cur + 1) & 3], t[cur]);
+        }
+        if (g >= 1 && g <= 12) t[(cur + 3) & 3] = _mm_sha256msg1_epu32(t[(cur + 3) & 3], t[cur]);
+        msg = _mm_shuffle_epi32(msg, 0x0E);
+        st0 = _mm_sha256rnds2_epu32(st0, st1, msg);
+    }
+    st0 = _mm_add_epi32(st0, abef_save);
+    st1 = _mm_add_epi32(st1, cdgh_save);
+    tmp = _mm_shuffle_epi32(st0, 0x1B);
+    st1 = _mm_shuffle_epi32(st1, 0xB1);
+    st0 = _mm_blend_epi16(tmp, st1, 0xF0);
+    st1 = _mm_alignr_epi8(st1, tmp, 8);
+    _mm_storeu_si128((__m128i*)state, st0);
+    _mm_storeu_si128((__m128i*)(state + 4), st1);
+}
+#endif
+
+inline bool sha_ni_available() noexcept {
+#ifdef HSMA_HAVE_SHA_NI
+    static const bool ok = [] {
+#if defined(__GNUC__) && !defined(__clang__)
+        __builtin_cpu_init();
+#endif
+        return __builtin_cpu_supports("sha") && __builtin_cpu_supports("sse4.1");
+    }();
+    return ok;
+#else
+    return false;
+#endif
+}
 
 inline void sha256(const std::uint8_t* d, std::size_t n, std::uint8_t out[32]) noexcept {
     Sha256 c; c.update(d, n); c.finish(out);

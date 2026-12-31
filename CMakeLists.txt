@@ -503,6 +503,23 @@ target_include_directories(test_step87 PRIVATE include generated)
 add_test(NAME step87_conformance COMMAND test_step87)
 set_tests_properties(step87_conformance PROPERTIES TIMEOUT 180)
 
+# ---- P23 (DEF-463/466): the verifier's cost work is bit-identical after the
+# row-sum claim fold and the hardware SHA-256 block transform
+add_executable(test_step88 conformance/test_step88_verifier_cost_identity.cpp)
+target_include_directories(test_step88 PRIVATE include generated)
+add_test(NAME step88_conformance COMMAND test_step88)
+set_tests_properties(step88_conformance PROPERTIES TIMEOUT 180)
+
+# ---- P23 (DEF-464/465): the large-claim delivery and the raised band
+add_executable(test_step89 conformance/test_step89_large_claim_delivery.cpp)
+target_include_directories(test_step89 PRIVATE include generated)
+add_test(NAME step89_conformance COMMAND test_step89)
+set_tests_properties(step89_conformance PROPERTIES TIMEOUT 180)
+
+# ---- P23 (DEF-463): the verifier cost model at scale (no proving)
+add_executable(economics_scale tools/economics_scale.cpp)
+target_include_directories(economics_scale PRIVATE include generated)
+
 # ---- P14 (CA-R405): the INDEPENDENT WORKER (the worker/verifier split's
 # computing side; the node verifies its proof without the n^3 recompute)
 add_executable(claim_worker tools/claim_worker.cpp)

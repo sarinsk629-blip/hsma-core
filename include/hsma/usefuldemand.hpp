@@ -336,7 +336,7 @@ inline SettleOutcome settle_demand_claim(
         std::map<usefulwork::ContentId, std::uint64_t>* content_v1 = nullptr,
         const usefulwork::ContentId* v1 = nullptr) noexcept {
     if (!proof_verified) return {0, SettleReason::FAILED_PROOF};
-    if (n <= 64 || n > usefulwork::CLAIM_N_MAX) return {0, SettleReason::OUT_OF_BAND};
+    if (!usefulwork::in_claim_band(n)) return {0, SettleReason::OUT_OF_BAND};
     if (!model_bound) return {0, SettleReason::USEFULNESS_UNBOUND};
     if (!provenanced) return {0, SettleReason::USEFULNESS_UNPROVENANCED};
     if (ex.chain_declared && !ex.chain_ok) return {0, SettleReason::CHAIN_BROKEN};

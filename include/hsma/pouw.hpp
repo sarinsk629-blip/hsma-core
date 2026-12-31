@@ -70,14 +70,20 @@ inline fp::fe claim_from_C(
     const std::vector<fp::fe>& C, unsigned rows, unsigned cols,
     const fp::fe& gamma, const fp::fe& delta) noexcept
 {
+    // P23 (DEF-463): row sums first, then the gamma fold — ONE multiply per
+    // element instead of two (2 n^2 -> n^2). The field is exact, so the value
+    // is bit-identical to the former double loop gp * (dp * C[i][j]); the
+    // conformance test keeps the old formula as the reference.
     fp::fe acc = fp::fe_zero();
-    fp::fe gp = fp::fe_one();
+    fp::fe gp = fp::fe_one();                  // gamma^i
     for (unsigned i = 0; i < rows; ++i) {
+        fp::fe row = fp::fe_zero();            // sum_j delta^j C(i,j)
         fp::fe dp = fp::fe_one();
         for (unsigned j = 0; j < cols; ++j) {
-            acc = fp::fe_add(acc, fp::fe_mul(gp, fp::fe_mul(dp, C[i * cols + j])));
+            row = fp::fe_add(row, fp::fe_mul(dp, C[i * cols + j]));
             dp = fp::fe_mul(dp, delta);
         }
+        acc = fp::fe_add(acc, fp::fe_mul(gp, row));
         gp = fp::fe_mul(gp, gamma);
     }
     return acc;
@@ -92,6 +98,12 @@ inline void pad_to(const std::vector<fp::fe>& v, unsigned nv,
 inline unsigned kdim(unsigned inner) noexcept {
     unsigned nv = 0; while ((1u << nv) < inner) ++nv; return nv;
 }
+// P23 (DEF-464): the maximum number of variables the sum-check engine admits.
+// 2^24 = 16.7M elements = n = 4,096 for a square claim; 2^27 (n = 16,384) is the
+// parser's memory bound. The DEF-432 parser check used a literal 24; n = 10,000
+// needs 14, so the literal is not what limits the target — it is kept as the
+// hostile-transcript bound and raised to 27 alongside --claim-n-max.
+inline unsigned g_max_sumcheck_vars = 24;
 
 // THE PROVER: one whole-GEMM PoUW proof
 inline GemmProof prove_gemm(
@@ -218,24 +230,33 @@ inline void fs_challenges(const fp::fe& comA, const fp::fe& comB,
 //            disagree on comA and the proof FAILS (fail-closed, never silent).
 inline const char* g_challenge_law = "sponge";
 inline fp::fe commit_sha2(const std::vector<fp::fe>& evals) noexcept {
-    std::vector<std::uint8_t> buf;
+    // P23 (DEF-463): the SAME message as before, byte for byte (the result is
+    // bit-identical — pinned by the golden vectors and the sha2 receipts), hashed
+    // without re-reading it on every rejection. The P20 code copied the whole
+    // buffer and re-hashed all of it once per nonce (expected 4 times: p/2^256 =
+    // 0.25) and appended the body one push_back at a time. Measured at n = 1024
+    // (3 x 32 MB of body): 1,430 ms -> see receipt_economic_feasibility.json.
     static constexpr char TAG[] = "HSM_POUW_COMMIT_v2|";
-    buf.reserve(sizeof(TAG) - 1 + 4 + 32 * evals.size());
-    buf.insert(buf.end(), TAG, TAG + sizeof(TAG) - 1);
+    const std::size_t body_len = (sizeof(TAG) - 1) + 4 + 32 * evals.size();
+    std::vector<std::uint8_t> buf(body_len);
+    std::size_t o = 0;
+    std::memcpy(buf.data() + o, TAG, sizeof(TAG) - 1); o += sizeof(TAG) - 1;
     const std::uint32_t cnt = (std::uint32_t)evals.size();
-    for (int k = 0; k < 4; ++k) buf.push_back((std::uint8_t)(cnt >> (8 * k)));
+    for (int k = 0; k < 4; ++k) buf[o++] = (std::uint8_t)(cnt >> (8 * k));
     for (const auto& e : evals) {
-        std::byte b[32];
-        fp::fe_to_le_bytes(e, b);                     // canonical LE (Montgomery stripped)
-        for (int i = 0; i < 32; ++i) buf.push_back(std::to_integer<std::uint8_t>(b[i]));
+        fp::fe_to_le_bytes(e, reinterpret_cast<std::byte*>(buf.data() + o));   // canonical LE (Montgomery stripped)
+        o += 32;
     }
+    // absorb the body ONCE; every nonce resumes from a copy of that state
+    digest::Sha256 body;
+    body.update(buf.data(), buf.size());
     for (std::uint64_t nonce = 0;; ++nonce) {
-        std::uint8_t dig[32];
         std::uint8_t tail[8];
         for (int k = 0; k < 8; ++k) tail[k] = (std::uint8_t)(nonce >> (8 * k));
-        std::vector<std::uint8_t> msg(buf);
-        msg.insert(msg.end(), tail, tail + 8);
-        digest::sha256(msg.data(), msg.size(), dig);
+        digest::Sha256 h = body;                     // the midstate copy (a few hundred bytes)
+        h.update(tail, 8);
+        std::uint8_t dig[32];
+        h.finish(dig);
         std::byte bb[32];
         for (int i = 0; i < 32; ++i) bb[i] = std::byte(dig[i]);
         const auto r = fp::fe_from_le_bytes(bb);
