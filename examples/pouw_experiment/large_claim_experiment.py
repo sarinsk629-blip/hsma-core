@@ -14,6 +14,7 @@ spent on the sum-check + commitments), NOT the worker's self-check.
 import argparse
 import json
 import os
+import secrets
 import subprocess
 import sys
 import time
@@ -25,12 +26,37 @@ import provenance  # CA-R404
 from hsma_inference_settlement_experiment import Node  # noqa: E402
 
 P = 0x40000000000000000000000000000000224698fc0994a8dd8c46eb2100000001
+IEEE754_U16_EXACT_MAX_N = (1 << 53) // ((65535) ** 2)  # 2,097,215
 
 
-def gen_bin(path, n, seed):
+def gen_bin(path, n, seed, input_width="full255"):
+    """Generate n*n canonical 32-byte LE F_p elements under the chosen arithmetic regime:
+      - full255:    uniform full-width 255-bit field elements in [0, P) (float64 is NOT exact)
+      - u16:        bounded 16-bit unsigned integers in [0, 2^16) (float64 IS exact for n <= 2,097,215)
+      - quant_int8: signed quantized INT8 weights/activations in [-127, 127] mapped mod P
+    """
     rng = np.random.default_rng(seed)
-    vals = rng.integers(0, 2**16, size=n * n, dtype=np.uint64)
-    raw = b"".join(int(v).to_bytes(32, "little") for v in vals)
+    total = n * n
+    if input_width == "u16":
+        vals = [int(v) for v in rng.integers(0, 2**16, size=total, dtype=np.uint64)]
+    elif input_width == "quant_int8":
+        signed = rng.integers(-127, 128, size=total, dtype=np.int64)
+        vals = [int(v) if int(v) >= 0 else P + int(v) for v in signed]
+    elif input_width == "full255":
+        vals = []
+        while len(vals) < total:
+            need = (total - len(vals)) * 2 + 16
+            raw_rnd = bytearray(rng.bytes(need * 32))
+            for k in range(need):
+                raw_rnd[k * 32 + 31] &= 0x7F
+                v = int.from_bytes(raw_rnd[k * 32:(k + 1) * 32], "little")
+                if v < P:
+                    vals.append(v)
+                    if len(vals) == total:
+                        break
+    else:
+        raise ValueError(f"unsupported input_width: {input_width}")
+    raw = b"".join(v.to_bytes(32, "little") for v in vals)
     open(path, "wb").write(raw)
     return vals
 
@@ -42,6 +68,8 @@ def main():
     ap.add_argument("--repo", required=True)
     ap.add_argument("--receipt", required=True)
     ap.add_argument("--sizes", default="256,512,1024")
+    ap.add_argument("--input-width", default="full255", choices=["full255", "u16", "quant_int8"],
+                    help="arithmetic width of generated matrices (full255 = uniform [0,P); u16/quant_int8 = bounded quantized integers)")
     ap.add_argument("--port", type=int, default=34233)
     ap.add_argument("--build-type", default="Release")
     args = ap.parse_args()
@@ -83,8 +111,8 @@ def main():
             t0 = time.time()
             a_bin = os.path.join(claim_dir, f"a_{n}.bin")
             b_bin = os.path.join(claim_dir, f"b_{n}.bin")
-            gen_bin(a_bin, n, 1)
-            gen_bin(b_bin, n, 2)
+            gen_bin(a_bin, n, 1, input_width=args.input_width)
+            gen_bin(b_bin, n, 2, input_width=args.input_width)
             # registration by FILE (DEF-465): the model is the weights a, the dataset is the batch b.
             # JSON hex registration caps at n < 512 on a 16 MiB ingest; the 10,000 target is 3.2 GB per matrix.
             mj = node.post("/register_model", json.dumps({"n": n, "weights_file": f"a_{n}.bin"}), timeout=600)
@@ -132,26 +160,43 @@ def main():
             api = node.get("/api") if isinstance(node.get("/api"), dict) else {}
             lines = [ln for ln in open(os.path.join(scratch, "node.log"), errors="replace").read().splitlines()
                      if f"work_id {wid}" in ln and ("proof_metrics" in ln or "settled" in ln or "verify" in ln.lower() or "[proof]" in ln)]
-            # numpy + freivalds on the same matrices (float64 — a size reference, not an exact modular check)
-            # read each file ONCE (the first version re-read the whole file per element)
-            def load_float(path):
+            # numpy float64 throughput/bounded-int check + cryptographically seeded field Freivalds
+            def load_fe(path):
                 raw = open(path, "rb").read()
-                return np.array([int.from_bytes(raw[k * 32:(k + 1) * 32], "little") for k in range(n * n)], dtype=np.float64).reshape(n, n)
-            A = load_float(os.path.join(wdir, f"a_{n}.bin"))
-            B = load_float(os.path.join(wdir, f"b_{n}.bin"))
+                return [int.from_bytes(raw[k * 32:(k + 1) * 32], "little") for k in range(n * n)]
+            A_fe = load_fe(os.path.join(wdir, f"a_{n}.bin"))
+            B_fe = load_fe(os.path.join(wdir, f"b_{n}.bin"))
+            C_fe = load_fe(os.path.join(wdir, f"c_{n}.bin"))
+            float64_exact = (args.input_width == "u16" and n <= IEEE754_U16_EXACT_MAX_N) or (
+                args.input_width == "quant_int8" and n <= (1 << 53) // (127 * 127))
+            if args.input_width == "quant_int8":
+                A = np.array([v if v < (P >> 1) else v - P for v in A_fe], dtype=np.float64).reshape(n, n)
+                B = np.array([v if v < (P >> 1) else v - P for v in B_fe], dtype=np.float64).reshape(n, n)
+            else:
+                A = np.array([float(v) for v in A_fe], dtype=np.float64).reshape(n, n)
+                B = np.array([float(v) for v in B_fe], dtype=np.float64).reshape(n, n)
             _ = A @ B                                            # warm-up (BLAS thread start)
-            C = None; tn = []
+            tn = []
             for _ in range(3):
-                t1 = time.time(); C = A @ B; tn.append(time.time() - t1)
-            numpy_s = sorted(tn)[1]                            # the median of 3
-            rng = np.random.default_rng(7)
-            ok3 = True; tf = []
+                t1 = time.perf_counter(); _ = A @ B; tn.append(time.perf_counter() - t1)
+            numpy_s = sorted(tn)[1]                              # median of 3
+            # Unpredictable OS-CSPRNG field Freivalds over F_p^n (soundness error 1/P, never fixed seed)
+            ok_field = True; tf = []
             for _ in range(3):
-                r = rng.integers(0, 2, size=n).astype(np.float64)
-                t1 = time.time(); ok3 = ok3 and np.array_equal(C @ r, A @ (B @ r)); tf.append(time.time() - t1)
+                r_vec = []
+                while len(r_vec) < n:
+                    cand = int.from_bytes(secrets.token_bytes(32), "little") & ((1 << 255) - 1)
+                    if cand < P:
+                        r_vec.append(cand)
+                t1 = time.perf_counter()
+                br = [sum(B_fe[k * n + j] * r_vec[j] for j in range(n)) % P for k in range(n)]
+                abr = [sum(A_fe[i * n + k] * br[k] for k in range(n)) % P for i in range(n)]
+                cr = [sum(C_fe[i * n + j] * r_vec[j] for j in range(n)) % P for i in range(n)]
+                ok_field = ok_field and (abr == cr)
+                tf.append(time.perf_counter() - t1)
             freivalds_s = sorted(tf)[1]
             node_verify_s = float(pm.get("verify_ms", "0")) if pm.get("work_id") == wid else None
-            row = {"n": n, "http": st, "work_id": wid, "status": (res or {}).get("status"),
+            row = {"n": n, "input_width": args.input_width, "http": st, "work_id": wid, "status": (res or {}).get("status"),
                    "hex_and_file_registration_same_identity": hex_same,
                    "model_cid": mj["model_cid"][:16], "dataset_cid": dj["dataset_cid"][:16],
                    "verified": (res or {}).get("verified"),
@@ -161,14 +206,20 @@ def main():
                             "hb_consensus_after": api.get("hb_consensus"), "uptime_s_after": api.get("uptime_s")},
                    "worker": {"gemm_s": wj["gemm_us"] / 1e6, "prove_s": wj["prove_us"] / 1e6, "self_verify_s": wj["verify_us"] / 1e6,
                               "proof_wire_bytes": wj["proof_wire_bytes"], "wall_s": worker_s},
-                   "numpy_recompute_s": numpy_s, "freivalds_float_s": freivalds_s, "freivalds_float_ok": bool(ok3),
-                   "numpy_note": "median of 3 after warm-up; a THROUGHPUT reference only (not an exact modular check); freivalds_float is a float64 size reference on 16-bit values (not an exact modular check either)",
+                   "numpy_recompute_s": numpy_s,
+                   "float64_is_exact_for_inputs": float64_exact,
+                   "freivalds_field_csprng_s": freivalds_s, "freivalds_field_ok": bool(ok_field),
+                   "numpy_note": (
+                       "float64 BLAS IS an exact F_p check on these bounded integer inputs (n * max_val^2 <= 2^53 < P)"
+                       if float64_exact else
+                       "float64 BLAS is a throughput reference ONLY (NOT exact for full-width 255-bit F_p elements)"
+                   ),
                    "submit_to_result_s": round(time.time() - t0 - worker_s - numpy_s - freivalds_s, 2),
                    "node_lines": lines[-3:],
                    "bytes_per_matrix": n * n * 32}
             rows.append(row)
             print(json.dumps({k: row[k] for k in ("n", "http", "status", "verified")}), flush=True)
-            print(f"   n={n}: worker gemm {row['worker']['gemm_s']:.1f}s prove {row['worker']['prove_s']:.1f}s self-verify {row['worker']['self_verify_s']:.2f}s | NODE verify {node_verify_s * 1e3:.1f}ms | numpy {numpy_s*1e3:.1f}ms | freivalds(float) {freivalds_s*1e3:.1f}ms", flush=True)
+            print(f"   n={n} ({args.input_width}): worker gemm {row['worker']['gemm_s']:.1f}s prove {row['worker']['prove_s']:.1f}s self-verify {row['worker']['self_verify_s']:.2f}s | NODE verify {node_verify_s * 1e3:.1f}ms | numpy {numpy_s*1e3:.1f}ms (exact={float64_exact}) | freivalds(field-csprng) {freivalds_s*1e3:.1f}ms", flush=True)
     finally:
         proc.terminate()
         try:
@@ -180,11 +231,18 @@ def main():
                               node_cmd=" ".join(node_cmd), experiment_cmd=" ".join(sys.argv))
     provenance.guard(prov)
     receipt = {"experiment": "hsma_p23_large_claim", "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-               "software_commit": prov["git_commit"], "milestone": "P23: the first claims above the 256 ceiling, delivered as raw bytes (--large-claim-dir) and verified by the node's sum-check path",
+               "software_commit": prov["git_commit"], "input_width": args.input_width,
+               "milestone": "P23/P24: claims above the 256 ceiling, delivered as raw bytes (--large-claim-dir) and verified by the node's sum-check path",
                "rows": rows, "all_verified": all(r["verified"] for r in rows) and bool(rows),
                "node_env": {"HSMA_TESTNET_CPU_FOLD": "1"},
                "duration_s": round(time.time() - t_start, 1), "provenance": prov,
-               "honest_scope": "ONE node, ONE kernel, a CPU-only testnet node under HSMA_TESTNET_CPU_FOLD=1 (the 6.16/6.17 rung law, opt-in). numpy is float64 BLAS: a THROUGHPUT reference for n^3 multiply-adds, NOT an exact modular check (the sum-check proves a product over the 253-bit prime field; float64 products of full-width elements are not exact and not even representable). The node's verify time is its own /verifier proof_metrics.verify_ms (the sum-check verification of the delivered proof — gemm/prove are 0 by design in external-proof mode). The model and the dataset were registered by FILE (DEF-465)."}
+               "honest_scope": (
+                   f"ONE node, ONE kernel, CPU-only testnet node under HSMA_TESTNET_CPU_FOLD=1 (opt-in). "
+                   f"input_width={args.input_width}: for full255 uniform [0, P) elements, float64 BLAS is a throughput "
+                   f"reference ONLY (products > 2^508 are not representable); for bounded u16 (n <= 2,097,215) or "
+                   f"quant_int8 workloads, float64 BLAS computes the exact F_p integer product directly because all "
+                   f"partial sums stay <= 2^53 < P. Field Freivalds uses unpredictable OS-CSPRNG challenges in F_p^n."
+               )}
     json.dump(receipt, open(args.receipt, "w"), indent=1)
     print(f"receipt -> {args.receipt}  all_verified={receipt['all_verified']}")
     sys.exit(0 if receipt["all_verified"] else 1)

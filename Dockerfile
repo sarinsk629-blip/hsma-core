@@ -3,7 +3,7 @@
 # Run:    docker run -p 31233:31233 -p 32233:32233 hsma/node
 # Connect: docker run hsma/node ./build/epoch_node 31234 --seed <host>:31233
 
-FROM ubuntu:22.04 AS builder
+FROM ubuntu:24.04 AS builder
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y \
@@ -14,6 +14,8 @@ WORKDIR /hsma
 
 # copy the source (the goldens regenerate inside the container)
 COPY include/ include/
+COPY libhsma_numcore/ libhsma_numcore/
+COPY libhsma_fp/ libhsma_fp/
 COPY generated/ generated/
 COPY scripts/ scripts/
 COPY conformance/ conformance/
@@ -21,17 +23,20 @@ COPY src/ src/
 COPY tools/ tools/
 COPY CMakeLists.txt .
 
-# generate the goldens and build
-RUN mkdir -p build && \
+# normalize script line endings (Windows CRLF checkouts) + generate goldens + build
+RUN sed -i 's/\r$//' scripts/*.sh && \
+    mkdir -p build && \
     python3 scripts/gen_run_new.py --out generated 2>&1 | tail -3 && \
-    cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && \
+    cmake -B build -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release && \
     cmake --build build --parallel $(nproc)
 
-# the runtime stage (smaller image)
-FROM ubuntu:22.04
-RUN apt-get update && apt-get install -y libstdc++6 && rm -rf /var/lib/apt/lists/*
+# the runtime stage (smaller image, includes curl for HEALTHCHECK and claim_worker)
+FROM ubuntu:24.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y libstdc++6 curl ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /hsma
 COPY --from=builder /hsma/build/epoch_node ./build/epoch_node
+COPY --from=builder /hsma/build/claim_worker ./build/claim_worker
 COPY --from=builder /hsma/build/envfaucet ./build/envfaucet
 COPY --from=builder /hsma/build/votecast ./build/votecast
 COPY --from=builder /hsma/generated/ ./generated/
