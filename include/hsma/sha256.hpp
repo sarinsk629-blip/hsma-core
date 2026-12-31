@@ -15,6 +15,9 @@
 #if (defined(__x86_64__) || defined(_M_X64)) && !defined(HSMA_NO_SHA_NI)
 #define HSMA_HAVE_SHA_NI 1
 #include <immintrin.h>
+#if defined(__GNUC__) || defined(__clang__)
+#include <cpuid.h>
+#endif
 #endif
 
 namespace hsma::digest {
@@ -155,12 +158,14 @@ inline void sha256_block_ni(std::uint32_t state[8], const std::uint8_t* block) n
 #endif
 
 inline bool sha_ni_available() noexcept {
-#ifdef HSMA_HAVE_SHA_NI
+#if defined(HSMA_HAVE_SHA_NI) && (defined(__GNUC__) || defined(__clang__))
     static const bool ok = [] {
-#if defined(__GNUC__) && !defined(__clang__)
-        __builtin_cpu_init();
-#endif
-        return __builtin_cpu_supports("sha") && __builtin_cpu_supports("sse4.1");
+        unsigned eax = 0, ebx = 0, ecx = 0, edx = 0;
+        if (!__get_cpuid(1, &eax, &ebx, &ecx, &edx)) return false;
+        const bool sse41 = (ecx & (1u << 19)) != 0;
+        if (!__get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx)) return false;
+        const bool sha = (ebx & (1u << 29)) != 0;
+        return sha && sse41;
     }();
     return ok;
 #else

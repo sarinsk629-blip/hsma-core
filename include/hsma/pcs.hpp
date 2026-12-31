@@ -105,7 +105,9 @@ inline Opening open_2(const std::vector<fp::fe>& a_in, const std::vector<fp::fe>
 // point derivation - claims[0] is the sum, never the commitment.)
 inline constexpr unsigned PCS_REJECT_FINAL = 0xFFFFFFFFu;
 inline unsigned verify(const Opening& O, const fp::fe& C) {
-    if (O.claims.empty()) return 0u;
+    const unsigned rej0 = (O.nv == 0u) ? PCS_REJECT_FINAL : 0u;
+    if ((O.d != 1u && O.d != 2u) || O.claims.size() != (std::size_t)O.nv + 1u ||
+        O.evals.size() != O.nv) return rej0;
     const auto r = derive_points(C, O.nv);
     for (unsigned i = 0; i < O.nv; ++i) {
         if (!sc::feq(fe_add(O.evals[i][0], O.evals[i][1]), O.claims[i])) return i;
@@ -173,9 +175,10 @@ inline Opening open_2_at(const std::vector<fp::fe>& a_in,
 // or arity failure, i = failing round, PCS_REJECT_FINAL = final mismatch.
 inline unsigned verify_at(const Opening& O, const fp::fe& claim,
                           const std::vector<fp::fe>& r) {
-    if (O.claims.empty() || O.claims.size() != O.nv + 1) return 0u;
-    if (unsigned(r.size()) != O.nv) return 0u;
-    if (!sc::feq(O.claims[0], claim)) return 0u;
+    const unsigned rej0 = (O.nv == 0u) ? PCS_REJECT_FINAL : 0u;
+    if ((O.d != 1u && O.d != 2u) || O.claims.size() != (std::size_t)O.nv + 1u ||
+        O.evals.size() != O.nv || r.size() != O.nv) return rej0;
+    if (!sc::feq(O.claims[0], claim)) return rej0;
     for (unsigned i = 0; i < O.nv; ++i) {
         if (!sc::feq(fe_add(O.evals[i][0], O.evals[i][1]), O.claims[i])) return i;
         fp::fe nc;

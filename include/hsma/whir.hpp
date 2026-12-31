@@ -157,7 +157,12 @@ inline bool _get_opening(const std::uint8_t* d, std::size_t n, std::size_t& o, p
         v = 0; for (int i = 0; i < 4; ++i) v |= (unsigned)d[o + i] << (8 * i); o += 4; return true;
     };
     if (!get4(O.nv) || !get4(O.d)) return false;
-    O.claims.resize(O.nv + 1);
+    if (O.d != 1u && O.d != 2u) return false;
+    // Pre-allocation wire-length bound in 64-bit arithmetic (prevents 32-bit nv+1 wrap
+    // and multi-hundred-GiB allocation from hostile wire headers):
+    const std::uint64_t need = 32ull * (4ull * (std::uint64_t)O.nv + 3ull);
+    if (need > (std::uint64_t)(n - o)) return false;
+    O.claims.resize((std::size_t)O.nv + 1u);
     for (auto& c : O.claims) if (!_get_fe(d, n, o, c)) return false;
     O.evals.resize(O.nv);
     for (auto& e : O.evals) for (unsigned t = 0; t < 3; ++t) if (!_get_fe(d, n, o, e[t])) return false;
@@ -253,23 +258,25 @@ inline Proof wrap_open(const std::vector<fp::fe>& evals) noexcept {
     return P;
 }
 
-// verifier: no witness. stage ids: 1 T1-chain, 2 v==fa, 3 ood_commit,
-// 4 T2-chain, 5 the independent fb identity.
+// verifier: no witness. stage ids: 1 T1-chain (d==1), 2 v==fa, 3 ood_commit,
+// 4 T2-chain (d==2 & claims[0]==sum_j w_j*ood_j), 5 the independent fb identity.
 inline bool wrap_verify(const Proof& P, unsigned nv, unsigned* stage) noexcept {
     *stage = 0;
-    if (pcs::verify(P.T1, P.C) != nv) { *stage = 1; return false; }
-    if (!sc::feq(P.v, P.T1.fa))       { *stage = 2; return false; }
+    if (P.T1.d != 1u || pcs::verify(P.T1, P.C) != nv) { *stage = 1; return false; }
+    if (!sc::feq(P.v, P.T1.fa))                       { *stage = 2; return false; }
     {
         fp::Sponge sp(dom::Dom::HSM_SUMCHECK_v1);
         for (unsigned j = 0; j < K_OOD; ++j) sp.absorb(P.ood[j]);
         if (!sc::feq(sp.squeeze(), P.ood_commit)) { *stage = 3; return false; }
     }
-    if (pcs::verify(P.T2, P.C2) != nv) { *stage = 4; return false; }
-    {   // the independent fb: tau from C, w from ood_commit, r2 from C2 - all ours
+    if (P.T2.d != 2u || pcs::verify(P.T2, P.C2) != nv) { *stage = 4; return false; }
+    {   // the independent fb AND structural batch claim <f, Wbar> == sum_j w_j * ood_j:
+        // tau from C, w from ood_commit, r2 from C2 - all ours
         std::byte cb[32]; fp::fe_to_le_bytes(P.C, cb);   // CA-R132: le_bytes canonicalizes internally;
         std::byte ob[32]; fp::fe_to_le_bytes(P.ood_commit, ob);   // CA-R132: never pre-canonicalize;
         const std::vector<fp::fe> r2 = pcs::derive_points(P.C2, nv);
         fp::fe fbv = fp::fe_zero();
+        fp::fe ood_batch_claim = fp::fe_zero();
         for (unsigned j = 0; j < K_OOD; ++j) {
             std::vector<fp::fe> tj;
             for (unsigned w2 = 0; w2 < nv; ++w2) {
@@ -279,9 +286,12 @@ inline bool wrap_verify(const Proof& P, unsigned nv, unsigned* stage) noexcept {
             }
             char lab2[48]; std::snprintf(lab2, sizeof(lab2), "HSMA_WHIR_W|%u", j);
             std::uint8_t dg2[32]; sha_cat(lab2, ob, dg2);
-            fbv = fp::fe_add(fbv, fp::fe_mul(digest_scalar(dg2), eq_point(tj, r2)));
+            const fp::fe wj = digest_scalar(dg2);
+            fbv = fp::fe_add(fbv, fp::fe_mul(wj, eq_point(tj, r2)));
+            ood_batch_claim = fp::fe_add(ood_batch_claim, fp::fe_mul(wj, P.ood[j]));
         }
-        if (!sc::feq(P.T2.fb, fbv)) { *stage = 5; return false; }
+        if (!sc::feq(P.T2.claims[0], ood_batch_claim)) { *stage = 4; return false; }
+        if (!sc::feq(P.T2.fb, fbv))                    { *stage = 5; return false; }
     }
     return true;
 }

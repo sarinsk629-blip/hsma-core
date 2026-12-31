@@ -105,10 +105,14 @@ inline Transcript prove_2(unsigned nv, const std::vector<fp::fe>& a_in,
     return T;
 }
 
-// Returns: nv == ACCEPT; 0 = initial-claim failure; i = failing round;
+// Returns: nv == ACCEPT; 0 = initial-claim/arity failure (1 when nv == 0 so
+// rejection never collides with ACCEPT == 0); i = failing round;
 // nv+1 = final-eval mismatch (DEFECT-163, DEC-246).
 inline unsigned verify(const Transcript& T, const fp::fe& C) {
-    if (!feq(T.claims[0], C)) return 0u;
+    const unsigned rej0 = (T.nv == 0u) ? 1u : 0u;
+    if ((T.d != 1u && T.d != 2u) || T.claims.size() != (std::size_t)T.nv + 1u ||
+        T.evals.size() != T.nv || T.r.size() != T.nv) return rej0;
+    if (!feq(T.claims[0], C)) return rej0;
     for (unsigned i = 0; i < T.nv; ++i) {
         if (!feq(fe_add(T.evals[i][0], T.evals[i][1]), T.claims[i])) return i;
         const fp::fe re = chal(T.evals[i][0], T.evals[i][1], T.evals[i][2], T.d, T.claims[i]);
