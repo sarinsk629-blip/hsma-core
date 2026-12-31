@@ -1098,29 +1098,81 @@ inline std::size_t json_member_str(const std::string& t, const char* key) noexce
     if (p == std::string::npos || p >= t.size() || t[p] != '"') return std::string::npos;
     return p + 1;
 }
-// P23 (DEF-465): read a file-named claim member (a_file / b_file / c_file / proof_file)
-// from --large-claim-dir as RAW canonical LE bytes. A plain file name only: no path
-// separator, no "..". Returns false with a reason on any refusal.
+// P23 (DEF-465) / P24 hardened: read a file-named claim member (a_file / b_file /
+// c_file / proof_file / weights_file / batch_file) from --large-claim-dir as RAW
+// canonical LE bytes. Plain file name only (no path separator, no ".."), whitespace-
+// tolerant JSON key lookup (DEF-425), regular-file-only (no symlinks, FIFOs or devices),
+// and bounded by max_bytes BEFORE allocation.
 inline bool read_claim_file(const std::string& post_body, const char* member,
-                            std::vector<std::uint8_t>& out, std::string& why) {
-    const std::size_t mp = post_body.find("\"" + std::string(member) + "\":");
-    if (mp == std::string::npos) return true;                 // not named: nothing to do
+                            std::vector<std::uint8_t>& out, std::string& why,
+                            std::size_t max_bytes = ((std::size_t)1 << 33)) {
+    const std::string qkey = "\"" + std::string(member) + "\"";
+    const std::size_t vp = json_member_pos(post_body, qkey.c_str());
+    if (vp == std::string::npos) return true;                 // not named: nothing to do
     if (g_large_claim_dir.empty()) { why = std::string(member) + " requires --large-claim-dir (DEF-465)"; return false; }
-    const std::size_t q1 = post_body.find('"', mp + std::strlen(member) + 3);
-    const std::size_t q2 = post_body.find('"', q1 + 1);
-    if (q1 == std::string::npos || q2 == std::string::npos) { why = std::string(member) + " is malformed"; return false; }
-    const std::string name = post_body.substr(q1 + 1, q2 - q1 - 1);
+    if (vp >= post_body.size() || post_body[vp] != '"') { why = std::string(member) + " is malformed"; return false; }
+    const std::size_t q2 = post_body.find('"', vp + 1);
+    if (q2 == std::string::npos) { why = std::string(member) + " is malformed"; return false; }
+    const std::string name = post_body.substr(vp + 1, q2 - vp - 1);
     if (name.empty() || name.size() > 128 || name.find('/') != std::string::npos ||
         name.find('\\') != std::string::npos || name.find("..") != std::string::npos) {
         why = std::string(member) + " must be a plain file name"; return false;
     }
-    std::FILE* fp = std::fopen((g_large_claim_dir + "/" + name).c_str(), "rb");
+    const std::string full = g_large_claim_dir + "/" + name;
+#ifndef _WIN32
+    struct stat lst{};
+    if (::lstat(full.c_str(), &lst) != 0 || !S_ISREG(lst.st_mode)) {
+        why = std::string(member) + " cannot be opened"; return false;
+    }
+    int flags = O_RDONLY | O_NONBLOCK;
+#ifdef O_NOFOLLOW
+    flags |= O_NOFOLLOW;
+#endif
+    const int fd = ::open(full.c_str(), flags);
+    if (fd < 0) { why = std::string(member) + " cannot be opened"; return false; }
+    struct stat st{};
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        ::close(fd);
+        why = std::string(member) + " cannot be opened"; return false;
+    }
+    if (st.st_size < 0 || (std::uint64_t)st.st_size > (std::uint64_t)max_bytes) {
+        ::close(fd);
+        why = std::string(member) + " exceeds allowed byte bound"; return false;
+    }
+    out.clear();
+    out.reserve((std::size_t)st.st_size);
+    std::uint8_t tmp[65536];
+    for (;;) {
+        const ssize_t r = ::read(fd, tmp, sizeof(tmp));
+        if (r == 0) break;
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            ::close(fd); out.clear();
+            why = std::string(member) + " cannot be opened"; return false;
+        }
+        if (out.size() + (std::size_t)r > max_bytes) {
+            ::close(fd); out.clear();
+            why = std::string(member) + " exceeds allowed byte bound"; return false;
+        }
+        out.insert(out.end(), tmp, tmp + r);
+    }
+    ::close(fd);
+    return true;
+#else
+    std::FILE* fp = std::fopen(full.c_str(), "rb");
     if (!fp) { why = std::string(member) + " cannot be opened"; return false; }
     out.clear();
     std::uint8_t tmp[65536]; std::size_t r;
-    while ((r = std::fread(tmp, 1, sizeof(tmp), fp)) > 0) out.insert(out.end(), tmp, tmp + r);
+    while ((r = std::fread(tmp, 1, sizeof(tmp), fp)) > 0) {
+        if (out.size() + r > max_bytes) {
+            std::fclose(fp); out.clear();
+            why = std::string(member) + " exceeds allowed byte bound"; return false;
+        }
+        out.insert(out.end(), tmp, tmp + r);
+    }
     std::fclose(fp);
     return true;
+#endif
 }
 inline void serve_request(int fd, const NodeState& ns) noexcept {
     load_api_keys_once();
@@ -1298,8 +1350,8 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                 // P23 (DEF-465): a file-delivered claim carries "a_file"/"b_file" and NO
                 // hex member — the ingest block must run for it too (the bytes, the
                 // commitment, the tags and the demand binding all ride this block).
-                const bool a_by_file = post_body.find("\"a_file\":") != std::string::npos;
-                const bool b_by_file = post_body.find("\"b_file\":") != std::string::npos;
+                const bool a_by_file = json_member_pos(post_body, "\"a_file\"") != std::string::npos;
+                const bool b_by_file = json_member_pos(post_body, "\"b_file\"") != std::string::npos;
                 if ((ap != std::string::npos && a_by_file) || (bp2 != std::string::npos && b_by_file)) {
                     const std::string eb = "{\"error\":\"ambiguous delivery: a member rides either hex (\"a\"/\"b\") or a file (\"a_file\"/\"b_file\"), never both\",\"law\":\"DEF-465 large-claim delivery (fail-closed, no work id consumed)\"}";
                     const std::string er = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "
@@ -1337,7 +1389,8 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                     // law (commitment, canonical parse, shape gate, proofserde) is
                     // unchanged. Off by default: a *_file member without the flag is a 400.
                     {   std::string why; std::vector<std::uint8_t> fa, fb;
-                        if (!read_claim_file(post_body, "a_file", fa, why) || !read_claim_file(post_body, "b_file", fb, why)) {
+                        const std::size_t ab_cap = (std::size_t)n * n * 32;
+                        if (!read_claim_file(post_body, "a_file", fa, why, ab_cap) || !read_claim_file(post_body, "b_file", fb, why, ab_cap)) {
                             const std::string eb = "{\"error\":\"" + why + "\",\"law\":\"DEF-465 large-claim delivery (fail-closed, no work id consumed)\"}";
                             const std::string er = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "
                                 + std::to_string(eb.size()) + "\r\nConnection: close\r\n\r\n" + eb;
@@ -1746,11 +1799,10 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                 auto cp = json_member_str(post_body, "\"c\"");
                 auto pp2 = json_member_str(post_body, "\"proof\"");
                 const bool c_hex = (cp != std::string::npos), proof_hex = (pp2 != std::string::npos);
-                // DEF-465: a file-named c/proof stands in for the hex member (the branch below reads the file)
-                if (cp == std::string::npos && post_body.find("\"c_file\"") != std::string::npos) cp = 0;
-                if (pp2 == std::string::npos && post_body.find("\"proof_file\"") != std::string::npos) pp2 = 0;
-                const bool c_present = (cp != std::string::npos);
-                const bool p_present = (pp2 != std::string::npos);
+                const bool c_by_file = json_member_pos(post_body, "\"c_file\"") != std::string::npos;
+                const bool proof_by_file = json_member_pos(post_body, "\"proof_file\"") != std::string::npos;
+                const bool c_present = c_hex || c_by_file;
+                const bool p_present = proof_hex || proof_by_file;
                 if (c_present || p_present) {
                     auto reject = [&](const std::string& why) {
                         const std::string eb = std::string("{\"error\":\"") + why
@@ -1761,6 +1813,10 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                         send(fd, er.c_str(), er.size(), 0);
                         close(fd);
                     };
+                    if ((c_hex && c_by_file) || (proof_hex && proof_by_file)) {
+                        reject("ambiguous delivery: a member rides either hex (\"c\"/\"proof\") or a file (\"c_file\"/\"proof_file\"), never both (DEF-465)");
+                        return;
+                    }
                     if (c_present != p_present) {
                         reject("external proof malformed: \"c\" and \"proof\" must be submitted together");
                         return;
@@ -1786,20 +1842,15 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                         }
                         return out;
                     };
-                    const bool c_by_file = post_body.find("\"c_file\":") != std::string::npos;
-                    const bool proof_by_file = post_body.find("\"proof_file\":") != std::string::npos;
-                    if ((c_hex && c_by_file) || (proof_hex && proof_by_file)) {
-                        reject("ambiguous delivery: a member rides either hex (\"c\"/\"proof\") or a file (\"c_file\"/\"proof_file\"), never both (DEF-465)");
-                        return;
-                    }
+                    const std::size_t need = (std::size_t)n * n * 32;
                     auto craw = c_by_file ? std::vector<std::uint8_t>{} : hexbytes2(post_body, cp);
                     proofblob = proof_by_file ? std::vector<std::uint8_t>{} : hexbytes2(post_body, pp2);
                     {   std::string why; std::vector<std::uint8_t> fc, fp_;
-                        if (!read_claim_file(post_body, "c_file", fc, why) || !read_claim_file(post_body, "proof_file", fp_, why)) { reject(why); return; }
+                        if (!read_claim_file(post_body, "c_file", fc, why, need) ||
+                            !read_claim_file(post_body, "proof_file", fp_, why, (std::size_t)1 << 20)) { reject(why); return; }
                         if (!fc.empty()) craw = fc;
                         if (!fp_.empty()) proofblob = fp_;
                     }
-                    const std::size_t need = (std::size_t)n * n * 32;
                     // DEF-432: the WIRE-SIZE admission law — the legal proof
                     // size is a pure function of the shape (the parser's
                     // exact-length check enforces it structurally); this
@@ -1992,7 +2043,7 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
         // P23 (DEF-465): "weights_file" names a RAW canonical-LE file inside
         // --large-claim-dir (the same delivery law as a_file/b_file): the
         // 10,000 x 10,000 target model is 3.2 GB — it can never ride JSON hex.
-        const bool w_by_file = post_body.find("\"weights_file\":") != std::string::npos;
+        const bool w_by_file = json_member_pos(post_body, "\"weights_file\"") != std::string::npos;
         if (wpos != std::string::npos && w_by_file) {
             const std::string eb = "{\"error\":\"ambiguous registration: weights ride either hex (\"weights\") or a file (\"weights_file\"), never both\",\"law\":\"DEF-465 large-claim delivery (fail-closed)\"}";
             const std::string er = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "
@@ -2021,7 +2072,7 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                     return;
                 } else if (w_by_file) {
                     std::string why; std::vector<std::uint8_t> wraw;
-                    if (!read_claim_file(post_body, "weights_file", wraw, why)) {
+                    if (!read_claim_file(post_body, "weights_file", wraw, why, (std::size_t)wn * wn * 32)) {
                         model_400(why.c_str(), "DEF-465 large-claim delivery (fail-closed)");
                         return;
                     }
@@ -2232,7 +2283,7 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                         std::string why;
                         // the file reader takes the body; build a tiny body carrying this one name
                         const std::string one = "{\"batch_file\":\"" + nm + "\"}";
-                        if (!read_claim_file(one, "batch_file", rb, why)) { derr = "batch_files: a name is not a plain file name, or --large-claim-dir is not set"; break; }
+                        if (!read_claim_file(one, "batch_file", rb, why, (std::size_t)dn * dn * 32)) { derr = "batch_files: a name is not a plain file name, exceeds byte bound, or --large-claim-dir is not set"; break; }
                         if (rb.size() != (std::size_t)dn * dn * 32) { derr = "each batch file must hold n*n canonical 32-byte field elements (raw LE)"; break; }
                         for (std::size_t k = 0; k < rb.size() / 32; ++k)
                             if (!fp::fe_from_le_bytes(reinterpret_cast<const std::byte*>(rb.data() + k * 32)).ok) { derr = "a batch file carries a non-canonical field element (DEC-105)"; break; }
@@ -2243,7 +2294,7 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                         derr = "dataset registration REJECTED: duplicate batch commitments (the index-replay hole — each batch must be distinct)";
                 }
                 if (derr) {
-                    const std::string eb = std::string("{\"error\":") + derr + ",\"law\":\"DEF-427 P2 dataset registration (file delivery DEF-465; fail-closed)\"}";
+                    const std::string eb = std::string("{\"error\":\"") + derr + "\",\"law\":\"DEF-427 P2 dataset registration (file delivery DEF-465; fail-closed)\"}";
                     const std::string er = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "
                         + std::to_string(eb.size()) + "\r\nConnection: close\r\n\r\n" + eb;
                     send(fd, er.c_str(), er.size(), 0);

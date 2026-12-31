@@ -18,12 +18,29 @@
 using namespace hsma;
 
 static std::vector<fp::fe> mat(unsigned n, unsigned seed) {
-    std::vector<fp::fe> m;
-    m.reserve((std::size_t)n * n);
-    std::uint64_t h = seed * 2654435761ull + 12345;
+    // Full-width 255-bit canonical F_p sampling (SHA-256 rejection sampling) so all
+    // 4 Montgomery limbs are populated instead of 20-bit integers.
+    std::vector<fp::fe> m((std::size_t)n * n);
+    std::uint8_t prefix[4];
+    for (int k = 0; k < 4; ++k) prefix[k] = (std::uint8_t)(seed >> (8 * k));
+    digest::Sha256 base;
+    base.update(prefix, 4);
     for (std::size_t i = 0; i < (std::size_t)n * n; ++i) {
-        h = h * 6364136223846793005ull + 1442695040888963407ull;
-        m.push_back(fp::fe_from_u64((h >> 20) & 0xFFFFFull));
+        std::uint8_t ile[8];
+        for (int k = 0; k < 8; ++k) ile[k] = (std::uint8_t)(i >> (8 * k));
+        digest::Sha256 hi = base;
+        hi.update(ile, 8);
+        for (std::uint32_t nonce = 0;; ++nonce) {
+            std::uint8_t nle[4], dig[32];
+            for (int k = 0; k < 4; ++k) nle[k] = (std::uint8_t)(nonce >> (8 * k));
+            digest::Sha256 h = hi;
+            h.update(nle, 4);
+            h.finish(dig);
+            std::byte bb[32];
+            for (int b = 0; b < 32; ++b) bb[b] = std::byte(dig[b]);
+            const auto r = fp::fe_from_le_bytes(bb);
+            if (r.ok) { m[i] = r.value; break; }
+        }
     }
     return m;
 }
@@ -54,7 +71,8 @@ int main(int argc, char** argv) {
         std::vector<fp::fe> r(nv);
         for (unsigned i = 0; i < nv; ++i) r[i] = fp::fe_from_u64(i + 1);
         const char* freivalds_ok = "null";
-        double strip_only = 0, hash_only = 0, commit_sp = 0, commit_sh = 0, commit_sh_ni = 0, commit_one = 0, claim = 0, fold = 0, eval = 0, sumcheck = 0, open = 0, gemm = 0, parse = 0, freivalds = 0;
+        const char* freivalds_fs_ok = "null";
+        double strip_only = 0, hash_only = 0, commit_sp = 0, commit_sh = 0, commit_sh_ni = 0, commit_one = 0, claim = 0, fold = 0, eval = 0, sumcheck = 0, open = 0, gemm = 0, parse = 0, freivalds = 0, freivalds_fs = 0, freivalds_fs_cached = 0;
         if (n <= 1024) {   pouw::g_challenge_law = "sponge"; commit_sp = ms([&] { (void)pouw::array_commit(A); (void)pouw::array_commit(B); (void)pouw::array_commit(C); }); }
         // DEF-466: the SAME commitment under the two SHA-256 block transforms
         digest::g_sha_ni_enabled = false;
@@ -83,18 +101,21 @@ int main(int argc, char** argv) {
             parse = ms([&] { for (std::size_t k = 0; k < out.size(); ++k) out[k] = fp::fe_from_le_bytes(reinterpret_cast<const std::byte*>(raw.data() + k * 32)).value; sink += out[7].l[0]; });
             if (sink == 12345) std::fprintf(stderr, " ");
         }
-        {   // Freivalds in the SAME field arithmetic (an EXACT check for a verifier that holds A, B, C):
-            // r uniform in F_p^n; C.r == A.(B.r) — one round has soundness error 1/p over F_p
-            std::vector<fp::fe> r(n), br(n, fp::fe_zero()), cr(n, fp::fe_zero()), abr(n, fp::fe_zero());
-            for (unsigned k = 0; k < n; ++k) r[k] = fp::fe_from_u64(0x9E3779B97F4A7C15ull * (k + 1) + 7);
-            freivalds = ms([&] {
-                for (unsigned k = 0; k < n; ++k) { fp::fe acc = fp::fe_zero(); for (unsigned j = 0; j < n; ++j) acc = fp::fe_add(acc, fp::fe_mul(B[(std::size_t)k * n + j], r[j])); br[k] = acc; }
-                for (unsigned i = 0; i < n; ++i) { fp::fe acc = fp::fe_zero(); for (unsigned k = 0; k < n; ++k) acc = fp::fe_add(acc, fp::fe_mul(A[(std::size_t)i * n + k], br[k])); abr[i] = acc; }
-                for (unsigned i = 0; i < n; ++i) { fp::fe acc = fp::fe_zero(); for (unsigned j = 0; j < n; ++j) acc = fp::fe_add(acc, fp::fe_mul(C[(std::size_t)i * n + j], r[j])); cr[i] = acc; }
-            });
-            bool ok = true; for (unsigned i = 0; i < n; ++i) ok = ok && (cr[i] == abr[i]);
-            std::fprintf(stderr, "n=%u freivalds %s (%.1f ms)\n", n, honest_product ? (ok ? "OK" : "MISMATCH") : "not checked (no honest product at this size)", freivalds);
-            if (!honest_product) freivalds_ok = "null"; else freivalds_ok = ok ? "true" : "false";
+        {   // Secure Freivalds in the SAME field arithmetic (P24):
+            //   1) Verifier-private CSPRNG r in F_p^n (unconditional 1/p soundness when verifier holds A, B, C)
+            //   2) Commitment-bound Fiat-Shamir r derived from SHA-256 commitments of (A, B, C, dims)
+            //   3) Commitment-bound Fiat-Shamir with pre-cached (comA, comB), hashing only C
+            bool ok_csprng = false, ok_fs = false, ok_fs_cached = false;
+            freivalds = ms([&] { ok_csprng = pouw::verify_freivalds_csprng(A, B, C, n, n, n); });
+            pouw::g_challenge_law = "sha2";
+            const fp::fe cA = pouw::array_commit(A), cB = pouw::array_commit(B);
+            freivalds_fs = ms([&] { ok_fs = pouw::verify_freivalds_fs(A, B, C, n, n, n); });
+            freivalds_fs_cached = ms([&] { ok_fs_cached = pouw::verify_freivalds_fs_precommitted(A, B, C, cA, cB, n, n, n); });
+            std::fprintf(stderr, "n=%u freivalds csprng=%s (%.1f ms) fs=%s (%.1f ms, cached %.1f ms)\n",
+                         n, honest_product ? (ok_csprng ? "OK" : "MISMATCH") : "not checked", freivalds,
+                         honest_product ? (ok_fs && ok_fs_cached ? "OK" : "MISMATCH") : "not checked", freivalds_fs, freivalds_fs_cached);
+            if (!honest_product) { freivalds_ok = "null"; freivalds_fs_ok = "null"; }
+            else { freivalds_ok = ok_csprng ? "true" : "false"; freivalds_fs_ok = (ok_fs && ok_fs_cached) ? "true" : "false"; }
         }
         {   volatile std::uint64_t sink = 0;   // keep the result alive so the optimiser cannot elide the fold
             claim = ms([&] { const auto c = pouw::claim_from_C(C, n, n, g, d); sink += c.l[0]; });
@@ -114,13 +135,16 @@ int main(int argc, char** argv) {
         const double verify_sha2 = commit_sh + rest;
         const double verify_sha2_ni = commit_sh_ni + rest;
         const double verify_sponge = (n <= 1024) ? commit_sp + rest : 0.0;
-        std::fprintf(f, "%s    {\"n\": %u, \"sha_ni\": %s, \"commit3_sponge_ms\": %.3f, \"commit3_sha2_ms\": %.3f, \"commit3_sha2_hw_ms\": %.3f, "
-                         "\"commit_one_array_ms\": %.3f, \"strip3_ms\": %.3f, \"hash3_ms\": %.3f, \"parse_one_matrix_ms\": %.3f, \"freivalds_field_ms\": %.3f, \"freivalds_ok\": %s, \"honest_product\": %s, "
+        std::fprintf(f, "%s    {\"n\": %u, \"sha_ni\": %s, \"full_width_255bit_inputs\": true, \"commit3_sponge_ms\": %.3f, \"commit3_sha2_ms\": %.3f, \"commit3_sha2_hw_ms\": %.3f, "
+                         "\"commit_one_array_ms\": %.3f, \"strip3_ms\": %.3f, \"hash3_ms\": %.3f, \"parse_one_matrix_ms\": %.3f, "
+                         "\"freivalds_field_ms\": %.3f, \"freivalds_csprng_ms\": %.3f, \"freivalds_fs_sha2_ms\": %.3f, \"freivalds_fs_cached_ab_ms\": %.3f, "
+                         "\"freivalds_ok\": %s, \"freivalds_fs_ok\": %s, \"honest_product\": %s, "
                          "\"claim_from_C_ms\": %.3f, "
                          "\"fold_witness_ms\": %.3f, \"direct_eval_ms\": %.3f, \"sumcheck_prove_verify_ms\": %.3f, \"pcs_open_verify_ms\": %.3f, "
                          "\"verify_total_sha2_ms\": %.3f, \"verify_total_sha2_hw_ms\": %.3f, \"verify_total_sponge_ms\": %.3f, \"field_gemm_ms\": %.3f, \"elements\": %llu, "
                          "\"field_bytes_per_matrix\": %llu}\n",
-                     first ? "" : ",\n", n, digest::sha_ni_available() ? "true" : "false", commit_sp, commit_sh, commit_sh_ni, commit_one, strip_only, hash_only, parse, freivalds, freivalds_ok, honest_product ? "true" : "false",
+                     first ? "" : ",\n", n, digest::sha_ni_available() ? "true" : "false", commit_sp, commit_sh, commit_sh_ni, commit_one, strip_only, hash_only, parse,
+                     freivalds, freivalds, freivalds_fs, freivalds_fs_cached, freivalds_ok, freivalds_fs_ok, honest_product ? "true" : "false",
                      claim, fold, eval, sumcheck, open, verify_sha2, verify_sha2_ni, verify_sponge, gemm,
                      (unsigned long long)((std::size_t)n * n), (unsigned long long)((std::size_t)n * n * 32));
         first = false;
