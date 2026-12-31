@@ -1,7 +1,7 @@
 {
  "experiment": "hsma_p16_layernorm_numerical_survey",
- "timestamp_utc": "2026-12-30T17:48:12Z",
- "software_commit": "81b2dd3ab0bd",
+ "timestamp_utc": "2026-12-31T08:08:41Z",
+ "software_commit": "1d52ddde6888",
  "law": "DEF-433 v2 / DEF-434: conventional affine-free LayerNorm, exact integers (mu floor-half-up; den = SS + n, epsilon = 1 per element; R = isqrt(n*den*2^32); out = round-half-up(2^15 * d_i * n * 2^16 / R))",
  "claim_under_survey": "max deviation vs the float64 reference <= 1 LSB at scale 2^15 over transformer-width rows",
  "domain_surveyed": {
@@ -30,7 +30,7 @@
    "n": 256,
    "max_abs_dev_lsb": 0.5126
   },
-  "elapsed_s": 0.02
+  "elapsed_s": 0.021
  },
  "per_row_deviations": [
   {
@@ -3566,15 +3566,15 @@
  },
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "81b2dd3ab0bd",
-  "git_commit_full": "81b2dd3ab0bd846ab6c624adee1ae542f5e8d01b",
+  "git_commit": "1d52ddde6888",
+  "git_commit_full": "1d52ddde6888c71bf3f5c2db13d4b73825f5f591",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
   "build_type": "MinSizeRel",
   "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
   "node_binary": "../../build/epoch_node",
-  "node_binary_sha256": "32f06ea830f75f1b6304b958eb76e6525a0fb03ba1b942176342bcd0fa50e7a0",
+  "node_binary_sha256": "fb0cfe175da9192d06156f3651b4232d08e8f269120f494d6f0a19a7670ea06a",
   "node_cmd": "HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
   "experiment_cmd": "layernorm_survey.py --repo ../.. --node-bin ../../build/epoch_node --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact --receipt /tmp/p20_receipts/receipt_layernorm_survey.json",
   "host": {
@@ -3583,7 +3583,7 @@
    "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2026-12-30T17:48:12Z",
+  "generated_at_utc": "2026-12-31T08:08:41Z",
   "survey": {
    "seed": 7,
    "runs": 200,

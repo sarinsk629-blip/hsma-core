@@ -1,0 +1,207 @@
+{
+ "experiment": "hsma_p22_double_settlement",
+ "settle_law": "open",
+ "decree_law": "content-v2",
+ "timestamp_utc": "2026-12-31T08:47:18Z",
+ "software_commit": "1d52ddde6888",
+ "milestone": "P22 PHASE 2: the distributed double-settlement attack \u2014 a real partition, a barrier-synchronised submission of the SAME content to two content-law nodes, reconnection, and a SIGKILL+restart of both",
+ "nodes": {
+  "A": {
+   "p2p": "10.0.0.2:32233",
+   "flags": "--demand-policy strict --shape-law exact --registry-law journal --registry-journal settled.jnl --decree-law content-v2 --member-id 1"
+  },
+  "B": {
+   "p2p": "10.0.0.3:32234",
+   "flags": "--demand-policy strict --shape-law exact --verify-mode external-proof --seed 10.0.0.2:32233 --registry-law journal --registry-journal settled.jnl --decree-law content-v2 --member-id 2"
+  }
+ },
+ "finding": {
+  "content_id": "be4e96565cca9629ec0da114bb6beba3192a8e0cc08755c53c365ea5cf645dad",
+  "partitioned_submission": {
+   "A": {
+    "http": 200,
+    "error": null,
+    "work_id": 1,
+    "verified": true,
+    "credit": {
+     "verified_done": true,
+     "settled_macs": 274625,
+     "credited": true
+    }
+   },
+   "B": {
+    "http": 200,
+    "error": null,
+    "work_id": 1,
+    "verified": true,
+    "credit": {
+     "verified_done": true,
+     "settled_macs": 274625,
+     "credited": true
+    }
+   }
+  },
+  "both_credited_while_partitioned": true,
+  "journal_before_reconnect": {
+   "A": {
+    "records": 1,
+    "torn_tail_dropped": 0,
+    "content_marked_remote": 0,
+    "law": "DEF-440/DEF-441/DEF-443",
+    "poisoned": false,
+    "error": "",
+    "failed_appends": 0,
+    "settlements_refused": 0,
+    "snapshots": 0,
+    "bytes": 532,
+    "snapshot_records": 100000
+   },
+   "B": null
+  },
+  "after_reconnect": {
+   "A": {
+    "content_decrees": {
+     "received": 0,
+     "bound": 0,
+     "marked": 0,
+     "unattributed": 0,
+     "dropped_unbound": 0,
+     "bad_signature": 0,
+     "conflicts": 1,
+     "forwarded_on_connect": 0,
+     "law": "DEF-445/450"
+    },
+    "decree_v2": {
+     "accepted": 1,
+     "stale_epoch": 0,
+     "tip_mismatch": 0,
+     "parent_tip": 1
+    },
+    "content_conflicts_by_identity": 1,
+    "useful": {
+     "pouw_weight": 262144
+    },
+    "credit_after_reconnect": {
+     "verified_done": true,
+     "settled_macs": 274625,
+     "credited": true
+    }
+   },
+   "B": {
+    "content_decrees": {
+     "received": 0,
+     "bound": 0,
+     "marked": 0,
+     "unattributed": 0,
+     "dropped_unbound": 0,
+     "bad_signature": 0,
+     "conflicts": 1,
+     "forwarded_on_connect": 0,
+     "law": "DEF-445/450"
+    },
+    "decree_v2": {
+     "accepted": 1,
+     "stale_epoch": 0,
+     "tip_mismatch": 0,
+     "parent_tip": 1
+    },
+    "content_conflicts_by_identity": 1,
+    "useful": {
+     "pouw_weight": 262144
+    },
+    "credit_after_reconnect": {
+     "verified_done": true,
+     "settled_macs": 274625,
+     "credited": true
+    }
+   }
+  },
+  "conflicts_after_reconnect": {
+   "A": 1,
+   "B": 1
+  },
+  "both_credited_after_reconnect": true,
+  "after_restart": {
+   "A": {
+    "journal": {
+     "records": 1,
+     "torn_tail_dropped": 0,
+     "content_marked_remote": 0,
+     "law": "DEF-440/DEF-441/DEF-443",
+     "poisoned": false,
+     "error": "",
+     "failed_appends": 0,
+     "settlements_refused": 0,
+     "snapshots": 0,
+     "bytes": 532,
+     "snapshot_records": 100000
+    },
+    "useful": {
+     "pouw_weight": 262144
+    }
+   },
+   "B": {
+    "journal": {
+     "records": 1,
+     "torn_tail_dropped": 0,
+     "content_marked_remote": 0,
+     "law": "DEF-440/DEF-441/DEF-443",
+     "poisoned": false,
+     "error": "",
+     "failed_appends": 0,
+     "settlements_refused": 0,
+     "snapshots": 0,
+     "bytes": 532,
+     "snapshot_records": 100000
+    },
+    "useful": {
+     "pouw_weight": 262144
+    }
+   }
+  },
+  "same_content_after_restart": {
+   "A": {
+    "http": 409,
+    "error": "duplicate_work: content already settled"
+   },
+   "B": {
+    "http": 409,
+    "error": "duplicate_work: content already settled"
+   }
+  },
+  "once_only_per_node_after_restart": true,
+  "outcome": "BOTH nodes credited the SAME computation identity while partitioned and BOTH credits survived reconnection and a SIGKILL+restart of both nodes (each node's journal durably holds its own credit). The credit is once-only PER NODE, not per network."
+ },
+ "both_credited_permanently": true,
+ "aborted": null,
+ "cleanup": {
+  "survivors": [],
+  "outer_links_after": [
+   "lo"
+  ],
+  "veth_or_bridge_remaining": []
+ },
+ "duration_s": 30.5,
+ "provenance": {
+  "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
+  "git_commit": "1d52ddde6888",
+  "git_commit_full": "1d52ddde6888c71bf3f5c2db13d4b73825f5f591",
+  "git_dirty": false,
+  "git_dirty_files": [],
+  "git_dirty_allowed": false,
+  "build_type": "Release",
+  "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
+  "node_binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node",
+  "node_binary_sha256": "fb0cfe175da9192d06156f3651b4232d08e8f269120f494d6f0a19a7670ea06a",
+  "node_cmd": "A: cd /tmp/hsma_isolated/node_A && exec taskset -c 0 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32233 --demand-policy strict --shape-law exact --registry-law journal --registry-journal settled.jnl --decree-law content-v2 --member-id 1 | B: cd /tmp/hsma_isolated/node_B && exec taskset -c 1 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32234 --demand-policy strict --shape-law exact --verify-mode external-proof --seed 10.0.0.2:32233 --registry-law journal --registry-journal settled.jnl --decree-law content-v2 --member-id 2",
+  "experiment_cmd": "examples/pouw_experiment/double_settlement_attack.py --decree-law content-v2 --node-bin build/epoch_node --worker-bin build/claim_worker --repo . --receipt /tmp/p22_receipts/receipt_double_settlement_v2.json --scratch /tmp/p22/ev_ds2",
+  "host": {
+   "arch": "x86_64",
+   "cpus": 2,
+   "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
+   "python": "3.12.16"
+  },
+  "generated_at_utc": "2026-12-31T08:47:18Z"
+ },
+ "honest_scope": "ONE kernel, two namespace-isolated stacks. A real partition (the outer veth end set down). The finding is whatever was measured; a per-network once-only settlement is NOT claimed by this experiment under any outcome."
+}

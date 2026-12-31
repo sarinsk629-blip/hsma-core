@@ -1,0 +1,104 @@
+{
+ "experiment": "hsma_p22_crash_durability",
+ "timestamp_utc": "2026-12-31T08:52:25Z",
+ "software_commit": "1d52ddde6888",
+ "milestone": "P22 PHASE 5: SIGKILL at every settlement persistence boundary, restart in the same namespaces, read the journal, resubmit the same content",
+ "boundaries": {
+  "B0_before_submit": {
+   "journal_after_restart": {
+    "records": 0,
+    "content_marked_remote": 0,
+    "torn_tail_dropped": 0,
+    "poisoned": false,
+    "snapshots": 0
+   },
+   "resubmit_http": 200,
+   "resubmit_error": null,
+   "resubmit_credit": {
+    "verified_done": true,
+    "settled_macs": 274625,
+    "credited": true
+   },
+   "trigger_seen": null
+  },
+  "B1_after_200_before_settle": {
+   "journal_after_restart": {
+    "records": 2,
+    "content_marked_remote": 0,
+    "torn_tail_dropped": 0,
+    "poisoned": false,
+    "snapshots": 0
+   },
+   "resubmit_http": 409,
+   "resubmit_error": "duplicate_work: content already settled",
+   "resubmit_credit": {
+    "credited": null
+   },
+   "trigger_seen": null
+  },
+  "B2_after_settled_before_gossip": {
+   "journal_after_restart": {
+    "records": 3,
+    "content_marked_remote": 0,
+    "torn_tail_dropped": 0,
+    "poisoned": false,
+    "snapshots": 0
+   },
+   "resubmit_http": 409,
+   "resubmit_error": "duplicate_work: content already settled",
+   "resubmit_credit": {
+    "credited": null
+   },
+   "trigger_seen": true
+  },
+  "B3_after_gossip": {
+   "journal_after_restart": {
+    "records": 4,
+    "content_marked_remote": 0,
+    "torn_tail_dropped": 0,
+    "poisoned": false,
+    "snapshots": 0
+   },
+   "resubmit_http": 409,
+   "resubmit_error": "duplicate_work: content already settled",
+   "resubmit_credit": {
+    "credited": null
+   },
+   "trigger_seen": true
+  },
+  "summary": {
+   "zero_or_exactly_once_everywhere": true,
+   "law": "a durable record => the resubmit is refused; no record => the resubmit settles exactly once"
+  }
+ },
+ "aborted": null,
+ "cleanup": {
+  "survivors": [],
+  "outer_links_after": [
+   "lo"
+  ]
+ },
+ "duration_s": 136.4,
+ "provenance": {
+  "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
+  "git_commit": "1d52ddde6888",
+  "git_commit_full": "1d52ddde6888c71bf3f5c2db13d4b73825f5f591",
+  "git_dirty": false,
+  "git_dirty_files": [],
+  "git_dirty_allowed": false,
+  "build_type": "Release",
+  "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
+  "node_binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node",
+  "node_binary_sha256": "fb0cfe175da9192d06156f3651b4232d08e8f269120f494d6f0a19a7670ea06a",
+  "node_cmd": "A: cd /tmp/hsma_isolated/node_A && exec taskset -c 0 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32233 --demand-policy strict --shape-law exact --registry-law journal --registry-journal settled.jnl --decree-law content",
+  "experiment_cmd": "examples/pouw_experiment/crash_durability_attack.py --node-bin build/epoch_node --worker-bin build/claim_worker --repo . --receipt /tmp/p22_receipts/receipt_crash_durability.json --scratch /tmp/p22/ev_cr",
+  "host": {
+   "arch": "x86_64",
+   "cpus": 2,
+   "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
+   "python": "3.12.16"
+  },
+  "generated_at_utc": "2026-12-31T08:52:25Z"
+ },
+ "honest_scope": "The kill is placed by the node's own log line (admitted / settled / sent to), so each boundary is a real event; the exact instruction the kill lands on within the ~ms window is not controlled. I/O-failure injection (write/flush/fsync) is covered by conformance step84 S3 and the P20 live disk-full gate."
+}

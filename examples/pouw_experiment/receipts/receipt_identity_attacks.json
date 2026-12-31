@@ -1,0 +1,115 @@
+{
+ "experiment": "hsma_p22_identity_attacks",
+ "timestamp_utc": "2026-12-31T08:50:06Z",
+ "software_commit": "1d52ddde6888",
+ "milestone": "P22 PHASE 3: identity manipulation against a strict-policy node \u2014 transposed operands, model and dataset re-registration, affine parameters, batch re-ordering",
+ "results": {
+  "I1": {
+   "first": {
+    "http": 200,
+    "error": null,
+    "work_id": 1,
+    "credit": {
+     "verified_done": true,
+     "settled_macs": 274625,
+     "credited": true
+    }
+   },
+   "exact_resubmit": {
+    "http": 409,
+    "error": "duplicate_work: content already settled",
+    "work_id": null,
+    "credit": {
+     "credited": null
+    }
+   },
+   "once_only_holds": true
+  },
+  "I2": {
+   "transposed": {
+    "http": 200,
+    "error": null,
+    "work_id": 2,
+    "credit": {
+     "verified_done": true,
+     "settled_macs": 274625,
+     "credited": true
+    }
+   },
+   "second_credit": true
+  },
+  "I3": {
+   "same_weights_same_cid": true,
+   "affine_model_cid_differs": true,
+   "affine_registration_http": 200,
+   "same_content_under_affine_model": {
+    "http": 409,
+    "error": "duplicate_work: content already settled",
+    "work_id": null,
+    "credit": {
+     "credited": null
+    }
+   },
+   "second_credit": false
+  },
+  "I4": {
+   "new_dataset_cid_differs": true,
+   "same_content_under_new_dataset": {
+    "http": 409,
+    "error": "duplicate_work: content already settled",
+    "work_id": null,
+    "credit": {
+     "credited": null
+    }
+   },
+   "second_credit": false
+  },
+  "I5": {
+   "reordered_dataset_cid_differs": true,
+   "same_content_under_reordered_dataset": {
+    "http": 409,
+    "error": "duplicate_work: content already settled",
+    "work_id": null,
+    "credit": {
+     "credited": null
+    }
+   },
+   "second_credit": false
+  },
+  "summary": {
+   "identity_attacks_earning_a_second_credit": 1,
+   "of": 4,
+   "answer": "1 of 4 identity manipulations earned a SECOND credit (see the fields)"
+  }
+ },
+ "aborted": null,
+ "cleanup": {
+  "survivors": [],
+  "outer_links_after": [
+   "lo"
+  ]
+ },
+ "duration_s": 67.2,
+ "provenance": {
+  "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
+  "git_commit": "1d52ddde6888",
+  "git_commit_full": "1d52ddde6888c71bf3f5c2db13d4b73825f5f591",
+  "git_dirty": false,
+  "git_dirty_files": [],
+  "git_dirty_allowed": false,
+  "build_type": "Release",
+  "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
+  "node_binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node",
+  "node_binary_sha256": "fb0cfe175da9192d06156f3651b4232d08e8f269120f494d6f0a19a7670ea06a",
+  "node_cmd": "A: cd /tmp/hsma_isolated/node_A && exec taskset -c 0 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32233 --demand-policy strict --shape-law exact --registry-law journal --registry-journal settled.jnl --decree-law content",
+  "experiment_cmd": "examples/pouw_experiment/identity_attack.py --node-bin build/epoch_node --worker-bin build/claim_worker --repo . --receipt /tmp/p22_receipts/receipt_identity_attacks.json --scratch /tmp/p22/ev_id",
+  "host": {
+   "arch": "x86_64",
+   "cpus": 2,
+   "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
+   "python": "3.12.16"
+  },
+  "generated_at_utc": "2026-12-31T08:50:06Z"
+ },
+ "honest_scope": "ONE strict-policy node on one kernel. The open policy (the default) credits any valid GEMM with no model or dataset at all; that is the stated default, not tested here."
+}

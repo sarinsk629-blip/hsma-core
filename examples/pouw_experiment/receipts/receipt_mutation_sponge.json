@@ -1,11 +1,11 @@
 {
  "experiment": "hsma_p21_mutation_campaign",
- "timestamp_utc": "2026-12-30T17:41:25Z",
- "software_commit": "81b2dd3ab0bd",
+ "timestamp_utc": "2026-12-31T08:37:24Z",
+ "software_commit": "1d52ddde6888",
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "81b2dd3ab0bd",
-  "git_commit_full": "81b2dd3ab0bd846ab6c624adee1ae542f5e8d01b",
+  "git_commit": "1d52ddde6888",
+  "git_commit_full": "1d52ddde6888c71bf3f5c2db13d4b73825f5f591",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
@@ -14,20 +14,20 @@
   "node_binary": "",
   "node_binary_sha256": "",
   "node_cmd": "",
-  "experiment_cmd": "examples/pouw_experiment/mutation_campaign.py --vectors /tmp/p21/vectors.json --driver build/mutation_driver --out /tmp/p21_receipts/receipt_mutation_sponge.json",
+  "experiment_cmd": "examples/pouw_experiment/mutation_campaign.py --vectors /tmp/p22/vectors.json --driver build/mutation_driver --out /tmp/p22_receipts/receipt_mutation_sponge.json",
   "host": {
    "arch": "x86_64",
    "cpus": 2,
    "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2026-12-30T17:41:25Z",
+  "generated_at_utc": "2026-12-31T08:37:24Z",
   "driver": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/mutation_driver",
   "vectors_sha256": "f59d7ebf180adc1639f19d8cef0870701a2deee49654a3222606cf58f47c47a3"
  },
  "law": "sponge",
  "proof_section": "gemm",
- "mutations_run": 879,
+ "mutations_run": 885,
  "accepted_by_any": 0,
  "verifier_disagreements": 0,
  "accepted": [],
@@ -88,6 +88,33 @@
    "cxx": false,
    "why_py": "comA mismatch",
    "why_cxx": ""
+  },
+  {
+   "n": 8,
+   "mutation": "COORDINATED forged output (element)",
+   "py": false,
+   "cxx": false,
+   "why_py": "initial sumcheck claim != output claim",
+   "why_cxx": "",
+   "coordinated": true
+  },
+  {
+   "n": 8,
+   "mutation": "COORDINATED forged output (swap)",
+   "py": false,
+   "cxx": false,
+   "why_py": "initial sumcheck claim != output claim",
+   "why_cxx": "",
+   "coordinated": true
+  },
+  {
+   "n": 8,
+   "mutation": "COORDINATED forged output (shift)",
+   "py": false,
+   "cxx": false,
+   "why_py": "initial sumcheck claim != output claim",
+   "why_cxx": "",
+   "coordinated": true
   },
   {
    "n": 8,
@@ -830,7 +857,7 @@
    "mutation": "T.claims[0] +1",
    "py": false,
    "cxx": false,
-   "why_py": "sumcheck: round 0: g(0)+g(1) != claim",
+   "why_py": "initial sumcheck claim != output claim",
    "why_cxx": "REJECT verify"
   },
   {
@@ -838,7 +865,7 @@
    "mutation": "T.claims[0] -1",
    "py": false,
    "cxx": false,
-   "why_py": "sumcheck: round 0: g(0)+g(1) != claim",
+   "why_py": "initial sumcheck claim != output claim",
    "why_cxx": "REJECT verify"
   },
   {
@@ -846,7 +873,7 @@
    "mutation": "T.claims[0] zero",
    "py": false,
    "cxx": false,
-   "why_py": "sumcheck: round 0: g(0)+g(1) != claim",
+   "why_py": "initial sumcheck claim != output claim",
    "why_cxx": "REJECT verify"
   },
   {
@@ -854,7 +881,7 @@
    "mutation": "T.claims[0] one",
    "py": false,
    "cxx": false,
-   "why_py": "sumcheck: round 0: g(0)+g(1) != claim",
+   "why_py": "initial sumcheck claim != output claim",
    "why_cxx": "REJECT verify"
   },
   {
@@ -886,7 +913,7 @@
    "mutation": "T.claims[0] byte-flip b0",
    "py": false,
    "cxx": false,
-   "why_py": "sumcheck: round 0: g(0)+g(1) != claim",
+   "why_py": "initial sumcheck claim != output claim",
    "why_cxx": "REJECT verify"
   },
   {
@@ -3283,6 +3310,33 @@
   },
   {
    "n": 16,
+   "mutation": "COORDINATED forged output (element)",
+   "py": false,
+   "cxx": false,
+   "why_py": "initial sumcheck claim != output claim",
+   "why_cxx": "",
+   "coordinated": true
+  },
+  {
+   "n": 16,
+   "mutation": "COORDINATED forged output (swap)",
+   "py": false,
+   "cxx": false,
+   "why_py": "initial sumcheck claim != output claim",
+   "why_cxx": "",
+   "coordinated": true
+  },
+  {
+   "n": 16,
+   "mutation": "COORDINATED forged output (shift)",
+   "py": false,
+   "cxx": false,
+   "why_py": "initial sumcheck claim != output claim",
+   "why_cxx": "",
+   "coordinated": true
+  },
+  {
+   "n": 16,
    "mutation": "version 0",
    "py": false,
    "cxx": false,
@@ -4022,7 +4076,7 @@
    "mutation": "T.claims[0] +1",
    "py": false,
    "cxx": false,
-   "why_py": "sumcheck: round 0: g(0)+g(1) != claim",
+   "why_py": "initial sumcheck claim != output claim",
    "why_cxx": "REJECT verify"
   },
   {
@@ -4030,7 +4084,7 @@
    "mutation": "T.claims[0] -1",
    "py": false,
    "cxx": false,
-   "why_py": "sumcheck: round 0: g(0)+g(1) != claim",
+   "why_py": "initial sumcheck claim != output claim",
    "why_cxx": "REJECT verify"
   },
   {
@@ -4038,7 +4092,7 @@
    "mutation": "T.claims[0] zero",
    "py": false,
    "cxx": false,
-   "why_py": "sumcheck: round 0: g(0)+g(1) != claim",
+   "why_py": "initial sumcheck claim != output claim",
    "why_cxx": "REJECT verify"
   },
   {
@@ -4046,7 +4100,7 @@
    "mutation": "T.claims[0] one",
    "py": false,
    "cxx": false,
-   "why_py": "sumcheck: round 0: g(0)+g(1) != claim",
+   "why_py": "initial sumcheck claim != output claim",
    "why_cxx": "REJECT verify"
   },
   {
@@ -4078,7 +4132,7 @@
    "mutation": "T.claims[0] byte-flip b0",
    "py": false,
    "cxx": false,
-   "why_py": "sumcheck: round 0: g(0)+g(1) != claim",
+   "why_py": "initial sumcheck claim != output claim",
    "why_cxx": "REJECT verify"
   },
   {
