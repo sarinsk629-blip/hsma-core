@@ -161,8 +161,19 @@ signature.
 
 - **Model registration is Sybil-open.** Any client can register unlimited models and datasets. Combined with
   byte-exact identity, the same arithmetic under **transposed** operands ($B^\top A^\top = (AB)^\top$) has a
-  different `ic` and is credited again. Closing this needs a demand-authorisation record (roadmap P2.3), not
-  a similarity threshold.
+  different `ic` and is credited again. **MEASURED (P22, DEF-455, not just inferred):** on a strict-policy
+  node the honest claim credits 274,625 MACs; the transposed claim then credits **274,625 MACs again** — a
+  second full credit for the same $n^3$ products. The other three identity manipulations were REFUSED (409):
+  the same weights re-register to the same model cid; a different affine pair is a new model cid but the
+  same computation identity; a new or reordered dataset is a new dataset cid but the same computation
+  identity. So **1 of 4** manipulations manufactures a second credit. Closing it needs a
+  demand-authorisation record (roadmap P2.3), not a similarity threshold.
+- **The right to settle is not bound to the content (P22, DEF-460).** Two nodes that cannot hear each
+  other both settle the same content; the credit is once-only PER NODE. The opt-in `--settle-law elected`
+  makes the right to settle a pure function of the identity and the public committee,
+  $\textsf{settler}(\textsf{cid}) = 1 + (\textsf{cid} \bmod n)$, so at most one node can credit a content under
+  any partition (measured: two and four nodes all refuse when the election names another seat). It
+  requires an explicit `--member-id`; the P1-P21 port-derived id made every fleet node "member 2".
 - **Model and dataset registries are not journalled.** After a restart, settled content stays refused but no
   model can bind until re-registered.
 - **Work ids are node-local.** Two nodes allocate the same ids; `claim_id` is unique only per node.

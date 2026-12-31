@@ -48,10 +48,16 @@ $$\textsf{claim} = \sum_{i=0}^{r-1}\sum_{l=0}^{c-1} \gamma^i \delta^l\, C_{il}$$
 $\sum_j a_j b_j = \sum_{i,l} \gamma^i\delta^l \sum_j A_{ij}B_{jl} = \sum_{i,l}\gamma^i\delta^l C_{il}$.
 
 **Deviation lemma.** If $C' \ne AB$ then with $D = C' - AB \ne 0$,
-$\textsf{claim}(C') - \sum_j a_jb_j = \sum_{i,l}\gamma^i\delta^l D_{il}$, which is the evaluation at
-$(\gamma, \delta)$ of a nonzero multilinear polynomial of total degree $\le \lceil\log_2 r\rceil + \lceil\log_2 c\rceil$
-in the "bit-decomposed" sense of §3. It vanishes with probability at most that degree over $p$ for uniform
-$(\gamma,\delta)$.
+$\textsf{claim}(C') - \sum_j a_jb_j = \sum_{i<l}\gamma^i\delta^l D_{il} = D(\gamma, \delta)$, a nonzero polynomial in
+the two variables $(\gamma, \delta)$ with ordinary degree $\le r-1$ in $\gamma$ and $\le c-1$ in $\delta$, so
+**total degree $\le r + c - 2$**. By Schwartz–Zippel over $\mathbb{F}_p^2$ it vanishes at a uniform
+$(\gamma,\delta)$ with probability $\le (r+c-2)/p$ — at $256 \times 256$, $510/p \approx 2^{-245}$.
+
+> **Correction (P22, DEF-458).** The first version of this document (P21) stated the bound as
+> $\big(\lceil\log_2 r\rceil + \lceil\log_2 c\rceil\big)/p = 16/p$ at $n = 256$, calling $D$
+> "multilinear". That was wrong: $\gamma$ is raised to the integer power $i$, not sampled per bit, so the
+> multilinear (per-bit-variable) degree does not apply. The external review found the error; the corrected
+> bound is $510/p$, still far below the 128-bit claim, which is dominated by the commitment assumption.
 
 The sum-check is over the **padded** cube: $a, b$ are zero-padded to length $2^{\nu}$, $\nu = \lceil\log_2 k\rceil$.
 
@@ -186,7 +192,7 @@ workspace `scripts/` directory — the numbers below are its output).
 
 | Term | Bound at $n = 256$ | Dominated by |
 |---|---|---|
-| Wrong output passes §2 | $(\nu_r + \nu_c)/p = 16/p \approx 2^{-250}$ | field size |
+| Wrong output passes §2 | $(r + c - 2)/p = 510/p \approx 2^{-245}$ at $256^2$ (corrected, DEF-458) | field size |
 | Sum-check rounds | $2\nu/p = 16/p \approx 2^{-250}$ | field size |
 | Commitment collision | $2^{-128}$ | **the binding assumption** |
 | Hash-to-field bias | none (uniform on $[0,p)$) | — |
@@ -221,3 +227,6 @@ regenerating the vectors and re-running both.
 
 - P21 (DEF-447): first written specification. The challenge law `sha2` (DEF-446) was specified in P20; the
   transcript-binding observation (§4.3) and the 128-bit claim (§7) are new in P21.
+- P22 (DEF-458): the wrong-output bound corrected from $16/p$ to $(r+c-2)/p = 510/p$ at $n=256$ (the
+  external review's finding); the Python reference verifier's missing initial-claim check (DEF-457) and the
+  coordinated-attack class that catches it.

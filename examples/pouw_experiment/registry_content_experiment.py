@@ -724,6 +724,34 @@ class Experiment:
                  f"{before.get('tip_mismatch')}->{after.get('tip_mismatch')}; unsigned dropped "
                  f"{api_before.get('content_decrees', {}).get('dropped_unbound')}->{cd_after.get('dropped_unbound')}; marked unchanged={marked_unchanged}")
         self.say(f"   the content named by the refused decrees -> HTTP {st} credited={cred['credited']}; E's own -> credited={cred2['credited']}")
+        # ---- A4 (P22): the REPLAY attack — the SAME signed v2 decree sent 300 times ----
+        # The P20 defence was a 256-entry cache; 256 junk messages flushed it. Under
+        # content-v2 the defence is the epoch + tip + signature, not the cache, so a
+        # replay is refused however many times it arrives and however much junk precedes it.
+        replay_wire = self.decree_v2_wire(d139, live_epoch + 1, 1, bytes(32))   # a signed decree the node already refused once
+        v2_before = dict(after)
+        for _ in range(300):
+            self.send_raw_decree(E, replay_wire)
+        time.sleep(6)
+        v2_after = (self.get(E, "/api")[1] or {}).get("decree_v2", {})
+        cd_after_replay = (self.get(E, "/api")[1] or {}).get("content_decrees", {})
+        # 256 junk decrees first, THEN an honest-looking replay: the cache must not be the defence
+        for _ in range(256):
+            self.send_raw_decree(E, bytes(139))
+        self.send_raw_decree(E, replay_wire)
+        time.sleep(6)
+        v2_final = (self.get(E, "/api")[1] or {}).get("decree_v2", {})
+        cd_final = (self.get(E, "/api")[1] or {}).get("content_decrees", {})
+        replay_marked = cd_final.get("marked") != cd_after_replay.get("marked")
+        replay_ok = bool(not replay_marked and (v2_final.get("stale_epoch", 0) + v2_final.get("tip_mismatch", 0)
+                                                + v2_final.get("accepted", 0) + cd_final.get("dropped_unbound", 0))
+                         >= (v2_before.get("stale_epoch", 0) + v2_before.get("tip_mismatch", 0)
+                             + v2_before.get("accepted", 0) + cd_after_replay.get("dropped_unbound", 0)) + 301)
+        self.say(f"   A4 REPLAY: 300 replays + 256 junk + 1 replay -> marked {cd_after_replay.get('marked')}->{cd_final.get('marked')} "
+                 f"(unchanged={not replay_marked}); every one counted as a refusal: {replay_ok}")
+        self.ev["A4_replay"] = {"sent": 300 + 256 + 1, "marked_before": cd_after_replay.get("marked"), "marked_after": cd_final.get("marked"),
+                                "decree_v2": v2_final, "refused_every_time": replay_ok, "marked_nothing": not replay_marked}
+        self.gates["A4"] = bool(replay_ok and not replay_marked)
         self.ev["J11"] = {"before": before, "after": after, "live_epoch": live_epoch, "marked_unchanged": marked_unchanged,
                           "refused_named_content": {"http": st, "work_id": wid, "credit": cred},
                           "own_content": {"http": st2, "work_id": wid2, "credit": cred2}, "log_lines": lines,
@@ -769,7 +797,7 @@ class Experiment:
                         f"{shlex.quote(self.nodes[n].inner_cmds[0])}  # env HSMA_TESTNET_CPU_FOLD=1; "
                         f"cwd (private tmpfs) {self.nodes[n].datadir}; explorer :{self.nodes[n].xport}"
                      for n in ("A", "B", "C") if self.nodes[n].inner_cmds}
-        ok = all(self.gates.get(g) for g in ("J1", "J2", "J3", "J4", "J5", "J6", "J7", "J8", "J9", "J10", "J11"))
+        ok = all(self.gates.get(g) for g in ("J1", "J2", "J3", "J4", "J5", "J6", "J7", "J8", "J9", "J10", "J11", "A4"))
         receipt = {
             "experiment": "hsma_p19_registry_content",
             "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -788,11 +816,13 @@ class Experiment:
             "evidence": self.ev,
             "gates": [{"gate": g, "pass": v} for g, v in self.gates.items()],
             "findings": self.findings,
-            "verdict": ("P20 VERIFIED: after a SIGKILL the journal-law node refuses the already-settled content and still "
+            "verdict": ("P20/P22 VERIFIED: after a SIGKILL the journal-law node refuses the already-settled content and still "
                         "honours the pre-crash chain parent; a FULL DISK refuses credit (never acknowledges a settlement "
                         "without its durable record) and a retry after the disk is healed settles; the journal compacts into "
-                        "a snapshot; a peer's content decree makes a node refuse that content; the race and the volatile "
-                        "default are MEASURED and stated" if ok else
+                        "a snapshot; a peer's content decree makes a node refuse that content; a stale-epoch, "
+                        "wrong-tip or unsigned authenticated decree is refused and marks nothing; a replayed signed "
+                        "decree (300 times, then after 256 junk messages) is refused every time; the partition race and "
+                        "the volatile default are MEASURED and stated" if ok else
                         "VERDICT: FAIL/PARTIAL — the failing gates above ARE the honest gaps"),
             "honest_scope": {
                 "what_this_proves": "crash durability of the settled-content registry and the chain commitments on ONE "

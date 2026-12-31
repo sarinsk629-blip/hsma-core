@@ -225,6 +225,25 @@ inline bool claim_decree_content(const std::vector<std::uint8_t>& payload, Conte
     const ContentId want_cid = content_identity(n, ic);
     return want_cid == cid_out;
 }
+// ── P22 (DEF-460): the ELECTED SETTLER (the packet's 5.4, behind --settle-law
+// elected). The partition attack showed that no amount of gossip makes a
+// settlement once-only across nodes that cannot hear each other: both credit,
+// and the conflict is only ever DETECTED afterwards. The only mechanism that
+// needs no communication is to make the RIGHT to settle a content a pure
+// function of the content and the public committee:
+//     settler(cid) = 1 + ( int(cid) mod n )
+// A node settles a content only when settler(cid) == its own member id; a
+// decree for content this node is NOT entitled to settle is refused (and
+// marked), whoever signed it. Two honest nodes therefore never both credit
+// the same content under ANY message order or partition — at most the one
+// elected node does. The election is UNWEIGHTED and PUBLIC; it is a liveness
+// trade (a partitioned elected node stalls that content), stated, not hidden.
+inline std::uint64_t elected_settler(const ContentId& cid, std::uint64_t n_members) noexcept {
+    if (n_members == 0) return 0;
+    std::uint64_t v = 0;                       // the low 64 bits of the identity, big-endian
+    for (int i = 0; i < 8; ++i) v = (v << 8) | cid[(std::size_t)i];
+    return 1 + (v % n_members);
+}
 inline bool claim_decree_is_legacy(const std::vector<std::uint8_t>& payload) {
     return payload.size() == CLAIM_DECREE_LEGACY_LEN && payload[42] == CLAIM_DECREE_TYPE;
 }

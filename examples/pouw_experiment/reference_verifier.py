@@ -350,7 +350,15 @@ def verify_blob(dom: Dom, blob, A, B, C, law="sponge"):
     # (3) output binding
     if pf["claim"] != claim_from_c(C, rows, cols, g, d):
         return False, "claim != folded output"
-    # (4) sumcheck
+    # (4) sumcheck. P22 (DEF-457): the transcript's INITIAL claim must BE the output
+    # claim — the one check the P21 verifier omitted. sc::verify(T, C) in the C++
+    # takes the output claim as its argument and refuses when claims[0] != C; the
+    # Python checked the output binding and the transcript separately and never
+    # joined them, so a proof whose sum-check was honest for A x B but whose
+    # claim was the fold of a FALSE C' was accepted (reproduced on the P21
+    # baseline under both commitment laws).
+    if pf["t_claims"][0] != pf["claim"]:
+        return False, "initial sumcheck claim != output claim"
     ok, why = verify_sumcheck(dom, pf["t_claims"], pf["t_evals"], pf["t_r"], pf["t_fa"], pf["t_fb"])
     if not ok:
         return False, f"sumcheck: {why}"

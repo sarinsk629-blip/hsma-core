@@ -489,3 +489,26 @@ byte-exactly) + every malformed class refused.
 | The identity law (DEF-449) | `docs/CONTENT_IDENTITY_SPEC.md`: ONE credit identity (`cid = SHA256("HSMA/POUW/WORK-CONTENT/v1" ‖ le32(n) ‖ ic)`), stated once; the model-bound `cid_v2` is provenance-only. `identity_vectors.py` re-derives every identity from the spec and agrees with the C++ vectors — and **caught a 21-vs-22-byte tag error** in the first authenticated-decree implementation. |
 | The soundness budget (DEF-447) | wrong output ≤ 2^-250, sum-check rounds ≤ 2^-250 at n = 256; the array-commitment collision bound 2^-128 **dominates**: the system claims **128 bits**, with Poseidon / SHA-256 / Fiat–Shamir / field named as the assumptions. |
 | Honest scope | ONE host (five namespace-isolated stacks). The cross-node simultaneous race is still detected, not resolved. Member keys are Sybil-open (a signature names a slot). The proof-carrying challenge-response is not implemented. Stake and epoch counters are not journalled. The snapshot copy is not atomic with the journal lock (single-threaded caller today). Byte identity credits transposed operands under a new registration. No GPU, no multi-machine run. |
+
+## Actual results — the adversarial campaign, run on the P21 tree first (P22)
+
+Every attack below was executed against the UNMODIFIED P21 production tree (`81b2dd3`, binaries built from it; the
+Python verifier extracted from git) before any fix, and the result recorded. "Baseline" is that run; "fixed" is the same
+script against the P22 binary.
+
+| Attack (script) | Baseline result | Fixed result |
+|---|---|---|
+| Coordinated invalid output (`tools/forged_output.cpp`): honest sum-check for A·B, output claim the fold of a false C′ | **Python verifier ACCEPTS** (sponge and sha2); C++ REJECTS | Both REJECT (`initial sumcheck claim != output claim`) |
+| Extended mutation campaign against the P21 verifier | **6 accepted, 6 disagreements** (sponge, n = 8/16) | 0 accepted, 0 disagreement (885 sponge, 402 sha2) |
+| Partition double settlement, `content` law (`double_settlement_attack.py`) | **Both credit; both survive reconnect and SIGKILL+restart; conflicts 0/0** | Both still credit (no revert); **conflicts 1/1, by identity 1/1** |
+| Partition double settlement, `content-v2` | Both credit; **every v2 counter 0; wire 205 B (the decree was never valid)** | Both credit; **accepted 1, parent_tip 1, conflicts 1/1; wire 301 B** |
+| Partition double settlement, `--settle-law elected` (explicit member ids) | (law did not exist) | **Both REFUSE (0 MACs)** — the election names a third seat |
+| Four-node barrier race, `open` | (not run) | 1 of 4 credits (timing; conflicts 3 on the seed) |
+| Four-node barrier race, `elected` | (not run) | **0 of 4 credit** (liveness trade) |
+| Identity attacks (`identity_attack.py`) | exact dup 409; **transpose 200 + 274,625 MACs (a second full credit)**; affine model 409; new dataset 409; reordered 409 | unchanged (stated, not fixed — packet Q24) |
+| Decree replay (registry fleet gate A4) | (gate did not exist) | 300 replays + 256 junk + 1 replay: **refused every time, nothing marked** |
+| SIGKILL at four boundaries (`crash_durability_attack.py`) | zero or exactly one durable credit at every boundary | unchanged |
+| Resource attacks (`resource_attack.py`) | n=0/2³¹−1/257/−1/10⁹ → 400; malformed JSON → 400; 17 MB → 429; 60 corrupt proofs → 59×429+1×200; 40 concurrent at cap 8 → 33×429+7×400; RSS 4.1→7.9 MB | unchanged |
+
+The soundness bound in `docs/POUW_PROOF_SPEC.md` was corrected: the wrong-output term is (rows + cols − 2)/p = 510/p ≈ 2^−245
+at 256² (P21 said 16/p); the 128-bit claim is unchanged because it is dominated by the commitment assumption.

@@ -293,6 +293,7 @@ inline std::string g_verify_mode = "recompute";
 //     simultaneous-settlement race is the 5.4 agreement-gate work); mixed
 //     fleets (some nodes legacy) do NOT get the protection.
 inline std::string g_registry_law = "volatile";      // --registry-law
+inline std::string g_settle_law = "open";            // --settle-law open|elected (P22 DEF-460: the elected settler; review-gated)
 inline std::string g_decree_law = "legacy";          // --decree-law
 inline std::string g_registry_journal_path;          // empty = no journal
 inline std::FILE* g_registry_journal = nullptr;
@@ -322,9 +323,18 @@ struct RemoteMark { std::uint64_t member{}; std::uint64_t epoch{}; std::array<st
 inline std::map<usefulwork::ContentId, RemoteMark> g_content_remote_attr;
 inline std::uint64_t g_content_decrees_received = 0, g_content_decrees_bound = 0, g_content_decrees_unattributed = 0;
 inline std::uint64_t g_content_decrees_dropped = 0, g_content_conflicts = 0, g_content_forwarded = 0, g_content_decrees_badsig = 0;
+// P22 (DEF-459): every content the node settled itself that ANOTHER member also
+// announced — the double-settlement record, keyed by content (not by decree bytes)
+struct ConflictAttr { std::uint64_t member{}; std::uint64_t epoch{}; std::uint64_t foreign_work_id{}; };
+inline std::uint64_t g_settle_not_elected = 0;   // DEF-460: settlements refused because the election named another member
+inline std::map<usefulwork::ContentId, ConflictAttr> g_content_conflict_attr;
 // P21 (DEF-450): the authenticated-decree (content-v2) refusal counters
-inline std::uint64_t g_decree_v2_stale = 0, g_decree_v2_tip_mismatch = 0, g_decree_v2_accepted = 0;
+inline std::uint64_t g_decree_v2_stale = 0, g_decree_v2_tip_mismatch = 0, g_decree_v2_accepted = 0, g_decree_v2_parent_tip = 0;
 
+inline std::size_t explorer_detail_conflict_count() {
+    std::lock_guard<std::mutex> lk(g_work_mutex);
+    return g_content_conflict_attr.size();
+}
 inline const char* journal_status_name(JournalStatus st) {
     switch (st) {
         case JournalStatus::Ok: return "OK";
@@ -938,7 +948,8 @@ inline std::string build_json(const NodeState& ns) noexcept {
         "  \"verify_mode\": \"%s\", \"challenge_law\": \"%s\",\n"
         "  \"registry_law\": \"%s\", \"decree_law\": \"%s\",\n"
         "  \"content_decrees\": {\"received\": %llu, \"bound\": %llu, \"marked\": %llu, \"unattributed\": %llu, \"dropped_unbound\": %llu, \"bad_signature\": %llu, \"conflicts\": %llu, \"forwarded_on_connect\": %llu, \"law\": \"DEF-445/450\"},\n"
-        "  \"decree_v2\": {\"accepted\": %llu, \"stale_epoch\": %llu, \"tip_mismatch\": %llu},\n"
+        "  \"decree_v2\": {\"accepted\": %llu, \"stale_epoch\": %llu, \"tip_mismatch\": %llu, \"parent_tip\": %llu},\n"
+        "  \"content_conflicts_by_identity\": %llu,\n"
         "  \"registry_journal\": {\"records\": %llu, \"torn_tail_dropped\": %llu, \"content_marked_remote\": %llu, \"law\": \"DEF-440/DEF-441/DEF-443\", "
         "\"poisoned\": %s, \"error\": \"%s\", \"failed_appends\": %llu, \"settlements_refused\": %llu, \"snapshots\": %llu, \"bytes\": %llu, \"snapshot_records\": %llu},\n"
         "  \"chain_bounds\": {\"cap\": %llu, \"quota_epoch\": %llu, \"retention_epochs\": %llu, \"law\": \"DEF-430\"},\n"
@@ -954,7 +965,7 @@ inline std::string build_json(const NodeState& ns) noexcept {
         g_demand_policy.c_str(), g_shape_law.c_str(), g_verify_mode.c_str(), pouw::g_challenge_law, g_registry_law.c_str(), g_decree_law.c_str(),
         (unsigned long long)g_content_decrees_received, (unsigned long long)g_content_decrees_bound, (unsigned long long)g_content_remote_marked,
         (unsigned long long)g_content_decrees_unattributed, (unsigned long long)g_content_decrees_dropped, (unsigned long long)g_content_decrees_badsig,
-        (unsigned long long)g_content_conflicts, (unsigned long long)g_content_forwarded, (unsigned long long)g_decree_v2_accepted, (unsigned long long)g_decree_v2_stale, (unsigned long long)g_decree_v2_tip_mismatch, (unsigned long long)g_journal_records, (unsigned long long)g_journal_torn_tail, (unsigned long long)g_content_remote_marked,
+        (unsigned long long)g_content_conflicts, (unsigned long long)g_content_forwarded, (unsigned long long)g_decree_v2_accepted, (unsigned long long)g_decree_v2_stale, (unsigned long long)g_decree_v2_tip_mismatch, (unsigned long long)g_decree_v2_parent_tip, (unsigned long long)explorer_detail_conflict_count(), (unsigned long long)g_journal_records, (unsigned long long)g_journal_torn_tail, (unsigned long long)g_content_remote_marked,
         g_journal_poisoned ? "true" : "false", g_journal_error.c_str(), (unsigned long long)g_journal_failed_appends,
         (unsigned long long)g_journal_settle_refused, (unsigned long long)g_journal_snapshots, (unsigned long long)g_journal_bytes,
         (unsigned long long)g_registry_snapshot_records,         (unsigned long long)g_chain_cap,

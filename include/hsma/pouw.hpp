@@ -6,7 +6,11 @@
 //   claim = sum_{i,j} gamma^i delta^j C(i,j) [verifier, from the output]
 //   IDENTITY: sum_k a(k)b(k) = claim.
 //   A faked output deviates unless (gamma,delta) hits the zero set of
-//   the deviation polynomial (prob <= 2(n-1)/p).
+//   the deviation polynomial D(gamma,delta) = sum_ij D_ij gamma^i delta^j,
+//   whose TOTAL degree is (rows-1)+(cols-1): prob <= (rows+cols-2)/p
+//   (P22, DEF-458: the P1-17 comment said 2(n-1)/p — the multilinear/bit
+//   degree — but gamma is raised to the INTEGER power i, so the ordinary
+//   degree is the bound; at n = 256 it is 510/p ~ 2^-245, not 16/p).
 //
 // THE TWO SECURITY CHECKS (both must pass):
 //   [identity] sc::verify(T, claim) - faked RESULTS are caught here.

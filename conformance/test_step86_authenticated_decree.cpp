@@ -190,6 +190,34 @@ int main() {
         std::remove(jp.c_str()); std::remove((jp + ".prev").c_str()); std::remove((jp + ".tmp").c_str());
     }
 
+    // ---------- S6: P22 (DEF-459/460) the content-keyed conflict and the elected settler ----------
+    std::printf("[S6] the elected settler (DEF-460) is a pure function of the content and the committee\n");
+    {
+        // the election is deterministic, public, and spreads over the committee
+        std::vector<int> seats(8, 0);
+        for (std::uint64_t k = 0; k < 400; ++k) {
+            usefulwork::ContentId c{};
+            for (int i = 0; i < 8; ++i) c[i] = (std::uint8_t)((k * 0x9E3779B97F4A7C15ull) >> (8 * i));
+            digest::sha256(c.data(), 32, c.data());
+            const auto e = usefulwork::elected_settler(c, 4);
+            CHECK(e >= 1 && e <= 4, "the elected settler is a committee seat");
+            ++seats[(std::size_t)e];
+        }
+        CHECK(seats[1] > 40 && seats[2] > 40 && seats[3] > 40 && seats[4] > 40, "the election spreads over every seat (no starving seat)");
+        CHECK(usefulwork::elected_settler(usefulwork::ContentId{}, 0) == 0, "an empty committee elects nobody");
+        // the SAME content always elects the SAME seat (determinism is the whole point)
+        usefulwork::ContentId c{};
+        for (int i = 0; i < 32; ++i) c[i] = (std::uint8_t)(i + 1);
+        std::uint64_t first = 0; bool same = true;
+        for (int t = 0; t < 10; ++t) { const auto e = usefulwork::elected_settler(c, 5); if (t == 0) first = e; else if (e != first) same = false; }
+        CHECK(same, "the election is deterministic");
+        // the identity audit's F9: transposed operands are a DIFFERENT identity (stated, not fixed)
+        std::array<std::uint8_t, 32> ic1{}, ic2{};
+        for (int i = 0; i < 32; ++i) { ic1[i] = (std::uint8_t)i; ic2[i] = (std::uint8_t)(31 - i); }
+        CHECK(usefulwork::content_identity(65, ic1) != usefulwork::content_identity(65, ic2),
+              "transposed operands have a different content identity (the P22 identity attack I2 — a stated gap, packet Q22)");
+    }
+
     if (fails == 0) std::printf("step86: ALL PASS\n");
     else std::printf("step86: %d FAILURES\n", fails);
     return fails == 0 ? 0 : 1;

@@ -14,21 +14,21 @@ and entire epochs compress into a 5,488-byte recursive proof —
 ## ✅ THE VERIFICATION GATE
 
 [![CI Gate](https://img.shields.io/github/actions/workflow/status/sarinsk629-blip/hsma-core/gate.yml?style=for-the-badge&label=CI%20GATE&logo=githubactions&logoColor=white)](https://github.com/sarinsk629-blip/hsma-core/actions/workflows/gate.yml)
-[![Gate](https://img.shields.io/badge/GATE-84%2F84%20PASSING-brightgreen?style=for-the-badge)](https://github.com/sarinsk629-blip/hsma-core/actions/workflows/gate.yml)
+[![Gate](https://img.shields.io/badge/GATE-85%2F85%20PASSING-brightgreen?style=for-the-badge)](https://github.com/sarinsk629-blip/hsma-core/actions/workflows/gate.yml)
 
 *Every push runs the full gate: a clean-first build, the canonical-at-rest and ALL-OK
 diagnostics, and the complete 83-test conformance suite. Green means it ran on this exact commit.*
 
 <br>
 
-[![Decisions](https://img.shields.io/badge/decisions-186-blue?style=for-the-badge)](docs/DECISIONS.md)
-[![Defects Owned](https://img.shields.io/badge/defects_owned-149-red?style=for-the-badge)](docs/DECISIONS.md)
-[![Laws](https://img.shields.io/badge/laws-247-orange?style=for-the-badge)](docs/DECISIONS.md)
+[![Decisions](https://img.shields.io/badge/decisions-195-blue?style=for-the-badge)](docs/DECISIONS.md)
+[![Defects Owned](https://img.shields.io/badge/defects_owned-155-red?style=for-the-badge)](docs/DECISIONS.md)
+[![Laws](https://img.shields.io/badge/laws-253-orange?style=for-the-badge)](docs/DECISIONS.md)
 [![Headers](https://img.shields.io/badge/headers-72-blueviolet?style=for-the-badge)]
 [![π_E](https://img.shields.io/badge/π_E-5,488B_tau_free_measured-brightgreen?style=for-the-badge)]
 [![License](https://img.shields.io/badge/license-MIT-green?style=for-the-badge)]
 
-**Built by one person. 149 defects owned. Zero hiding.**
+**Built by one person. 155 defects owned. Zero hiding.**
 
 > **NUMERICAL QUALIFICATION — read this before any accuracy or economics number.** Every nonlinear hop below is an EXACT INTEGER LAW (float-free, DEC-090). Its output equals the float reference to within **≤ 1 LSB** (LayerNorm/RMSNorm: 1/2^15 of unit scale; GELU: ≤ 0.75 LSB; softmax: the 2^15-scaled rounding) **ONLY inside its certified domain** — row/column inputs |s| < 2^32 for the norms, |s| < 2^28 for the GELU, integer logits with the table ending 64 nats below the maximum for the attention softmax. Outside the domain an op emits its NAMED DEGENERATE marker (an all-zero row/column), never an approximation; a client must assert the domain before consuming a derivation. The attention law's resolution is ONE NAT by construction. The models are quantization-aware-trained under these exact laws (CA-R415), so a verified result is the exact integer forward pass of the trained model — and every accuracy figure on this page is LOCAL CONTEXT (a small digits model), not a benchmark of any commercial model.
 
@@ -140,7 +140,8 @@ Every milestone is pinned to its commit and reproducible with one command. Newes
 
 | Milestone | Commit | Command | Expected |
 |-----------|--------|---------|----------|
-| **P21** | THIS release | `./scripts/gate.sh` | **A CORRECTNESS-AND-INDEPENDENT-VERIFICATION MILESTONE: the Stage-1 source audit (three independent read-only audits of the P20 settlement transaction, the snapshot protocol and the identity laws) + a CRITICAL P20 REGRESSION FIXED (DEF-451: an early `return` made the epoch-completion block unreachable — `current_epoch` never advanced; the fleet now shows the clock ticking) + the AUTHENTICATED DECREE (DEF-450, `--decree-law content-v2`: tag, epoch, signer and chain tip INSIDE the signature; a stale, wrong-tip or unsigned decree is refused by a live node and marks nothing; replay protection by construction, not by a 256-entry cache) + the PROOF SPECIFICATION for an independent cryptographer (`docs/POUW_PROOF_SPEC.md`: the statement, the reduction, the transcript, a **128-bit** soundness budget with its assumptions named) + the INDEPENDENT PYTHON VERIFIER (DEF-448: shares no code with the C++; agrees on every golden vector and on **1,278 mutated proofs — zero accepted, zero disagreement**, DEF-449) + the identity specification (`docs/CONTENT_IDENTITY_SPEC.md`: ONE credit identity, stated once; the Python mirror agrees) + the snapshot durability law (DEF-452: every step checked, a failed reopen poisons instead of crediting memory-only, a torn `.tmp` never wins recovery) — **84/84 ctest**; the external audit's P21 priorities P0.1–P0.5 and P1.1–P1.5 (the cross-node race, the physical multi-machine run and the demand record remain open and stated) |
+| **P22** | THIS release | `./scripts/gate.sh` | **AN ADVERSARIAL CAMPAIGN, RUN ON THE P21 TREE FIRST: what broke, what was fixed, what is only detected.** BROKE AND FIXED: the P21 Python verifier ACCEPTED a coordinated forged output (an honest sum-check for A·B with the output claim of a false C′) under both laws — the C++ refused it; one missing check, now a permanent coordinated-attack regression (DEF-457). content-v2 had NEVER carried a decree between two nodes (the sender signed the 43-B legacy form; a 205-B wire; every receiver refused) and its chain-tip rule refused both decrees after a simultaneous settlement — both fixed, measured (DEF-462). BROKE, NOW DETECTED, NOT REVERTED: two partitioned nodes both credit the same computation and both credits survive reconnect and a SIGKILL+restart; the conflict was INVISIBLE because both nodes build byte-identical decrees for work_id 1 (DEF-454/459: conflicts 0/0 → 1/1). PROPOSED, OPT-IN, REVIEW-GATED: `--settle-law elected` makes the right to settle a pure function of the content and the committee — under a real partition both nodes REFUSE, and a four-node barrier fleet credits nobody (DEF-460; the trade is liveness, packet Q23). MEASURED, STATED: 1 of 4 identity manipulations earns a second full credit (the transposed operands); SIGKILL at four boundaries → zero or exactly one credit; every resource vector refused with memory bounded; a replayed signed decree refused 557 times out of 557. CORRECTED: the wrong-output soundness bound is 510/p at 256², not 16/p (DEF-458; the 128-bit claim is unchanged) — **85/85 ctest**; still ONE kernel; the credit is not reverted on a detected conflict; member keys remain Sybil-open |
+| **P21** | `4adedf0` | `git checkout 4adedf0 && ./scripts/gate.sh` | **A CORRECTNESS-AND-INDEPENDENT-VERIFICATION MILESTONE: the Stage-1 source audit (three independent read-only audits of the P20 settlement transaction, the snapshot protocol and the identity laws) + a CRITICAL P20 REGRESSION FIXED (DEF-451: an early `return` made the epoch-completion block unreachable — `current_epoch` never advanced; the fleet now shows the clock ticking) + the AUTHENTICATED DECREE (DEF-450, `--decree-law content-v2`: tag, epoch, signer and chain tip INSIDE the signature; a stale, wrong-tip or unsigned decree is refused by a live node and marks nothing; replay protection by construction, not by a 256-entry cache) + the PROOF SPECIFICATION for an independent cryptographer (`docs/POUW_PROOF_SPEC.md`: the statement, the reduction, the transcript, a **128-bit** soundness budget with its assumptions named) + the INDEPENDENT PYTHON VERIFIER (DEF-448: shares no code with the C++; agrees on every golden vector and on **1,278 mutated proofs — zero accepted, zero disagreement**, DEF-449) + the identity specification (`docs/CONTENT_IDENTITY_SPEC.md`: ONE credit identity, stated once; the Python mirror agrees) + the snapshot durability law (DEF-452: every step checked, a failed reopen poisons instead of crediting memory-only, a torn `.tmp` never wins recovery) — **84/84 ctest**; the external audit's P21 priorities P0.1–P0.5 and P1.1–P1.5 (the cross-node race, the physical multi-machine run and the demand record remain open and stated) |
 | **P20** | `15ae936` | `git checkout 15ae936 && ./scripts/gate.sh` | **A SECURITY-AND-ECONOMICS MILESTONE: the durable journal FAIL-CLOSED (DEF-443: a full disk refuses credit, never acknowledges a settlement without its durable record; one atomic record per settlement; compaction by snapshot; 200,000 records replay in ~270 ms) + the WHOLE-PATH REVIEW's thirteen findings owned (DEF-444: a CRITICAL double-credit under strict policy closed, a rollback deadlock removed, 75% of claim digests no longer fold as zero) + the content decree BOUND, SIGNED and ATTRIBUTED (DEF-445: a forged or unsigned decree cannot suppress legitimate content — measured; store-and-forward; the race detected) + the opt-in sha2 challenge law (DEF-446: verification 329 -> 9.8 ms at n = 65, still slower than recomputation — stated) — the external audit's P20 priorities A, B, C and D |
 | **P19** | `1e5699e` | `git checkout 1e5699e && ./scripts/gate.sh` | **the CERTIFIED TRANSFORMER OPS (DEF-438: tanh-GELU, RMSNorm on both axes with model-bound affine, rotary embedding with SHA256-pinned tables, the attention softmax over integer logits + residual) with a model TRAINED UNDER THE LAWS (95.11% exact-integer vs 95.78% float reference) + the model side (DEF-439) + the DURABLE REGISTRY JOURNAL (DEF-440: a SIGKILLed journal-law node refuses the already-settled content and still honours the pre-crash chain parent) + the CONTENT DECREE LAW with its wire sender (DEF-441: a peer's settled content is refused 409 in 1.0 s; the race and the volatile default MEASURED) + the verifier economics (DEF-442 / receipt_verification_economics) — the external audit's P19 priorities 1, 2 and 4 executed behind opt-in default-off flags at the director's direction; two physical machines remain open |
 | **P18** | `317f99a` | `git checkout 317f99a && ./scripts/gate.sh` | **the per-sample LayerNorm + gamma/beta bound to the model commitment + THE AXIS LAW (DEF-435) + five owned defects (DEF-436) + the trained multi-layer inference whose final logits equal an independent oracle + the namespace-isolated fleet** — the external audit's P18 priorities executed, on a finding the audits did not make: the earlier LayerNorm hop normalized each feature across the BATCH (the right formula on the wrong axis for a model) |
@@ -295,7 +296,7 @@ The exact wire law (tau-free, DEF-404): **π_E = 256·nv + 624 bytes**.
 
 | 📊 | 🐛 | ⚖️ |
 |:---:|:---:|:---:|
-| **186** | **149** | **247** |
+| **195** | **155** | **253** |
 
 <sub>Counted from this tree, reproducibly: entries = `grep -c "^## DEF-" docs/DECISIONS.md` + `grep -c "^## DEC-" docs/DECISIONS.md`; owned defects = distinct `DEF-nnn` ids in the register; laws = distinct `CA-Rnnn` ids across `docs/`, `include/`, `conformance/` and `tools/`.</sub>
 | Register Entries | Defects Owned | Laws |
@@ -379,7 +380,7 @@ The external audit's CRITICAL P15 finding, independently confirmed before the fi
 
 | Document | What it is |
 |---|---|
-| [`docs/DECISIONS.md`](docs/DECISIONS.md) | The append-only decision ledger: 186 entries, 149 owned defects, 247 laws |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | The append-only decision ledger: 195 entries, 155 owned defects, 253 laws |
 | [`docs/PROTOCOL_REVIEW_PACKET.md`](docs/PROTOCOL_REVIEW_PACKET.md) | The independent crypto/protocol reviewer's entry point (questions Q1–Q14 open) |
 | [`docs/POUW_THREAT_MODEL.md`](docs/POUW_THREAT_MODEL.md) | Attack surfaces, the honest residuals, the fix evidence |
 | [`docs/POUW_COMPARATIVE_ANALYSIS.md`](docs/POUW_COMPARATIVE_ANALYSIS.md) | Bittensor / Golem / Render / zkML positioned honestly — what is shared, what is distinctive, what is NOT novel |
@@ -454,7 +455,7 @@ MIT
 
 **Built by one person. The Satoshi path: build → publish → verify → wait.**
 
-*186 register entries. 149 defects owned. 247 laws. π_E exists — 5,488 B, measured.*
+*195 register entries. 155 defects owned. 253 laws. π_E exists — 5,488 B, measured.*
 
 # ***Zero hiding.***
 

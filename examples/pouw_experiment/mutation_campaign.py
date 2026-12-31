@@ -18,6 +18,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import struct
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import reference_verifier as rv
@@ -160,6 +161,80 @@ def run_driver(driver, blob, a_path, b_path, c_path, law="sponge"):
         os.unlink(p)
 
 
+# ---------------------------------------------------------------------------
+# P22 (DEF-457): COORDINATED attacks. A single-field mutation cannot produce a
+# proof that is internally consistent under a LIE; these can. Each is built
+# here in Python from the spec (the prover side), so the expected verdict is
+# derived independently of the C++.
+# ---------------------------------------------------------------------------
+def forged_output_proof(dom, A, B, C, nv, law, lie="element"):
+    """A proof whose sum-check is HONEST for A x B but whose output claim is the
+    fold of a FALSE C'. lie = 'element' (one element changed) | 'swap' (two
+    elements swapped) | 'shift' (every element +1)."""
+    rows = cols = inner = int(round(len(A) ** 0.5))
+    Cp = list(C)
+    if lie == "element":
+        Cp[7] = (Cp[7] + 1) % rv.P
+    elif lie == "swap":
+        Cp[0], Cp[1] = Cp[1], Cp[0]
+    elif lie == "shift":
+        Cp = [(x + 1) % rv.P for x in Cp]
+    comA, comB = rv.array_commit(dom, A, law), rv.array_commit(dom, B, law)
+    comC = rv.array_commit(dom, Cp, law)
+    g, d = dom.fs(comA, comB, comC, rows, cols, inner)
+    claim = rv.claim_from_c(Cp, rows, cols, g, d)                   # the LIE
+    a, b = rv.fold_witness(A, B, rows, cols, inner, g, d)
+    ap_, bp_ = rv.pad_to(a, nv), rv.pad_to(b, nv)
+    # the honest degree-2 sum-check over the TRUE product (the Python prover)
+    claims = [sum(x * y % P_ for x, y in zip(ap_, bp_)) % P_]
+    evals, rs, fa, fb = [], [], None, None
+    aa, bb = ap_, bp_
+    for i in range(nv):
+        h = len(aa) // 2
+        p0 = sum(aa[2 * j] * bb[2 * j] for j in range(h)) % P_
+        p1 = sum(aa[2 * j + 1] * bb[2 * j + 1] for j in range(h)) % P_
+        p2 = sum(((2 * aa[2 * j + 1] - aa[2 * j]) % P_) * ((2 * bb[2 * j + 1] - bb[2 * j]) % P_) for j in range(h)) % P_
+        r = dom.chal(p0, p1, p2, 2, claims[-1])
+        evals.append((p0, p1, p2)); rs.append(r)
+        claims.append(rv.lag2(r, p0, p1, p2))
+        omr = (1 - r) % P_
+        aa = [(aa[2 * j] * omr + aa[2 * j + 1] * r) % P_ for j in range(h)]
+        bb = [(bb[2 * j] * omr + bb[2 * j + 1] * r) % P_ for j in range(h)]
+    fa, fb = aa[0], bb[0]
+    return serialize_proof(rows, cols, inner, comA, comB, comC, g, d, claim,
+                           claims, evals, rs, fa, fb, claims, evals, fa, fb), Cp
+
+
+P_ = rv.P
+
+
+def serialize_proof(rows, cols, inner, comA, comB, comC, gamma, delta, claim,
+                    t_claims, t_evals, t_r, t_fa, t_fb, o_claims, o_evals, o_fa, o_fb):
+    out = bytearray()
+    out += bytes([1]) + struct.pack("<III", rows, cols, inner)
+    for x in (comA, comB, comC, gamma, delta, claim):
+        out += rv.fe_to_le(x)
+    nv = len(t_r)
+    out += struct.pack("<II", nv, 2)
+    for c in t_claims:
+        out += rv.fe_to_le(c)
+    for e in t_evals:
+        for x in e:
+            out += rv.fe_to_le(x)
+    for r in t_r:
+        out += rv.fe_to_le(r)
+    out += rv.fe_to_le(t_fa) + rv.fe_to_le(t_fb)
+    out += struct.pack("<II", nv, 2)
+    for c in o_claims:
+        out += rv.fe_to_le(c)
+    for e in o_evals:
+        for x in e:
+            out += rv.fe_to_le(x)
+    out += rv.fe_to_le(o_fa) + rv.fe_to_le(o_fb)
+    assert len(out) == 221 + 32 * (9 * nv + 6), (len(out), nv)
+    return bytes(out)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--vectors", required=True)
@@ -210,6 +285,24 @@ def main():
             if ok_py != ok_cxx:
                 disagreements.append(rec)
         open(a_path, "w").write(g["a_hex"]); open(b_path, "w").write(g["b_hex"]); open(c_path, "w").write(g["c_hex"])
+        # ---- P22: the COORDINATED class — a false output with an honest transcript ----
+        Ctrue = list(C)
+        for lie in ("element", "swap", "shift"):
+            blob2, Cp = forged_output_proof(dom, A, B, Ctrue, rv.kdim(g["n"]), args.law, lie)
+            total += 1
+            ok_py, why_py = rv.verify_blob(dom, blob2, A, B, Cp, law=args.law)
+            def hx(arr):
+                return "".join(x.to_bytes(32, "little").hex() for x in arr)
+            open(c_path, "w").write(hx(Cp))
+            ok_cxx, why_cxx = run_driver(args.driver, blob2, a_path, b_path, c_path, args.law)
+            rec = {"n": g["n"], "mutation": f"COORDINATED forged output ({lie})", "py": ok_py, "cxx": ok_cxx,
+                   "why_py": why_py, "why_cxx": why_cxx, "coordinated": True}
+            results.append(rec)
+            if ok_py or ok_cxx:
+                accepted_any.append(rec)
+            if ok_py != ok_cxx:
+                disagreements.append(rec)
+            open(c_path, "w").write(g["c_hex"])
         # blob mutations
         for name, m in all_mutations(blob, nv):
             total += 1

@@ -103,6 +103,7 @@ static unsigned long long g_agg_receipts = 0;   // lifetime verified-batch count
 static msscloop::NodeState g_mssc;
 static std::map<std::uint64_t, consensus::Digest> g_peer_prefs;
 static unsigned g_self_member = 1;
+static unsigned g_explicit_member = 0;   // --member-id (P22 DEF-460); 0 = the port-derived default
 static threshold::Fr g_own_share;
 static threshold::Fr g_env_secret;   // P4-3b: the poly secret for the envelope decrypt
 static std::chrono::steady_clock::time_point g_last_tick;
@@ -813,6 +814,39 @@ static void gossip_epoch_header(const whir::Proof& P) {
 
 static bool handle_decree(const std::vector<std::uint8_t>& payload, bool from_wire, int fd, std::uint64_t signed_member) {
     auto decree_t0 = std::chrono::steady_clock::now();
+    // P22 (DEF-459): the CONTENT conflict check runs BEFORE the byte-level dedup.
+    // The P20-P21 dedup hashed the 139-B decree; two nodes that settle the SAME
+    // content as their FIRST claim both allocate work_id 1, so their decrees are
+    // byte-identical and each node skipped the other's as "already seen" — the
+    // double settlement was INVISIBLE (reproduced on the P21 baseline under a
+    // real partition: both credited, conflicts=0 on both). The conflict is a
+    // property of the CONTENT and the ANNOUNCER, not of the decree bytes.
+    // The test is BY CONTENT and BY TRANSPORT, never by the claimed member id: the
+    // node's OWN decree is folded locally (from_wire = false), so any decree that
+    // arrives over the wire for content this node settled itself is another
+    // process's settlement. (The P20 "own echo" test compared the signer id to a
+    // PORT-ASSIGNED self id; two fleet nodes on non-default ports both call
+    // themselves member 2 and each swallowed the other's decree as its own echo.)
+    if (from_wire && signed_member && payload.size() == usefulwork::CLAIM_DECREE_CONTENT_LEN
+        && payload[42] == usefulwork::CLAIM_DECREE_TYPE) {
+        usefulwork::ContentId ccid{};
+        std::array<std::uint8_t, 32> cic{}; std::uint64_t cwid = 0; unsigned cn = 0;
+        if (usefulwork::claim_decree_content(payload, ccid, &cic, &cwid, &cn)) {
+            std::lock_guard<std::mutex> lk(explorer::g_work_mutex);
+            const auto sit = explorer::g_content_settled.find(ccid);
+            const bool locally_settled = sit != explorer::g_content_settled.end() && sit->second != explorer::CONTENT_REMOTE;
+            if (locally_settled) {
+                // another member announced content THIS node settled itself: the double
+                // settlement, DETECTED by content (the credit revert is the stake law,
+                // packet 5.4 — recorded here, not reverted)
+                ++explorer::g_content_conflicts;
+                char rh[65]; usefuldemand::cid_to_hex(ccid, rh);
+                std::printf("[decree] CONFLICT (by content): %s settled locally AND announced by member %llu (its work_id %llu) — both nodes credited\n",
+                            rh, (unsigned long long)signed_member, (unsigned long long)cwid);
+                explorer::g_content_conflict_attr[ccid] = {signed_member, current_epoch, cwid};
+            }
+        }
+    }
     // P2-08: DEFECT-170 - a re-received decree would DOUBLE-FOLD into the
     // accumulator. Fingerprint dedup, safe direction.
     if (seen_check(payload)) { std::printf("[decree] duplicate entry - skipped\n"); return false; }
@@ -1078,6 +1112,20 @@ int main(int argc, char* argv[]) {
         } else if (std::strcmp(argv[i], "--chain-retention-epochs") == 0 && i + 1 < argc) {
             explorer::g_chain_retention_epochs = std::strtoull(argv[i + 1], nullptr, 10);
             ++i;
+        } else if (std::strcmp(argv[i], "--member-id") == 0 && i + 1 < argc) {
+            // P22 (DEF-460): an EXPLICIT member id. The P1-P21 default derives the id
+            // from the listening port (== DEFAULT_PORT ? 1 : 2), so two fleet nodes on
+            // non-default ports are BOTH "member 2" — a conflict test that compares
+            // signer ids then sees every foreign decree as its own echo. With an
+            // explicit id the election and the conflict test are well defined.
+            g_explicit_member = (unsigned)std::strtoul(argv[i + 1], nullptr, 10);
+            ++i;
+        } else if (std::strcmp(argv[i], "--settle-law") == 0 && i + 1 < argc) {
+            explorer::g_settle_law = argv[i + 1];
+            if (explorer::g_settle_law != "open" && explorer::g_settle_law != "elected") {
+                std::fprintf(stderr, "FATAL: --settle-law must be open|elected\n"); return 1;
+            }
+            ++i;
         } else if (std::strcmp(argv[i], "--registry-law") == 0 && i + 1 < argc) {
             // P19 (DEF-440): journal = the durable registry (replayed at boot);
             // volatile = the historical law (a restart forgets what settled)
@@ -1226,7 +1274,7 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
             std::printf("...\n");
         }
     }
-    {   g_self_member = (my_port == p2p::DEFAULT_PORT) ? 1 : 2;
+    {   g_self_member = (g_explicit_member != 0) ? g_explicit_member : ((my_port == p2p::DEFAULT_PORT) ? 1 : 2);
         g_own_share = hsma::threshold::dkg::share_for(g_test_poly, g_self_member); // P5-A: real t-of-n share
         { threshold::mont::fe6 os{}; threshold::fr_to_fe6(g_own_share, os);
           if (!hsma::threshold::vss::verify_own(g_dkg_T, g_self_member, os)) { std::fprintf(stderr, "FATAL: own share failed Feldman self-proof\n"); return 1; } }
@@ -1447,7 +1495,9 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
             explorer::g_content_settled.size(), explorer::g_chain_commits.size(),
             (unsigned long long)explorer::g_content_remote_marked, (unsigned long long)explorer::g_journal_torn_tail);
     }
-    std::printf("  registry_law: %s  decree_law: %s\n", explorer::g_registry_law.c_str(), explorer::g_decree_law.c_str());
+    std::printf("  registry_law: %s  decree_law: %s  settle_law: %s  member: %u  committee_n: %llu\n",
+                explorer::g_registry_law.c_str(), explorer::g_decree_law.c_str(), explorer::g_settle_law.c_str(),
+                g_self_member, (unsigned long long)g_cfg_n);
     std::printf("  entering gossip loop (listening for new decrees)...\n");
     std::printf("═══════════════════════════════════════\n");
 
@@ -1911,7 +1961,23 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                 usefulwork::ContentId cid2_h{};       // P20 (DEF-443): journalled with the v1 id
                                 const usefulwork::ContentId pcid0 = usefulwork::content_identity(gn, w.ic);   // the model-INDEPENDENT identity (DEF-444)
                                 bool settled_counters_bumped = false;   // strict-policy counters to undo on a refused record
-                                if (demand_strict) {
+                                // P22 (DEF-460): the ELECTED SETTLER. Under --settle-law elected a node
+                                // settles a content only if the public election names it; otherwise the
+                                // settlement is refused with 0 MACs and the content is marked as belonging
+                                // to the elected member (the decree is NOT folded: this node never claims it).
+                                bool not_elected_l = false;   // P22 (DEF-460): the election named another member
+                                if (explorer::g_settle_law == "elected") {
+                                    const std::uint64_t elect = usefulwork::elected_settler(pcid0, g_cfg_n);
+                                    if (elect != (std::uint64_t)g_self_member) {
+                                        not_elected_l = true;
+                                        ++explorer::g_settle_not_elected;
+                                        std::printf("[settle] work_id %llu: content belongs to member %llu by election (this node is %u) — 0 MACs, not settled here (DEF-460)\n",
+                                                    (unsigned long long)w.id, (unsigned long long)elect, g_self_member);
+                                    }
+                                }
+                                if (not_elected_l) {
+                                    uw = 0;          // verified, but NOT this node's to settle: no credit, no record, no decree
+                                } else if (demand_strict) {
                                     bool bound = false, prov = false;
                                     usefulwork::ContentId mc{};
                                     if (w.demand_declared) {
@@ -2187,7 +2253,13 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                 // P19 (DEF-441): the content id rides BEHIND the
                                 // folded digest under --decree-law content (the
                                 // fold hashes the first 32 bytes only)
-                                if (explorer::g_decree_law == "content") {
+                                // P22 (DEF-462): the BOUND form under BOTH content laws. The P21 code
+                                // extended the decree to 139 B only under "content"; under "content-v2" the
+                                // sender signed the 43-B LEGACY decree (a 109-B preimage, a 205-B wire) and
+                                // every receiver refused it — content-v2 had never carried a decree between
+                                // two nodes (the P21 gate measured only refusals). Found by the P22 partition
+                                // attack under content-v2: received 205 B, every v2 counter at 0.
+                                if (explorer::g_decree_law == "content" || explorer::g_decree_law == "content-v2") {
                                     std::uint8_t r32[32] = {};
                                     if (!w.result_bytes.empty()) std::memcpy(r32, w.result_bytes.data(), 32);
                                     pl = usefulwork::claim_decree_extend(pl, pcid0, w.ic, r32);
@@ -3137,7 +3209,23 @@ else if (hdr_v2_ok)
                                 if (ok) {
                                     // the tip: the receiver's OWN current accumulator tip, canonical LE
                                     const auto mine = fp::fe_to_canonical(digest_chain_fe.back());
-                                    if (std::memcmp(mine.l.data(), dv.chain_tip, 32) != 0) { ok = false; ++explorer::g_decree_v2_tip_mismatch; }
+                                    // P22 (DEF-462): the tip check accepts the receiver's CURRENT tip OR its
+                                    // immediate PARENT. The P21 check accepted only the current tip, and the
+                                    // sender signs the tip BEFORE its own decree folds — so after a simultaneous
+                                    // settlement on two nodes each node is at T1 and each decree names T0, and BOTH
+                                    // were refused (the external review's chain-tip attack): the double settlement
+                                    // was not even detectable. With the parent accepted, a decree that arrives
+                                    // one fold late is still processed (and reaches the content conflict check,
+                                    // DEF-459); a replay of a decree already folded is still refused by the
+                                    // byte dedup, and a replay across epochs by the epoch check.
+                                    const bool tip_is_current = std::memcmp(mine.l.data(), dv.chain_tip, 32) == 0;
+                                    bool tip_is_parent = false;
+                                    if (!tip_is_current && digest_chain_fe.size() >= 2) {
+                                        const auto parent = fp::fe_to_canonical(digest_chain_fe[digest_chain_fe.size() - 2]);
+                                        tip_is_parent = std::memcmp(parent.l.data(), dv.chain_tip, 32) == 0;
+                                    }
+                                    if (!tip_is_current && !tip_is_parent) { ok = false; ++explorer::g_decree_v2_tip_mismatch; }
+                                    else if (tip_is_parent) { ++explorer::g_decree_v2_parent_tip; }
                                 }
                                 if (ok) {
                                     std::uint64_t ax[6], ay[6];

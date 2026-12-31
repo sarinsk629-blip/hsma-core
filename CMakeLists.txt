@@ -498,6 +498,10 @@ add_executable(test_step86 conformance/test_step86_authenticated_decree.cpp)
 target_include_directories(test_step86 PRIVATE include generated)
 add_test(NAME step86_conformance COMMAND test_step86)
 set_tests_properties(step86_conformance PROPERTIES TIMEOUT 180)
+add_executable(test_step87 conformance/test_step87_adversarial_regressions.cpp)
+target_include_directories(test_step87 PRIVATE include generated)
+add_test(NAME step87_conformance COMMAND test_step87)
+set_tests_properties(step87_conformance PROPERTIES TIMEOUT 180)
 
 # ---- P14 (CA-R405): the INDEPENDENT WORKER (the worker/verifier split's
 # computing side; the node verifies its proof without the n^3 recompute)
