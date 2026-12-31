@@ -1,8 +1,8 @@
 {
  "experiment": "hsma_p14_attention_path",
- "timestamp_utc": "2026-12-31T08:18:19Z",
+ "timestamp_utc": "2026-12-31T12:29:29Z",
  "node": "http://localhost:33233",
- "software_commit": "1d52ddde6888",
+ "software_commit": "0515fd101060",
  "policy": "strict (--demand-policy strict); shape law exact (full-shape claims here)",
  "milestone": "P14: the ATTENTION GEMMs AND the softmax hop ride the external claim path with node-enforced derivation edges \u2014 the P13 client-pinned softmax hop (residual #6) is CLOSED node-side by DEF-431 (the certified quantized-softmax law, stated per Q7's law-first rule, pinned in conformance test_step78)",
  "graph": {
@@ -238,23 +238,23 @@
  },
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "1d52ddde6888",
-  "git_commit_full": "1d52ddde6888c71bf3f5c2db13d4b73825f5f591",
+  "git_commit": "0515fd101060",
+  "git_commit_full": "0515fd10106080c16d5dba00fba875983fd4e4c7",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
   "build_type": "MinSizeRel",
   "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
   "node_binary": "../../build/epoch_node",
-  "node_binary_sha256": "fb0cfe175da9192d06156f3651b4232d08e8f269120f494d6f0a19a7670ea06a",
+  "node_binary_sha256": "8b704f9ca769f15e0e39324011432f40a0f04b0b7cb637180816cf1abb703359",
   "node_cmd": "HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
-  "experiment_cmd": "attention_experiment.py --node http://localhost:33233 --node-log /tmp/hsma_p18_node/node.log --receipt /tmp/p20_receipts/receipt_attention_path.json --repo ../.. --node-bin ../../build/epoch_node --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
+  "experiment_cmd": "attention_experiment.py --node http://localhost:33233 --node-log /tmp/hsma_p18_node/node.log --receipt /tmp/p23_receipts/receipt_attention_path.json --repo ../.. --node-bin ../../build/epoch_node --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
   "host": {
    "arch": "x86_64",
    "cpus": 2,
    "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2026-12-31T08:18:19Z"
+  "generated_at_utc": "2026-12-31T12:29:29Z"
  }
 }

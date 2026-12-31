@@ -15,8 +15,8 @@ That number was answering the wrong question in two ways. (1) It was measured on
 where nothing is at scale. (2) A float64 GEMM is not a recomputation of the claim: the claim is a
 product over a 253-bit prime field, and an *exact* recomputation on the same BLAS costs 254× the
 float64 time (measured, verified against big-integer arithmetic). Against every exact way of
-recomputing the claim, the verifier is already 11–524× cheaper at n = 1,024–2,048 and a modelled
-79–2,400× at the 10,000 target. But the review's instinct is right in another direction: a verifier
+recomputing the claim, the verifier is already 11–432× cheaper at n = 1,024–2,048 and a modelled
+83–2,100× at the 10,000 target. But the review's instinct is right in another direction: a verifier
 that holds all the data can check the claim **exactly** with one Freivalds round at a quarter of the
 sum-check's cost, so in the "verifier holds the data" regime the sum-check buys nothing economic.
 Its economic case exists only where the verifier does **not** hold the data — and that requires a
@@ -47,15 +47,15 @@ One external-proof node (`--verify-mode external-proof --challenge-law sha2 --cl
 registered by file, claims delivered by file. The node never recomputes the product: `gemm_ms` and
 `prove_ms` are 0 by design; `verify_ms` is its verification of the delivered proof.
 
-| n | status | MACs credited | proof wire | **node verify** | worker field GEMM | worker prove | numpy float64 GEMM |
+| n | status | MACs credited | proof wire | **node verify** | worker field GEMM | worker prove | float64 GEMM (baseline receipt) |
 |---|---|---|---|---|---|---|---|
-| 256 | DONE, verified | 16,777,216 | 2,717 B | **19.8 ms** | 0.49 s | 0.02 s | 0.49 ms |
-| 512 | DONE, verified | 134,217,728 | 3,005 B | **84.6 ms** | 6.15 s | 0.075 s | 3.0 ms |
-| 1,024 | DONE, verified | 1,073,741,824 | 3,293 B | **371.8 ms** | 88.2 s | 0.36 s | 16.3 ms |
-| 2,048 | DONE, verified | 8,589,934,592 | 3,581 B | **1,600.6 ms** | 839 s | 1.5 s | 127 ms |
+| 256 | DONE, verified | 16,777,216 | 2,717 B | **20.5 ms** | 0.49 s | 0.02 s | 0.63 ms |
+| 512 | DONE, verified | 134,217,728 | 3,005 B | **83.0 ms** | 5.72 s | 0.07 s | 2.3 ms |
+| 1,024 | DONE, verified | 1,073,741,824 | 3,293 B | **373.1 ms** | 81.3 s | 0.35 s | 15.3 ms |
+| 2,048 | DONE, verified | 8,589,934,592 | 3,581 B | **1,661.9 ms** | 717 s | 1.44 s | 125 ms |
 
 The proof is 3.5 KB at n = 2,048 for 8.6 billion multiply-accumulates. Heartbeats kept counting
-through every fold (`hb_consensus` 10 → 1,918 across the run). At n = 256 the hex registration and
+through every fold (`hb_consensus` 10 → 1,662 across the run). At n = 256 the hex registration and
 the file registration return the same `model_cid` and `dataset_cid` (the identity is the content,
 not the transport).
 
@@ -66,29 +66,30 @@ reaches sizes where proving takes hours. Hardware SHA-256 path (DEF-466). All ti
 
 | n | 3 commitments | — of which SHA-256 | — of which canonical strip | claim fold (n²) | witness fold (2n²) | sum-check prove+verify, PCS | **verify total** | verify, portable SHA-256 | verify, default sponge law |
 |---|---|---|---|---|---|---|---|---|---|
-| 256 | 9.9 | 5.0 | 1.8 | 3.9 | 5.0 | 1.5 | **20.4** | 41.1 | 2,814 |
-| 512 | 36.1 | 21.2 | 5.6 | 16.2 | 24.4 | 1.9 | **78.8** | 155.0 | 11,596 |
-| 1,024 | 149.3 | 84.9 | 26.5 | 62.0 | 134.0 | 2.9 | **348.3** | 630.0 | 43,768 |
-| 2,048 | 639.3 | 375.4 | 103.3 | 250.7 | 691.9 | 4.4 | **1,586.3** | 2,674.2 | not timed |
-| 4,096 | 2,817 | 1,525 | 414 | 1,003 | 3,079 | 7.2 | **6,906** | 11,263 | not timed |
+| 256 | 8.9 | 5.0 | 1.4 | 3.9 | 5.4 | 1.6 | **19.8** | 39.7 | 2,746 |
+| 512 | 35.6 | 19.7 | 5.8 | 15.8 | 26.7 | 2.1 | **80.2** | 153.5 | 10,951 |
+| 1,024 | 138.0 | 81.3 | 23.1 | 62.4 | 128.8 | 2.9 | **332.1** | 626.0 | 43,722 |
+| 2,048 | 624.6 | 342.9 | 101.9 | 250.6 | 631.6 | 4.4 | **1,511.2** | 2,626.1 | not timed |
+| 4,096 | 2,798 | 1,515 | 412 | 1,007 | 2,903 | 7.2 | **6,715** | 11,116 | not timed |
 
 Four facts:
 
 - **The sum-check is free.** The cryptographic core is under 8 ms at every size, and most of that
   is the tool running the *prover's* transcript to have something to verify. The cost is the
   *binding*: hashing three arrays and folding them.
-- **SHA-256 over the canonical bytes is the largest single piece** (57% of the commitments at
-  n = 1,024, at about 1.1 GB/s on one core), followed by the two field folds (56% of the total
-  between them). The Montgomery→canonical strip that emits the exact bytes is 18% of the commitments.
+- **SHA-256 over the canonical bytes is the largest single piece** (59% of the commitments at
+  n = 1,024, at about 1.2 GB/s on one core), followed by the two field folds (58% of the total
+  between them). The Montgomery→canonical strip that emits the exact bytes is 17% of the commitments.
 - **The default law is the expensive one.** The sponge commitment (the bit-identical default) takes
-  43.8 s at n = 1,024 — 125× the SHA-256 law on the hardware path — and would take about 4.4
+  43.7 s at n = 1,024 — 132× the SHA-256 law on the hardware path — and would take about 4.3
   minutes at n = 10,000. Every number in this document below uses the opt-in `sha2` law.
 - **Everything scales as n².** The verifier's cost is Θ(n²) by construction: it must read every
   element of A, B and C to bind them. Each doubling of n costs 4.2–4.4×.
 
-The node's own `verify_ms` (section 2) agrees with the model within 8% at every size.
+The node's own `verify_ms` (section 2) agrees with the model within 4% at 256 and 512 and within 12% at
+1,024 and 2,048 (the node also parses the delivered proof and holds other state).
 
-Two changes made in P23 are bit-identical and together halved verification (n = 256: 41.8 → 19.8 ms
+Two changes made in P23 are bit-identical and together halved verification (n = 256: 41.8 → 20.5 ms
 on the node): the row-sum claim fold (n² instead of 2n² multiplies) and the hardware SHA-256 block
 transform (953 vs 262 MB/s on a 64 MiB stream). `test_step88` pins both against the former formulas
 and the P20 golden vectors.
@@ -97,23 +98,25 @@ and the P20 golden vectors.
 
 | Method | Exact for the claim? | n = 1,024 | n = 2,048 | n = 10,000 |
 |---|---|---|---|---|
-| float64 BLAS GEMM (numpy) | **no** — not a modular product; 253-bit products are not representable | 16.0 ms | 129 ms | 12.8 s (measured) |
-| exact recompute, 17-bit limbs on the same BLAS (225 GEMMs + carries) | yes (verified vs big integers) | 4.05 s | ~33 s (modelled) | ~54 min (modelled) + 10⁸ reductions |
-| exact recompute, the reference field GEMM (`pouw::gemm`, what the worker runs) | yes | 88 s | 839 s | ~27 h (modelled from 10.2 M MAC/s) |
-| Freivalds, one round, field arithmetic (verifier holds A, B, C) | yes, error 1/p | 95.3 ms | 382.2 ms | ~9.1 s (modelled) |
-| **sum-check verification (this protocol; verifier holds A, B, C)** | yes, error ≈ 2⁻²⁵³ | **371.8 ms** | **1,600.6 ms** | **~41 s (modelled)** |
+| float64 BLAS GEMM (numpy) | **no** — not a modular product; 253-bit products are not representable | 15.3 ms | 125 ms | 12.7 s (measured) |
+| exact recompute, 17-bit limbs on the same BLAS (225 GEMMs + carries) | yes (verified vs big integers) | 3.97 s | ~32 s (modelled) | ~55 min (modelled) + 10⁸ reductions |
+| exact recompute, the reference field GEMM (`pouw::gemm`, what the worker runs) | yes | 81.3 s | 717 s | ~23 h (modelled from 12.0 M MAC/s) |
+| Freivalds, one round, field arithmetic (verifier holds A, B, C) | yes, error 1/p | 92.5 ms | 380.1 ms | ~9.1 s (modelled) |
+| **sum-check verification (this protocol; verifier holds A, B, C)** | yes, error ≈ 2⁻²⁵³ | **373.1 ms** | **1,661.9 ms** | **~40 s (modelled)** |
 
-"Modelled" rows scale a measured row by the known n² or n³ law; the receipts carry the measured
-rows and the per-element constants.
+"Modelled" rows scale a measured row by the known n² or n³ law (the verifier and Freivalds from
+n = 4,096; the exact recompute from the measured 260× ratio of the limb method to float64 at
+n = 1,024; the reference worker from its 12.0 M MAC/s at n = 2,048); the receipts carry the measured
+rows. The exact limb method costs 260× the float64 time at n = 1,024 (3.97 s vs 15.3 ms).
 
 Reading the table:
 
 1. **Against an exact recomputation of the claim, verification wins everywhere, by a lot.** At
-   n = 1,024 it is 11× cheaper than the fastest exact recompute this host can do with BLAS and 237×
-   cheaper than the reference worker; at 2,048, 21× and 524×. At the 10,000 target it is a modelled
-   79× and 2,400×. The old "9–43× slower" was an artefact of comparing against an inexact float
+   n = 1,024 it is 11× cheaper than the fastest exact recompute this host can do with BLAS and 218×
+   cheaper than the reference worker; at 2,048, 20× and 432×. At the 10,000 target it is a modelled
+   83× and 2,100×. The old "9–43× slower" was an artefact of comparing against an inexact float
    product at sizes where nothing is at scale.
-2. **Against float64, verification is still ~23× slower at n = 1,024 and ~3× at 10,000**, and the
+2. **Against float64, verification is still ~24× slower at n = 1,024 and ~3× at 10,000**, and the
    crossover is near n ≈ 25,000. That matters when the useful work is *quantized* inference: for
    8- or 16-bit values a float64 (or int64) GEMM is exact, so recompute really is that cheap. For
    full-width field elements (the ZK-friendly computations: FHE, signatures, commitments encoded as
@@ -127,8 +130,8 @@ Reading the table:
 
 | Proposal | What it buys | Verdict |
 |---|---|---|
-| **GPU-native verification** | The verifier's work (hash 32 B per element, three matrix–vector products) is trivially parallel. But a GPU also accelerates the n³ recompute, by more. The ratio does not move; the crossover n does not move. | Worth doing for *throughput* (fleet capacity), not for the economics. The bigger GPU prize is the **prover**: the reference field GEMM runs at 10–12 M MAC/s (27 h at 10,000); a limb-decomposed GEMM on the same BLAS is already 11× faster on this CPU, a GPU another 50–100×. |
-| **Batch verification** | Claims that share a model re-hash the model every time. Caching the model's commitment at registration removes one of the three commitments per claim: a measured 14% of total verification at n = 4,096. | Cheap, correct, small. Listed in the roadmap; not worth a verifier-API change on its own. |
+| **GPU-native verification** | The verifier's work (hash 32 B per element, three matrix–vector products) is trivially parallel. But a GPU also accelerates the n³ recompute, by more. The ratio does not move; the crossover n does not move. | Worth doing for *throughput* (fleet capacity), not for the economics. The bigger GPU prize is the **prover**: the reference field GEMM runs at 12 M MAC/s (23 h at 10,000); a limb-decomposed GEMM on the same BLAS is already 20× faster on this CPU, a GPU another 50–100×. |
+| **Batch verification** | Claims that share a model re-hash the model every time. Caching the model's commitment at registration removes one of the three commitments per claim: a measured 14% of total verification at n = 4,096 (927 of 6,715 ms). | Cheap, correct, small. Listed in the roadmap; not worth a verifier-API change on its own. |
 | **Smaller fields** | A 64-bit field cuts the per-multiply constant ~4× and the hashed bytes 4×. It changes the claim's arithmetic and every golden vector. | A new law, not an optimisation. Review-gated. |
 | **Alternative proof systems** | A sum-check with a **succinct polynomial commitment** (KZG / WHIR / FRI-based multilinear) makes the verifier's cost independent of n²: it checks openings at the challenge point instead of folding and hashing the arrays. The proof stays a few KB; the verifier stops reading the data. | **This is the real path.** See section 6. |
 
@@ -169,8 +172,9 @@ prover's n³ work — which is the useful work being paid for.
 4. **The redesign:** a succinct multilinear commitment at the `pcs::` seam (DEC-063/071), with
    the sum-check unchanged; then the 10,000 × 10,000 claim is verified from a 32-byte model
    commitment, a 32-byte batch commitment and a proof of a few KB.
-5. **The prover:** a limb-decomposed GEMM backend (11× on this CPU, measured) and a GPU backend
-   for the field GEMM, so that proving a 10,000 claim takes minutes instead of a day.
+5. **The prover:** a limb-decomposed GEMM backend (the exact limb method is 20× faster than the
+   reference field GEMM at n = 1,024: 3.97 s vs 81.3 s) and a GPU backend for the field GEMM, so
+   that proving a 10,000 claim takes minutes instead of a day.
 
 ## 8. Honest scope
 

@@ -1,7 +1,7 @@
 {
  "experiment": "hsma_p16_layernorm_numerical_survey",
- "timestamp_utc": "2026-12-31T08:08:41Z",
- "software_commit": "1d52ddde6888",
+ "timestamp_utc": "2026-12-31T12:19:20Z",
+ "software_commit": "0515fd101060",
  "law": "DEF-433 v2 / DEF-434: conventional affine-free LayerNorm, exact integers (mu floor-half-up; den = SS + n, epsilon = 1 per element; R = isqrt(n*den*2^32); out = round-half-up(2^15 * d_i * n * 2^16 / R))",
  "claim_under_survey": "max deviation vs the float64 reference <= 1 LSB at scale 2^15 over transformer-width rows",
  "domain_surveyed": {
@@ -3566,24 +3566,24 @@
  },
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "1d52ddde6888",
-  "git_commit_full": "1d52ddde6888c71bf3f5c2db13d4b73825f5f591",
+  "git_commit": "0515fd101060",
+  "git_commit_full": "0515fd10106080c16d5dba00fba875983fd4e4c7",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
   "build_type": "MinSizeRel",
   "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
   "node_binary": "../../build/epoch_node",
-  "node_binary_sha256": "fb0cfe175da9192d06156f3651b4232d08e8f269120f494d6f0a19a7670ea06a",
+  "node_binary_sha256": "8b704f9ca769f15e0e39324011432f40a0f04b0b7cb637180816cf1abb703359",
   "node_cmd": "HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
-  "experiment_cmd": "layernorm_survey.py --repo ../.. --node-bin ../../build/epoch_node --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact --receipt /tmp/p20_receipts/receipt_layernorm_survey.json",
+  "experiment_cmd": "layernorm_survey.py --repo ../.. --node-bin ../../build/epoch_node --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact --receipt /tmp/p23_receipts/receipt_layernorm_survey.json",
   "host": {
    "arch": "x86_64",
    "cpus": 2,
    "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2026-12-31T08:08:41Z",
+  "generated_at_utc": "2026-12-31T12:19:20Z",
   "survey": {
    "seed": 7,
    "runs": 200,

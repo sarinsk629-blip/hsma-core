@@ -521,12 +521,12 @@ at 256² (P21 said 16/p); the 128-bit claim is unchanged because it is dominated
 float64 reference, the exact 17-bit-limb recompute verified against big integers) and
 `tools/economics_scale` (the verifier's components without proving, to n = 4,096).
 
-| n | status | MACs credited | proof wire | node verify | worker field GEMM | numpy float64 |
+| n | status | MACs credited | proof wire | node verify | worker field GEMM | float64 GEMM (baseline receipt) |
 |---|---|---|---|---|---|---|
-| 256 | DONE, verified | 16,777,216 | 2,717 B | 19.8 ms | 0.49 s | 0.49 ms |
-| 512 | DONE, verified | 134,217,728 | 3,005 B | 84.6 ms | 6.15 s | 3.0 ms |
-| 1,024 | DONE, verified | 1,073,741,824 | 3,293 B | 371.8 ms | 88.2 s | 16.3 ms |
-| 2,048 | DONE, verified | 8,589,934,592 | 3,581 B | 1,600.6 ms | 839 s | 127 ms |
+| 256 | DONE, verified | 16,777,216 | 2,717 B | 20.5 ms | 0.49 s | 0.63 ms |
+| 512 | DONE, verified | 134,217,728 | 3,005 B | 83.0 ms | 5.72 s | 2.3 ms |
+| 1,024 | DONE, verified | 1,073,741,824 | 3,293 B | 373.1 ms | 81.3 s | 15.3 ms |
+| 2,048 | DONE, verified | 8,589,934,592 | 3,581 B | 1,661.9 ms | 717 s | 125 ms |
 
 The reading of these numbers — which recompute is exact, where the verifier's time goes,
 why a Freivalds round is the honest competitor when the verifier holds the data, and why

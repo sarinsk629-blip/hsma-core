@@ -2,8 +2,8 @@
  "experiment": "hsma_p22_double_settlement",
  "settle_law": "elected",
  "node_count": 4,
- "timestamp_utc": "2026-12-31T08:48:55Z",
- "software_commit": "1d52ddde6888",
+ "timestamp_utc": "2026-12-31T12:51:28Z",
+ "software_commit": "0515fd101060",
  "milestone": "P22 PHASE 2: a four-node simultaneous settlement of the SAME content behind one barrier",
  "finding": {
   "nodes": [
@@ -62,24 +62,24 @@
  "both_credited_permanently": false,
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "1d52ddde6888",
-  "git_commit_full": "1d52ddde6888c71bf3f5c2db13d4b73825f5f591",
+  "git_commit": "0515fd101060",
+  "git_commit_full": "0515fd10106080c16d5dba00fba875983fd4e4c7",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
   "build_type": "Release",
   "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
   "node_binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node",
-  "node_binary_sha256": "fb0cfe175da9192d06156f3651b4232d08e8f269120f494d6f0a19a7670ea06a",
+  "node_binary_sha256": "8b704f9ca769f15e0e39324011432f40a0f04b0b7cb637180816cf1abb703359",
   "node_cmd": "A: cd /tmp/hsma_isolated/node_A && exec taskset -c 0 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32233 --demand-policy strict --shape-law exact --registry-law journal --registry-journal settled.jnl --decree-law content --registry-snapshot-records 3 --settle-law elected --member-id 1 | B: cd /tmp/hsma_isolated/node_B && exec taskset -c 1 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32234 --verify-mode external-proof --seed 10.0.0.2:32233 --demand-policy strict --shape-law exact --registry-law journal --registry-journal settled.jnl --decree-law content --settle-law elected --member-id 2 | C: cd /tmp/hsma_isolated/node_C && exec /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32235 --seed 10.0.0.2:32233 --demand-policy strict --shape-law exact --registry-law journal --registry-journal settled.jnl --decree-law content --settle-law elected --member-id 3 | D: cd /tmp/hsma_isolated/node_D && exec /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32236 --seed 10.0.0.2:32233 --demand-policy strict --shape-law exact --registry-law journal --registry-journal settled.jnl --decree-law content --settle-law elected --member-id 1",
-  "experiment_cmd": "examples/pouw_experiment/double_settlement_attack.py --nodes 4 --settle-law elected --node-bin build/epoch_node --worker-bin build/claim_worker --repo . --receipt /tmp/p22_receipts/receipt_race4_elected.json --scratch /tmp/p22/ev_r4e",
+  "experiment_cmd": "examples/pouw_experiment/double_settlement_attack.py --nodes 4 --settle-law elected --node-bin build/epoch_node --worker-bin build/claim_worker --repo . --receipt /tmp/p23_receipts/receipt_race4_elected.json --scratch /tmp/p23_ev/r4e",
   "host": {
    "arch": "x86_64",
    "cpus": 2,
    "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2026-12-31T08:48:55Z"
+  "generated_at_utc": "2026-12-31T12:51:28Z"
  },
  "aborted": null,
  "honest_scope": "ONE kernel, four namespace-isolated stacks. The barrier makes the submissions simultaneous; the decrees then propagate with no partition."
