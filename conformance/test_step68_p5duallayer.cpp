@@ -85,7 +85,8 @@ int main() {
         }
         {   // negatives: parity flip -> opposite y, same x; non-canonical x; inf
             std::uint8_t w[32];
-            g1p::PtP P = g1p::Vmul(g1p::generator(), (std::uint64_t[]){12345, 0, 0, 0});
+            const std::uint64_t kneg[4] = {12345, 0, 0, 0};
+            g1p::PtP P = g1p::Vmul(g1p::generator(), kneg);
             CHK(pcompress::compress_p(P, w), "compress for negatives");
             std::uint8_t w2[32]; std::memcpy(w2, w, 32); w2[31] ^= 0x80;
             g1p::PtP P2, P3;

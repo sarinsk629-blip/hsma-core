@@ -70,7 +70,7 @@ int main() {
         std::vector<fp::fe> C((std::size_t)n * n);
         pouw::gemm(A.data(), B.data(), C.data(), n);
         const auto honest = pouw::prove_gemm_v2(A, B, C, n, n, n);
-        CHECK(pouw::verify_gemm_v2(honest, A, B, C), std::string("the honest proof verifies (") + law + ")");
+        CHECK(pouw::verify_gemm_v2(honest, A, B, C), (std::string("the honest proof verifies (") + law + ")").c_str());
 
         // ---------- S1 ----------
         std::printf("[S1:%s] the coordinated invalid-output proof\n", law);

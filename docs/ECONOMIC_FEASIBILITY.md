@@ -118,13 +118,20 @@ Reading the table:
    product at sizes where nothing is at scale.
 2. **Against float64, verification is still ~24× slower at n = 1,024 and ~3× at 10,000**, and the
    crossover is near n ≈ 25,000. That matters when the useful work is *quantized* inference: for
-   8- or 16-bit values a float64 (or int64) GEMM is exact, so recompute really is that cheap. For
-   full-width field elements (the ZK-friendly computations: FHE, signatures, commitments encoded as
-   field elements) it is not, and the verifier wins by two to three orders of magnitude.
-3. **Against Freivalds, the sum-check loses about 4× at every size.** For a verifier that holds the data,
-   one Freivalds round with r ∈ F_p^n (soundness error 1/p, made non-interactive by deriving r from
-   the hash of A‖B‖C) is an exact check of the same statement at a quarter of the cost. The
-   sum-check does the same folds and adds a hash pass over all the data.
+   8- or 16-bit values (`n * 65,535² ≤ 2⁵³ < p` for all `n ≤ 2,097,215`) a float64 (or int64) GEMM
+   computes the **exact** `F_p` integer result directly (`large_claim_experiment.py` now separates
+   `--input-width full255` from `u16` and `quant_int8`, DEF-471), so for bounded integers recompute
+   really is that cheap. For full-width 255-bit field elements (populate all 15 17-bit limbs, carry
+   past bit 493, and include final `mod p` reduction inside `exact_limb_total_ms`, DEF-471) float64
+   is unusable and the verifier wins by one to two orders of magnitude.
+3. **Against Freivalds, the sum-check loses about 4× against a private-coin local check.** For a
+   verifier that already holds `(A, B, C)` locally, one verifier-private CSPRNG Freivalds round
+   (`pouw::verify_freivalds_csprng`, `r ←$ F_p^n` from OS entropy, unconditional soundness error
+   `1/p`, DEF-469) checks the statement without hashing the matrices at a quarter of the sum-check's
+   cost. A deterministic non-interactive Fiat–Shamir Freivalds check (`pouw::verify_freivalds_fs`)
+   must first hash `(A, B, C)` to derive commitment-bound challenges (unless `comA, comB` are cached
+   at registration via `verify_freivalds_fs_precommitted`); a fixed public vector has zero soundness
+   against nullspace forgeries (`D·r = 0`).
 
 ## 5. The three proposals from the review
 
