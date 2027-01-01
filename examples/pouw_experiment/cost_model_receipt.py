@@ -36,7 +36,7 @@ def main():
     receipt = {"experiment": "hsma_p23_cost_model", "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                "milestone": "P23: the verifier's cost components without proving, to n = max_n",
                "tool": "tools/economics_scale.cpp", "max_n": args.max_n, "table": table,
-               "honest_scope": "The verifier's components timed on one CPU host with the hardware SHA-256 path on. 'sumcheck_prove_verify_ms' includes the PROVER's transcript (the tool must build a transcript to verify); the verifier's share of it is microseconds. Above n = 1024 there is no honest product (the n^3 field GEMM would take hours), so the Freivalds row is a COST measurement only (freivalds_ok = null).",
+               "honest_scope": "The verifier's components timed on one CPU host with the hardware SHA-256 path on. 'sumcheck_prove_verify_ms' includes the PROVER's transcript (the tool must build a transcript to verify); the verifier's share of it is microseconds. Above n = 1024 there is no n^3 field product (it would take hours): the verifier components are timed on a stand-in C (their cost does not depend on the values), and every Freivalds row is timed on the honest triple (A, I, A), so each check runs its FULL pass (a check returns at the first mismatching row, which would understate the cost) and freivalds_ok / freivalds_fs_ok are real verdicts at every size.",
                "provenance": prov}
     json.dump(receipt, open(args.receipt, "w"), indent=1)
     print(f"receipt -> {args.receipt}  rows={len(table['rows'])}  commit={prov['git_commit'][:12]}  dirty={prov['git_dirty']}")

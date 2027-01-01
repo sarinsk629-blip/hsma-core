@@ -105,17 +105,33 @@ int main(int argc, char** argv) {
             //   1) Verifier-private CSPRNG r in F_p^n (unconditional 1/p soundness when verifier holds A, B, C)
             //   2) Commitment-bound Fiat-Shamir r derived from SHA-256 commitments of (A, B, C, dims)
             //   3) Commitment-bound Fiat-Shamir with pre-cached (comA, comB), hashing only C
+            // The checks return at the FIRST mismatching row, so a cost measured on a
+            // dishonest C is an early exit, not the check (the 2027-01-01 receipt read
+            // 160 ms at n = 2,048 against 644 ms at 4,096). Where the n^3 product is too
+            // expensive the tool uses the honest triple (A, I, A): A * I = A, so every
+            // row matches, the full pass runs, and the multiply-by-one still costs a full
+            // field multiply per element (the cost does not depend on the values).
+            const bool hp = honest_product;
+            std::vector<fp::fe> B_id, C_honest;
+            const std::vector<fp::fe>& Bf = hp ? B : B_id;
+            const std::vector<fp::fe>& Cf = hp ? C : C_honest;
+            if (!hp) {
+                B_id.assign((std::size_t)n * n, fp::fe_zero());
+                for (unsigned k = 0; k < n; ++k) B_id[(std::size_t)k * n + k] = fp::fe_one();
+                C_honest = A;
+            }
             bool ok_csprng = false, ok_fs = false, ok_fs_cached = false;
-            freivalds = ms([&] { ok_csprng = pouw::verify_freivalds_csprng(A, B, C, n, n, n); });
+            freivalds = ms([&] { ok_csprng = pouw::verify_freivalds_csprng(A, Bf, Cf, n, n, n); });
             pouw::g_challenge_law = "sha2";
-            const fp::fe cA = pouw::array_commit(A), cB = pouw::array_commit(B);
-            freivalds_fs = ms([&] { ok_fs = pouw::verify_freivalds_fs(A, B, C, n, n, n); });
-            freivalds_fs_cached = ms([&] { ok_fs_cached = pouw::verify_freivalds_fs_precommitted(A, B, C, cA, cB, n, n, n); });
-            std::fprintf(stderr, "n=%u freivalds csprng=%s (%.1f ms) fs=%s (%.1f ms, cached %.1f ms)\n",
-                         n, honest_product ? (ok_csprng ? "OK" : "MISMATCH") : "not checked", freivalds,
-                         honest_product ? (ok_fs && ok_fs_cached ? "OK" : "MISMATCH") : "not checked", freivalds_fs, freivalds_fs_cached);
-            if (!honest_product) { freivalds_ok = "null"; freivalds_fs_ok = "null"; }
-            else { freivalds_ok = ok_csprng ? "true" : "false"; freivalds_fs_ok = (ok_fs && ok_fs_cached) ? "true" : "false"; }
+            const fp::fe cA = pouw::array_commit(A), cB = pouw::array_commit(Bf);
+            freivalds_fs = ms([&] { ok_fs = pouw::verify_freivalds_fs(A, Bf, Cf, n, n, n); });
+            freivalds_fs_cached = ms([&] { ok_fs_cached = pouw::verify_freivalds_fs_precommitted(A, Bf, Cf, cA, cB, n, n, n); });
+            std::fprintf(stderr, "n=%u freivalds csprng=%s (%.1f ms) fs=%s (%.1f ms, cached %.1f ms) on %s\n",
+                         n, ok_csprng ? "OK" : "MISMATCH", freivalds,
+                         (ok_fs && ok_fs_cached) ? "OK" : "MISMATCH", freivalds_fs, freivalds_fs_cached,
+                         hp ? "the honest product" : "the honest triple (A, I, A)");
+            freivalds_ok = ok_csprng ? "true" : "false";
+            freivalds_fs_ok = (ok_fs && ok_fs_cached) ? "true" : "false";
         }
         {   volatile std::uint64_t sink = 0;   // keep the result alive so the optimiser cannot elide the fold
             claim = ms([&] { const auto c = pouw::claim_from_C(C, n, n, g, d); sink += c.l[0]; });
