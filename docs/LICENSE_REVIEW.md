@@ -115,3 +115,54 @@ today and none that would conflict with the proposal.
 > `LICENSES/MIT.txt`; your work can still be used under MIT as before, and nothing about your
 > authorship changes. If you would like your contributions handled differently, tell us and we
 > will work it out.
+
+## 6. The Contributor Rights and Open-Source Licensing Framework (PROPOSED — on the `licence/policy-framework` branch, not merged)
+
+**Policy:** HSMA remains open source permanently. Contributors retain ownership of their
+original work. The project may change or split its licences in the future, but only among
+OSI-approved, unmodified open-source licences. No contributor agreement authorises
+proprietary or exclusive commercial relicensing. **Open-source-only is not
+non-commercial** — AGPL, GPL and MIT all allow commercial use; what the policy forbids is
+granting proprietary relicensing rights over contributors' work.
+
+### 6.1 Component table
+
+| Component | Licence in effect (2027-01-02) | Future licence policy |
+|---|---|---|
+| Core node and network | AGPL-3.0-only | OSI-approved licences only |
+| Proof and cryptographic library | MIT (grant preserved for every contribution) | OSI-approved licences only |
+| Python reference verifier | MIT | OSI-approved licences only |
+| Documentation | to be finalised — CC BY 4.0 proposed (`LICENSES/CC-BY-4.0.txt` staged) | OSI/CC approved licences only |
+| Tests, tools and experiments | MIT | OSI-approved licences only |
+
+A file used by both the node and the library needs a per-file decision at change time;
+the default is the node's licence for files the node cannot build without.
+
+### 6.2 The mechanism: a narrowly scoped CLA, not copyright assignment
+
+A DCO (`DCO.md`, adopted) confirms provenance only — it gives the project no
+relicensing rights. A CLA (`CLA.md`, DRAFT, legal review pending) gives HSMA the right
+to license contributions under any future OSI-approved licence while the contributor
+keeps copyright. No copyright assignment; no proprietary relicensing; acceptance is
+recorded by a CLA check on the pull request before merge; it is never applied
+retroactively — earlier contributions (pull request #1) stay under the analysis in
+section 3.1.
+
+### 6.3 Files introduced on the branch
+
+`CLA.md` (v1.0-draft, for legal review), `DCO.md` (the standard DCO 1.1 plus the
+sign-off rule), `CODE_OF_CONDUCT.md`, `NOTICE` (third-party copyright and attribution),
+`LICENSES/CC-BY-4.0.txt` (staged for the documentation licence), the pull-request
+template with the contributor declarations, and the licence section of
+`CONTRIBUTING.md`. `LICENSE` is unchanged on this branch.
+
+### 6.4 Implementation order
+
+| Priority | Action | Status |
+|---|---|---|
+| 1 | Component-by-component licensing | done (`LICENSE` sections 1–2; this document's table) |
+| 2 | Legal review of `CLA.md` | open — required before the CLA is put into effect |
+| 3 | The MIT → AGPL transition for the node | done 2027-01-02 (section 3.1 and `LICENSE`) |
+| 4 | CLA acceptance in the pull-request workflow | staged (`PULL_REQUEST_TEMPLATE.md`); a CLA bot is the intended mechanism |
+| 5 | README and `CONTRIBUTING.md` | done on the branch |
+| 6 | Announce the policy to contributors | open — after the merge and the legal review |

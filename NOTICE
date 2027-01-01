@@ -1,0 +1,33 @@
+HSMA — Holographic Spin-Manifold Architecture
+=============================================
+
+Copyright (c) 2026–2027 HSMA Core Engineering and HSMA contributors.
+
+This product includes software developed as part of the HSMA project, licensed under
+the GNU Affero General Public License v3 (the node program, `tools/epoch_node.cpp`
+with the node headers) and the MIT licence (the proof and field library, the Python
+reference verifier, the experiments and the tools) — see `LICENSE` and
+`LICENSES/MIT.txt`.
+
+Third-party components carried in this repository (reference material, not compiled
+into the node):
+
+  * ark-bls12-377 0.6.0
+      Copyright (c) 2019 Arkworks contributors
+      Licence: MIT OR Apache-2.0
+      Location: third_party/ark-bls12-377/x/ark-bls12-377-0.6.0
+
+  * pairing 0.23.0
+      Copyright (c) 2017 Zcash Electric Coin company and the pairing authors
+      Licence: MIT OR Apache-2.0
+      Location: third_party/pairing/x/pairing-0.23.0
+
+  * py_ecc 8.0.0 (wheel, reference only)
+      Copyright (c) 2015–2023 Ethereum Foundation
+      Licence: MIT
+      Location: third_party/pyecc/
+
+Development tooling used but not distributed with this repository: CMake/Ninja
+(Apache-2.0/BSD-style), Python 3 (PSF), numpy (BSD).
+
+The HSMA name and logo are not licensed under the software licences above.
