@@ -449,7 +449,9 @@ All contributions require the same verification discipline: every change passes 
 
 ## 📄 License
 
-MIT
+MIT (see [`LICENSE`](LICENSE)). A review proposes the GNU AGPL v3 for the node software with the
+proof library kept under MIT; it is not in effect yet and needs the agreement of the project's one
+outside contributor first — see [`docs/LICENSE_REVIEW.md`](docs/LICENSE_REVIEW.md).
 
 ---
 
