@@ -7,9 +7,11 @@
 // ═══════════════════════════════════════════════════════════════════════════
 #pragma once
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
+#include <algorithm>
+#include <cstdint>
 // HSMA_HAVE_SHA_NI: the x86-64 SHA extensions (Intel Ice Lake+/Zen+, AMD Zen+):
 // a hardware SHA-256 block transform. Runtime-dispatched, never assumed.
 #if (defined(__x86_64__) || defined(_M_X64)) && !defined(HSMA_NO_SHA_NI)
@@ -25,6 +27,11 @@ namespace hsma::digest {
 #ifdef HSMA_HAVE_SHA_NI
 inline void sha256_block_ni(std::uint32_t state[8], const std::uint8_t* block) noexcept;
 inline bool sha_ni_available() noexcept;
+// DEF-477: the hardware transform is used only when it is MEASURED to be the faster
+// path on this machine (see sha256_hw_faster). `g_sha_ni_force` bypasses the
+// measurement so a test can exercise the hardware path on any CPU that has it.
+inline bool sha256_hw_faster() noexcept;
+inline bool g_sha_ni_force = false;
 // the explicit switch (default ON when the CPU has it): the conformance test
 // flips it to cross-check the two block transforms in one process.
 inline bool g_sha_ni_enabled = true;
@@ -82,7 +89,9 @@ private:
     }
     void compress(const std::uint8_t* p) noexcept {
 #ifdef HSMA_HAVE_SHA_NI
-        if (g_sha_ni_enabled && sha_ni_available()) { sha256_block_ni(h_.data(), p); return; }
+        if (g_sha_ni_enabled && sha_ni_available() && (g_sha_ni_force || sha256_hw_faster())) {
+            sha256_block_ni(h_.data(), p); return;
+        }
 #endif
         compress_portable(p);
     }
@@ -168,6 +177,52 @@ inline bool sha_ni_available() noexcept {
         return sha && sse41;
     }();
     return ok;
+#else
+    return false;
+#endif
+}
+
+// DEF-477: pick the block transform by MEASUREMENT, not by the CPUID bit.
+// The bit says the instructions exist; it does not say they are fast. MEASURED on
+// the gate's Intel Xeon 6975P-C hosts: the SHA extensions run at 9-11 MB/s there
+// against 296 MB/s for the portable transform — 30x SLOWER — while on the AMD
+// EPYC hosts they run at about 1,250 MB/s. Choosing by the bit made every run that
+// landed on such a host fold 15x slower (2,311 ms per fold, 2,300 of them hashing)
+// and fail its window. Both transforms compute the same function, so the faster
+// one is always the right one. Measured once per process on 16 KiB per path, best
+// of three; a few hundred microseconds in total.
+inline bool sha256_hw_faster() noexcept {
+#ifdef HSMA_HAVE_SHA_NI
+    static const bool faster = [] {
+        if (!sha_ni_available()) return false;
+        std::uint8_t buf[64 * 256];
+        for (std::size_t i = 0; i < sizeof buf; ++i) buf[i] = (std::uint8_t)(i * 131 + 7);
+        // integer nanoseconds only (DEC-090: the numeric core stays float-free)
+        std::int64_t best_hw = INT64_MAX, best_portable = INT64_MAX;
+        const auto ns = [](std::chrono::steady_clock::duration d) {
+            return std::chrono::duration_cast<std::chrono::nanoseconds>(d).count(); };
+        for (int rep = 0; rep < 3; ++rep) {
+            {   std::uint32_t st[8] = {0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,
+                                       0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19};
+                const auto t0 = std::chrono::steady_clock::now();
+                for (std::size_t off = 0; off < sizeof buf; off += 64) sha256_block_ni(st, buf + off);
+                best_hw = std::min(best_hw, ns(std::chrono::steady_clock::now() - t0));
+                if (st[0] == 0xdeadbeefu) return false;
+            }
+            {   // the portable path through the public interface with the hardware path
+                // switched off: the dispatch then never consults this measurement
+                struct Save { bool v; ~Save() { g_sha_ni_enabled = v; } } save{g_sha_ni_enabled};
+                g_sha_ni_enabled = false;
+                Sha256 c; std::uint8_t d[32];
+                const auto t0 = std::chrono::steady_clock::now();
+                c.update(buf, sizeof buf); c.finish(d);
+                best_portable = std::min(best_portable, ns(std::chrono::steady_clock::now() - t0));
+                if (d[0] == 0xfeu && d[1] == 0xedu) return false;
+            }
+        }
+        return best_hw < best_portable;
+    }();
+    return faster;
 #else
     return false;
 #endif

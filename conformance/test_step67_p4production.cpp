@@ -72,14 +72,19 @@ static void print_host_record() {
     std::vector<std::uint8_t> data(MB, 3); std::uint8_t dig[32];
     t0 = std::chrono::steady_clock::now(); hsma::digest::sha256(data.data(), MB, dig); t1 = std::chrono::steady_clock::now();
     const double sha_dispatched = MB / std::chrono::duration<double>(t1 - t0).count() / 1e6;
+    const bool saved_force = hsma::digest::g_sha_ni_force; hsma::digest::g_sha_ni_force = true;
+    t0 = std::chrono::steady_clock::now(); hsma::digest::sha256(data.data(), MB, dig); t1 = std::chrono::steady_clock::now();
+    const double sha_hw = MB / std::chrono::duration<double>(t1 - t0).count() / 1e6;
+    hsma::digest::g_sha_ni_force = saved_force;
     const bool saved = hsma::digest::g_sha_ni_enabled; hsma::digest::g_sha_ni_enabled = false;
     t0 = std::chrono::steady_clock::now(); hsma::digest::sha256(data.data(), MB, dig); t1 = std::chrono::steady_clock::now();
     const double sha_portable = MB / std::chrono::duration<double>(t1 - t0).count() / 1e6;
     hsma::digest::g_sha_ni_enabled = saved;
     if (acc.l[0] == 0x12345678ull && dig[0] == 0xFE && dst[5] == 1) std::printf(" ");
-    std::printf("  [host] cpu: %s | sha_ni flag %s, avx2 %s, hardware SHA path %s | fe_mul %.0f ns | memcpy 32 MiB %.0f MB/s | sha256 %.0f MB/s (portable %.0f MB/s)\n",
-                model.c_str(), flags_sha.c_str(), flags_avx2.c_str(), hsma::digest::sha_ni_available() ? "on" : "off",
-                mul_ns, copy_mbps, sha_dispatched, sha_portable);
+    std::printf("  [host] cpu: %s | sha_ni flag %s, avx2 %s, hardware SHA %s, measured faster: %s | fe_mul %.0f ns | memcpy 32 MiB %.0f MB/s | sha256 %.0f MB/s as dispatched (forced hardware %.0f, portable %.0f MB/s)\n",
+                model.c_str(), flags_sha.c_str(), flags_avx2.c_str(), hsma::digest::sha_ni_available() ? "present" : "absent",
+                hsma::digest::sha256_hw_faster() ? "yes" : "no",
+                mul_ns, copy_mbps, sha_dispatched, sha_hw, sha_portable);
 }
 using namespace hsma;
 

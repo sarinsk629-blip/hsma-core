@@ -56,7 +56,14 @@ static fp::fe claim_from_C_reference(const std::vector<fp::fe>& C, unsigned rows
 int main() {
     std::printf("== step88: P23 verifier cost work, bit-identical (DEF-463/466) ==\n");
     const bool ni = digest::sha_ni_available();
-    std::printf("   sha-ni on this cpu: %s\n", ni ? "yes" : "no (hardware half skipped)");
+    // DEF-477: the production dispatch uses the hardware transform only when it is
+    // MEASURED faster (on some Intel Xeon hosts it is 30x slower than the portable
+    // code). This test is about IDENTITY, so it forces the hardware path wherever the
+    // CPU has it, whatever the measurement would choose.
+    digest::g_sha_ni_force = true;
+    std::printf("   sha-ni on this cpu: %s; measured faster than portable: %s (production uses %s)\n",
+                ni ? "yes" : "no (hardware half skipped)", digest::sha256_hw_faster() ? "yes" : "no",
+                (ni && digest::sha256_hw_faster()) ? "the hardware transform" : "the portable transform");
 
     // ---------- S1: hardware vs portable block transform ----------
     {
@@ -164,6 +171,7 @@ int main() {
         pouw::g_challenge_law = "sponge";
     }
 
+    digest::g_sha_ni_force = false;
     std::printf(fails ? "== step88: %d FAILURE(S) ==\n" : "== step88: PASS ==\n", fails);
     return fails ? 1 : 0;
 }
