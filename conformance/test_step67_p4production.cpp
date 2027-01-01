@@ -38,6 +38,49 @@
 #include <cstring>
 #include <chrono>
 #include <vector>
+#include <fstream>
+#include <string>
+#include <sys/resource.h>
+#include <hsma/sha256.hpp>
+
+// DEF-476: the test records its HOST. The fold's time has flipped between ~150 ms and
+// ~2,350 ms per fold on gate hosts for the same binary; a timing law can only be read
+// next to the speed of the machine's raw operations, so every run prints them.
+static void print_host_record() {
+    std::string model = "?", flags_sha = "no", flags_avx2 = "no";
+    {   std::ifstream f("/proc/cpuinfo"); std::string line;
+        while (std::getline(f, line)) {
+            if (line.compare(0, 10, "model name") == 0 && model == "?") model = line.substr(line.find(':') + 2);
+            if (line.compare(0, 5, "flags") == 0) { flags_sha = (line.find(" sha_ni ") != std::string::npos) ? "yes" : "no";
+                                                     flags_avx2 = (line.find(" avx2 ") != std::string::npos) ? "yes" : "no"; }
+        } }
+    // raw rates: field multiplies, a large memory copy, SHA-256 (hardware path as dispatched, then portable)
+    const unsigned N = 2000000;
+    std::vector<hsma::fp::fe> a(N), b(N);
+    for (unsigned i = 0; i < N; ++i) { a[i] = hsma::fp::fe_from_u64(0x9E3779B97F4A7C15ull * i + 1); b[i] = hsma::fp::fe_from_u64(i * 2654435761ull + 7); }
+    auto t0 = std::chrono::steady_clock::now();
+    hsma::fp::fe acc = hsma::fp::fe_zero();
+    for (unsigned i = 0; i < N; ++i) acc = hsma::fp::fe_add(acc, hsma::fp::fe_mul(a[i], b[i % 4096]));
+    auto t1 = std::chrono::steady_clock::now();
+    const double mul_ns = std::chrono::duration<double, std::nano>(t1 - t0).count() / N;
+    const std::size_t MB = 32u << 20;
+    std::vector<std::uint8_t> src(MB, 7), dst(MB, 0);
+    t0 = std::chrono::steady_clock::now();
+    for (int r = 0; r < 4; ++r) std::memcpy(dst.data(), src.data(), MB);
+    t1 = std::chrono::steady_clock::now();
+    const double copy_mbps = 4.0 * MB / std::chrono::duration<double>(t1 - t0).count() / 1e6;
+    std::vector<std::uint8_t> data(MB, 3); std::uint8_t dig[32];
+    t0 = std::chrono::steady_clock::now(); hsma::digest::sha256(data.data(), MB, dig); t1 = std::chrono::steady_clock::now();
+    const double sha_dispatched = MB / std::chrono::duration<double>(t1 - t0).count() / 1e6;
+    const bool saved = hsma::digest::g_sha_ni_enabled; hsma::digest::g_sha_ni_enabled = false;
+    t0 = std::chrono::steady_clock::now(); hsma::digest::sha256(data.data(), MB, dig); t1 = std::chrono::steady_clock::now();
+    const double sha_portable = MB / std::chrono::duration<double>(t1 - t0).count() / 1e6;
+    hsma::digest::g_sha_ni_enabled = saved;
+    if (acc.l[0] == 0x12345678ull && dig[0] == 0xFE && dst[5] == 1) std::printf(" ");
+    std::printf("  [host] cpu: %s | sha_ni flag %s, avx2 %s, hardware SHA path %s | fe_mul %.0f ns | memcpy 32 MiB %.0f MB/s | sha256 %.0f MB/s (portable %.0f MB/s)\n",
+                model.c_str(), flags_sha.c_str(), flags_avx2.c_str(), hsma::digest::sha_ni_available() ? "on" : "off",
+                mul_ns, copy_mbps, sha_dispatched, sha_portable);
+}
 using namespace hsma;
 
 static int fails = 0;
@@ -52,6 +95,7 @@ static constexpr unsigned SMT_DEPTH = 64u;   // the production tree depth
 int main() {
     hsma::alloc::keep_heap();   // DEF-475: measured 4,813,426 minor page faults for one epoch without it
     std::printf("==== P4 PRODUCTION: the folding pillar at mainnet scale ====\n");
+    print_host_record();
 
     // ── P0: the production entry circuit ─────────────────────────────────
     const std::vector<std::array<std::array<std::uint64_t,4>,3>> mds(
@@ -172,18 +216,24 @@ int main() {
         dn = poseidon3(dom::Dom::HSM_FOLD_v1, dp, pt);
     };
     fp::fe dp = dprev0, dn = dnew0, pt = pt0;
+    struct rusage ru0; getrusage(RUSAGE_SELF, &ru0);
     const auto t0f = std::chrono::steady_clock::now();
     unsigned sat_checks = 0;
+    double ms_build = 0, ms_fold = 0;
     for (unsigned i = 0; i < K; ++i) {
         next_entry(dp, dn, pt, i == 0);
         std::vector<fp::fe> wj;
+        const auto pb = std::chrono::steady_clock::now();
         build_entry(A, B, C, wj, dp, dn, pt);      // shared circuit, fresh values
         auto Ji = mfold::fresh(wj, ROWS);
         if (i == 0 && mfold::sat_relaxed(A, B, C, Ji) != ROWS) {
             chk(false, "instance SAT (first entry)"); return 1;
         }
+        const auto pf = std::chrono::steady_clock::now();
+        ms_build += std::chrono::duration<double, std::milli>(pf - pb).count();
         auto M = mfold::multifold_v2(A, B, C, U, {Ji});
         U = M.folded;
+        ms_fold += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - pf).count();
         if ((i + 1) % 100 == 0 || i + 1 == K) {
             if (mfold::sat_relaxed(A, B, C, U) != ROWS) {
                 chk(false, "accumulator SAT at milestone"); return 1;
@@ -200,6 +250,9 @@ int main() {
     chk(U.z.size() == NVARS, "accumulator O(1): wire count constant across 476 folds");
     std::printf("      fold total=%.0f ms  per-fold=%.1f ms  monolith=%llu rows  headroom=%.1fx of the 600s window\n",
         fold_ms, fold_ms / K, (unsigned long long)ROWS * K, 600000.0 / fold_ms);
+    struct rusage ru1; getrusage(RUSAGE_SELF, &ru1);
+    std::printf("      per fold: build_entry %.1f ms, multifold_v2 %.1f ms; minor page faults in the fold loop: %lld\n",
+        ms_build / K, ms_fold / K, (long long)(ru1.ru_minflt - ru0.ru_minflt));
     chk(fold_ms < 600000.0, "the production epoch folds INSIDE the 600s window");
 
     // ── P3: the production π_E ───────────────────────────────────────────

@@ -59,6 +59,13 @@ grep -q "canonical-at-rest" "$dg5" || { echo "✗ DEC-123 VIOLATED"; exit 1; }
 grep -q "DIAG6:VERDICT ALL-OK" "$dg6" || { echo "✗ DIAG6 FAULT";  exit 1; }
 echo "   authentic + healthy"
 
+echo "── gate host ─────────────────────────────────────"
+# DEF-476: the suite's timing laws are read next to the host they ran on.
+echo "   cpu: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ //')"
+echo "   cores: $(nproc) | mem: $(awk '/MemTotal/{printf "%.1f GiB", $2/1048576}' /proc/meminfo) | page: $(getconf PAGESIZE) B | THP: $(cat /sys/kernel/mm/transparent_hugepage/enabled 2>/dev/null || echo unknown)"
+echo "   libc: $(ldd --version 2>/dev/null | head -1 | sed 's/^ *//')"
+echo "   flags: $(grep -m1 '^flags' /proc/cpuinfo | tr ' ' '\n' | grep -xE 'sha_ni|avx2|avx512f|bmi2|adx|erms|fsrm' | sort | tr '\n' ' ')"
+
 echo "── [4/4] conformance suite (parallel; a global 900 s net over any test missing its property) ──"
 # P15 (the CI gate upgrade): the suite is PARALLEL (the conformance tests are
 # independent processes — in-process socketpairs, no shared state; proven by
