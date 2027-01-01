@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>An introduction to HSMA Core</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#101e39;--paper:#fff8e9;--red:#bd361b;--gold:#ffcb55;--blue:#254bc1}
+body{margin:0;background:var(--paper);color:var(--ink);font:19px/1.6 system-ui,sans-serif}
+main,header,footer{width:min(1120px,90%);margin:auto}
+header,nav,.controls,footer{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}
+header,footer{padding:22px 0;font-size:15px;font-weight:650}
+header{border-bottom:2px solid}
+header b{font-size:20px;letter-spacing:-.06em}
+b span,small{color:var(--red)}
+a{color:inherit;text-underline-offset:4px}
+nav a{text-decoration:none}a:hover{color:var(--red);text-decoration:underline}
+.hero,.split{display:grid;grid-template-columns:1fr 1.1fr;align-items:center;gap:5%;margin:58px 0}
+img{display:block;width:100%;border-radius:4px}
+h1,h2,h3{font-family:Georgia,serif;letter-spacing:-.05em;line-height:1.02;margin:16px 0 22px}
+h1{max-width:12ch;font-size:clamp(42px,5.4vw,78px)}
+h2{font-size:clamp(39px,4.8vw,64px)}
+h3{font-size:34px}
+em{color:var(--red);font-weight:normal}
+p{margin:0 0 1em}
+small,.count{font:700 13px/1.4 ui-monospace,Consolas,monospace;letter-spacing:.1em;text-transform:uppercase}
+section{padding:54px 0;border-top:1px solid;scroll-margin-top:10px}
+.copy,figure{width:min(100%,760px);margin:auto}
+.split{margin:0 0 36px;grid-template-columns:1.2fr 1fr}
+figure{margin:32px auto;background:var(--ink);color:white;border-radius:12px;overflow:hidden}
+svg{display:block;width:100%;font-family:system-ui,sans-serif;font-weight:650}
+figcaption{padding:0 6% 24px}
+.count{color:var(--gold)}
+.desc{font-size:18px;min-height:4.9em;margin:8px 0}
+.controls{border-top:1px solid #ffffff45;padding-top:16px;gap:8px}
+button{font:600 15px system-ui;color:inherit;background:transparent;border:1px solid #ffffff80;border-radius:32px;cursor:pointer;padding:10px 18px}
+button:first-child{background:var(--gold);color:var(--ink);margin-right:auto;border-color:transparent}
+button:hover{background:white;color:var(--ink)}
+button:disabled{opacity:.4;cursor:default}
+aside{border-left:5px solid var(--blue);padding-left:22px;margin:32px 0 0}
+footer{border-top:2px solid;padding-bottom:50px}
+@media(max-width:800px){
+.hero,.split{grid-template-columns:1fr;gap:12px;margin:28px 0}
+body{font-size:17px}section{padding:36px 0}header,nav{gap:12px}nav{font-size:14px}
+.desc{font-size:16px;min-height:8em}button{padding:10px 12px;font-size:14px}
+figcaption{padding:0 4% 16px}figure{width:104%;margin-left:-2%}}
+@media print{figure,aside,.split{break-inside:avoid}figure{print-color-adjust:exact}.controls,nav{display:none}}
+progress{display:block;width:100%;height:5px;accent-color:var(--gold);margin-bottom:14px}
+.controls{border:0;padding:0}
+.voice{font-size:13px;color:#bdcce6;margin-top:14px}
+button[aria-pressed=true]{background:#96caff;color:var(--ink)}
+@media(max-width:490px){.controls{gap:4px}button{font-size:13px;padding:9px 8px}}
+</style>
+<header><b>HSMA Core</b><nav><a href="#ledger">01 Blockchain basics</a><a href="#order">02 The HSMA approach</a><a href="#work">03 How it works</a></nav></header>
+<main>
+<div class="hero">
+<div>
+<h1>An introduction to <em>HSMA Core</em></h1>
+<p>HSMA Core is an experimental system that helps computers agree on a shared record of transactions. For encrypted batches, the network fixes the order before participants reveal the transaction details.</p>
+<p>The project also tests a way for participants to earn a larger role in those decisions by carrying out calculations for AI models.</p></div>
+<img src="1.webp" alt="Three computer systems connected by a network.">
+</div>
+<section id="ledger">
+<div class="copy">
+<small>01  /  Blockchain basics</small>
+<h2>How a blockchain records a sale</h2>
+<p>Two booking offices share a list of reservations. Two customers try to reserve the last seat, A7, at almost the same time.</p>
+<p>Request A reaches the first office ahead of request B. At the second office, the messages arrive in reverse order. If each office confirms the first request it receives, both customers will receive a ticket for A7.</p>
+<p>In a system like this, the shared booking record is a <strong>ledger</strong>. Each computer that keeps a copy is a <strong>node</strong>. The booking requests are <strong>transactions</strong>. To avoid selling A7 twice, the nodes need a common order for processing those transactions.</p>
+</div>
+<figure id="race" aria-label="How two offices reconcile conflicting requests"></figure>
+<div class="copy">
+<p>The process the computers use to agree on a shared history is called <strong>consensus</strong>. In the example, both offices accept the same order and record the same sale.</p>
+<p>A <strong>blockchain</strong> stores transactions in groups called <strong>blocks</strong>. Each block contains a digital fingerprint of the previous block. If someone edits an earlier sale, the fingerprint of that block changes. Anyone checking the chain can spot the mismatch.</p>
+<p>Blockchains use different rules to decide who can add a block. In Bitcoin, computers compete to solve a computational puzzle. This is called <strong>proof of work</strong>. In a <strong>proof of stake</strong> system, participants lock up funds that they can lose if they break certain rules.</p>
+<aside>Both offices can agree on the final booking list even if a buyer paid to move ahead in the queue. The rules for ordering requests affect who gets the seat.</aside>
+</div></section>
+<section id="order">
+<div class="split"><div><small>02  /  The HSMA approach</small>
+<h2>Keeping pending transactions private</h2>
+<p>On some blockchains, anyone can see transactions waiting for confirmation. Each node keeps a collection of these pending transactions called a <strong>mempool</strong>.</p>
+<p>In the ticket example, the second buyer could see the first request for A7 and offer a higher fee to move ahead of the first buyer. Using advance knowledge of a pending transaction this way is called <strong>front-running</strong>.</p></div>
+<img src="2.webp" alt="A row of sealed requests and a padlock."></div>
+<div class="copy"><p>HSMA uses <strong>encryption</strong> to keep the details of each request private. The offices can put the requests in order much as they would shuffle a stack of sealed envelopes.</p></div>
+<figure id="sealed" aria-label="A public queue compared with the encrypted queue in HSMA"></figure>
+<div class="copy"><p>Once the network fixes the order, several participants cooperate to reveal the requests. By the time the second buyer can see the seat number, the order for that batch is final.</p>
+<p>Either buyer could still get A7 because HSMA shuffles the requests. The advantage is that the second buyer has less opportunity to use information from the first booking to move ahead.</p>
+<h3>Giving credit for AI calculations</h3>
+<p>HSMA also changes how participants gain influence over the ledger. Under its <strong>proof of useful work</strong> model, a participant can earn credit for completing a calculation that someone has requested for an AI model.</p>
+<p>The participant sends a mathematical proof along with the result. Other computers can check the proof without repeating the entire calculation. This can save work when many computers need to check the same result.</p>
+</div></section>
+<section id="work">
+<div class="split"><div><small>03  /  How it works</small>
+<h2>How HSMA verifies work</h2>
+<p>An AI model that reads handwritten forms takes an image as input and predicts which digit appears on the page. Part of that process involves multiplying grids of numbers, known as <strong>matrices</strong>.</p>
+<p>HSMA can give a participant credit for multiplying two such grids. The network groups updates into rounds called <strong>epochs</strong>. Credit from one round can affect how often the network selects that participant to vote in later rounds.</p></div>
+<img src="3.webp" alt="Two grids of numbers above a processor."></div>
+<figure id="proof" aria-label="From AI calculation to influence in the network"></figure>
+<div class="copy">
+<p>During each round, HSMA combines evidence for individual updates into a single compact proof. This process, called <strong>folding</strong>, lets other computers check the updates together. The ledger still holds the information needed to look up a particular transaction.</p>
+<h3>Results from an early test</h3>
+<p>In a <a href="../../examples/pouw_experiment/README.md">project experiment</a>, a program sent two grids of 65 rows and 65 columns to an HSMA node. A second program independently repeated the multiplication and confirmed that all 4,225 entries matched. The network recorded credit for the calculation once.</p>
+<p>The test covered a single calculation. The cost of processing larger workloads and the demand for those calculations are still open research questions.</p>
+<aside>In the handwriting example, the proof covers the arithmetic. A model can perform every calculation correctly and still read a handwritten seven as a one.</aside>
+</div></section>
+</main>
+<footer><strong>Further reading</strong><a href="../../README.md">Project overview</a><a href="../SIMPLE_POST.md">Try a calculation</a><a href="../ECONOMIC_USEFULNESS_DESIGN.md">Criteria for useful work</a><a href="#">Back to top</a></footer>
+<script>
+const captions = [["Arrival times","Two customers request seat A7. Their messages take different routes, so the booking offices receive them in different orders."],
+    ["Proposed order","The first office proposes that the network process request A first. Both offices now check the same sequence."],
+    ["Booking result","Request A reserves the seat. When the offices process request B, they both find that the seat is taken."],
+    ["Updated records","Each office adds the confirmed booking to its ledger. The new block contains a digital fingerprint of the previous block."],
+    ["Public requests","In a public queue, a second buyer can see which seat the first buyer wants."],
+    ["Fee priority","The second buyer offers a higher fee. If the organiser gives priority to higher fees, the second buyer gets the seat."],
+    ["Encrypted requests","In HSMA, encryption hides the contents of each request. The organiser can see two envelopes, but the seat numbers remain private."],
+    ["Final order","The network shuffles the envelopes and records their order. At this point, the order is fixed."],
+    ["Booking details","Several participants now cooperate to open the envelopes. The first request in the agreed order gets the seat."],
+    ["Matrix multiplication","To calculate the top left entry, multiply one by two, and two by one. Add the products together to get four."],
+    ["Proof of calculation","The computer sends the result with a mathematical proof. Other computers can check the proof without repeating the whole calculation."],
+    ["Work credit","The network checks that the work qualifies for credit. Participants must agree on the record for this round before the credit can take effect."],
+    ["Voting","Two rounds later, the credit can increase the chance of selection for a vote. The yellow circles show the participants selected in this example."]]
+const cream = '#fff8e9', gold = '#ffcb55', orange = '#ff916f', blue = '#9cd1ff'
+const ink = '#101e39', line = '#486082', panel = '#1b3051'
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
+function ease(t, start, end) {
+    const v = Math.min(1, Math.max(0, (t-start)/(end-start)))
+    return v*v*(3-2*v)
+}
+function text(x,y,value,color=cream,size=21) {
+    return '<text x="'+x+'" y="'+y+'" fill="'+color+'" font-size="'+size+
+        '" text-anchor="middle">'+value+'</text>'
+}
+function box(x,y,w,h,c,r=8) {
+    return '<rect x="'+(x-w/2)+'" y="'+(y-h/2)+'" width="'+w+'" height="'+h+
+        '" rx="'+r+'" fill="'+c+'"/>'
+}
+function dot(x,y,r,c) {
+    return '<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+c+'"/>'
+}
+function path(d,c,w=3) {
+    return '<path d="'+d+'" fill="none" stroke="'+c+'" stroke-width="'+w+'"/>'
+}
+function group(x,y,art,opacity=1) {
+    return '<g transform="translate('+x+' '+y+')" opacity="'+opacity+'">'+art+'</g>'
+}
+function chip(x,y,value,c,w=132) {
+    return box(x,y,w,50,c)+text(x,y+7,value,ink)
+}
+function ledger(i,t) {
+    let art=text(280,36,['Seat A7','Proposed sequence','Availability check','Shared history'][i],blue)
+    for (let row=0;row<2;row++) {
+        const y=116+136*row
+        art+=box(280,y,526,112,panel,14)+text(88,y+7,'Office '+(row+1))
+        if (i===3) {
+            const f=ease(t,.2,.75)
+            art+=chip(227,y,'Block 1',blue)+box(333,y,78*f,4,gold)+
+                group(432,y,chip(0,0,'2 / A7 to A',gold,156),f)
+            continue
+        }
+        art+=box(345,y,324,2,line)
+        for (let k=0;k<2;k++) {
+            const first=k===row, col=first?0:1
+            let x=251+188*col, dy=0, v=k?'B':'A', color=k?orange:gold
+            if (i===0) {
+                const f=ease(t,first ? -.16 : .38,first ? .45 : .87)
+                x=179+(x-179)*f
+                if (f<.15) continue
+            }
+            if (i===1 && row===1) {
+                const f=ease(t,.12,.79)
+                x+=(k?188:-188)*f
+                dy=(k?29:-29)*Math.sin(f*Math.PI)
+            }
+            if (i===2) {
+                x=251+188*k
+                if (t>(k ? .55 : .18)) {
+                    v+=k?' / Taken':' / Booked'
+                    if (k) color=cream
+                }
+            }
+            art+=chip(x,y+dy,v,color,i===2?154:88)
+        }
+    }
+    return art+text(280,340,['Arrival order differs','A before B','A7 booked once','Both copies match'][i],cream,19)
+}
+function envelope(x,y,letter,open) {
+    const c=letter==='A'?gold:orange
+    return group(x,y,
+        box(0,0,168,102,cream)+path('M-81 -47L0 '+(8-open*105)+'L81 -47',blue,4)+
+        group(0,-48*open,chip(0,0,letter+' / A7',c),open)+
+        path('M-80 46L-25 1 M80 46L25 1',line,2)+dot(0,7,18,'#bf4024')+
+        text(0,14,letter))
+}
+function queue(i,t) {
+    const locking=i===3, fixed=i===4||locking&&t>.68
+    let art=text(280,39,['Pending requests','Priority by fee','Encrypted batch',
+        fixed?'Order locked':'Shuffling','Order locked'][i],blue,23)
+    const f=i===1?ease(t,.15,.68):locking?ease(t,.04,.55):0
+    const a=i===0?149:i===1?149+262*f:i===4?149:411-262*f
+    const offset=Math.sin(f*Math.PI)*58
+    if(i<2) {
+        art+=chip(a,165-offset,'A / A7',gold,168)
+        art+=group(560-a,165+offset,chip(0,0,'B / A7',orange,168),i?1:ease(t,.32,.7))
+        art+=text(149,264,i?'Higher fee':'First',blue)+text(411,264,i?'Lower fee':'Second',blue)
+    } else {
+        const open=i===4?ease(t,.14,.67):0
+        art+=envelope(a,174-offset,'A',open)+envelope(560-a,174+offset,'B',open)
+        if (fixed) {
+            art+=box(280,268,354,4,gold)+box(280,268,54,54,ink)+
+                path('M268 267v-14a12 12 0 0 1 24 0v14',gold,5)+box(280,273,36,26,gold,4)+
+                dot(280,272,4,ink)+text(149,298,'First')+text(411,298,'Second')
+        }
+    }
+    return art+text(280,343,['Seat details visible','B gets A7','Seat details hidden',
+        fixed?'Positions recorded':'Assigning positions','A gets A7'][i],cream,19)
+}
+function matrix(t) {
+    const values=[[1,2,0,1],[2,1,1,3],[4,7,1,3]]
+    let art=text(280,42,'Matrix multiplication',blue,23)+text(184,144,'x')+text(376,144,'=')
+    const step=t<.37?0:t<.69?1:2
+    values.forEach((grid,k)=>grid.forEach((v,j)=>{
+        const active=k===0?j===step&&step<2:k===1?j===step*2&&step<2:j===0&&step===2
+        const x=88+192*k+j%2*58-29,y=137+Math.floor(j/2)*58-29
+        art+=box(x,y,52,52,active?gold:panel)
+        if(k<2||t>=.69&&(j===0||t>.87))
+            art+=text(x,y+9,v,active?ink:cream,26)
+    }))
+    art+=text(280,254,'Top left entry',blue,20)
+    art+=text(280,309,['1 x 2 = 2','(1 x 2) + (2 x 1)','2 + 2 = 4'][step],gold,30)
+    return art
+}
+function work(i,t) {
+    if (!i) return matrix(t)
+    if (i===3) {
+        let art=text(280,42,'Two rounds later',blue,23)
+        for(let j=0;j<8;j++) {
+            const x=112+j%4*112,y=126+Math.floor(j/4)*89
+            const rank=[0,5,3].indexOf(j)
+            const f=rank<0?0:ease(t,.21+.2*rank,.36+.2*rank)
+            art+=dot(x,y,32+6*f,f>.5?gold:panel)+text(x,y+7,j+1,f>.5?ink:cream)
+        }
+        return art+text(280,312,'Selected participants',gold)
+    }
+    const words=i===1?['Computer','Result','Proof','Verifier']:['Verifier','Proof','Eligibility','Credit']
+    let art=text(280,44,i===1?'Checking a result':'End of the round',blue,23)
+    for(let j=0;j<2;j++) {
+        const y=128+j*85,f=ease(t,.08+.24*j,.53+.28*j)
+        art+=box(280,y,337,3,line)+dot(106+348*f,y,7,gold)+
+            group(280,y,chip(0,0,words[j+1],j?blue:gold),.4+.6*f)
+    }
+    return art+chip(100,171,words[0],cream,148)+chip(460,171,words[3],t>.81?gold:cream)+
+        text(280,318,t<.81?'Checking':i===1?'Proof verified':'Credit recorded',blue)
+}
+let active
+function player(id,offset,length,scene) {
+    const fig=document.getElementById(id)
+    fig.innerHTML='<svg viewBox="0 0 560 365" aria-hidden="true"></svg>'+
+        '<figcaption><div class="count"></div><p class="desc"></p>'+
+        '<progress value="0" max="1" aria-label="Playback progress"></progress>'+
+        '<div class="controls"><button>Play</button><button aria-pressed="false">Voice off</button>'+
+        '<button>Back</button><button>Next</button></div>'+
+        '<div class="voice">Synthetic UK narration by Fish Audio.</div></figcaption>'
+    const [svg,count,desc,bar,play,voice,prev,next]=fig.querySelectorAll('svg,.count,.desc,progress,button')
+    const audio=new Audio()
+    audio.preload='none'
+    let index=0, playing=false, spoken=false, finished=false, time=0, start=0, frame
+    let duration=8
+    function paint(t) {
+        svg.innerHTML=scene(index,reduceMotion.matches?1:t)
+        bar.value=(index+t)/length
+    }
+    function stop() {
+        playing=false
+        cancelAnimationFrame(frame)
+        audio.pause()
+        play.textContent=finished?'Replay':'Play'
+    }
+    function show(n) {
+        stop()
+        index=n
+        time=0
+        finished=false
+        const [title,copy]=captions[offset+n]
+        count.textContent=(n+1)+' / '+length+' - '+title
+        desc.textContent=copy
+        duration=Math.max(7,copy.split(' ').length*.45)
+        audio.src='narration-'+(offset+n)+'.mp3'
+        play.textContent='Play'
+        prev.disabled=n===0
+        next.disabled=n===length-1
+        paint(0)
+    }
+    function tick(now) {
+        if(!playing)return
+        time=spoken?audio.currentTime:(now-start)/1000
+        const total=spoken?audio.duration:duration
+        const t=Number.isFinite(total)&&total>0?Math.min(1,Math.max(0,time/total)):0
+        paint(t)
+        if(spoken?audio.ended:t>=1) {
+            if(index===length-1) {
+                finished=true
+                stop()
+                return
+            }
+            show(index+1)
+            run()
+        } else frame=requestAnimationFrame(tick)
+    }
+    function run() {
+        if(active)active()
+        active=stop
+        if(finished)show(0)
+        playing=true
+        play.textContent='Pause'
+        start=performance.now()-time*1000
+        if(spoken)audio.play().catch(error=>{
+            if(error.name==='AbortError')return
+            stop()
+            voice.textContent='Retry voice'
+            spoken=false
+            voice.setAttribute('aria-pressed','false')
+        })
+        frame=requestAnimationFrame(tick)
+    }
+    play.onclick=()=>playing?stop():run()
+    voice.onclick=()=>{
+        spoken=!spoken
+        voice.setAttribute('aria-pressed',String(spoken))
+        voice.textContent=spoken?'Voice on':'Voice off'
+        show(finished?0:index)
+        run()
+    }
+    prev.onclick=()=>show(index-1)
+    next.onclick=()=>show(index+1)
+    show(0)
+    let automatic=!reduceMotion.matches
+    fig.addEventListener('click',()=>automatic=false)
+    new IntersectionObserver(([entry])=>{
+        if(!entry.isIntersecting)stop()
+        else if(automatic&&entry.intersectionRatio>=.5) {
+            automatic=false
+            run()
+        }
+    },{threshold:[0,.5]}).observe(fig)
+}
+player('race',0,4,ledger)
+player('sealed',4,5,queue)
+player('proof',9,4,work)
+</script>
+</html>
