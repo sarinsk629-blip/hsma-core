@@ -523,14 +523,16 @@ float64 reference, the exact 17-bit-limb recompute verified against big integers
 
 | n | status | MACs credited | proof wire | node verify | worker field GEMM | float64 GEMM (baseline receipt) |
 |---|---|---|---|---|---|---|
-| 256 | DONE, verified | 16,777,216 | 2,717 B | 20.5 ms | 0.49 s | 0.63 ms |
-| 512 | DONE, verified | 134,217,728 | 3,005 B | 83.0 ms | 5.72 s | 2.3 ms |
-| 1,024 | DONE, verified | 1,073,741,824 | 3,293 B | 373.1 ms | 81.3 s | 15.3 ms |
-| 2,048 | DONE, verified | 8,589,934,592 | 3,581 B | 1,661.9 ms | 717 s | 125 ms |
+| 256 | DONE, verified | 16,777,216 | 2,717 B | 19.5 ms | 0.60 s | 0.32 ms |
+| 512 | DONE, verified | 134,217,728 | 3,005 B | 80.1 ms | 5.18 s | 2.1 ms |
+| 1,024 | DONE, verified | 1,073,741,824 | 3,293 B | 368.2 ms | 85.7 s | 15.9 ms |
+| 2,048 | DONE, verified | 8,589,934,592 | 3,581 B | 1,578.6 ms | 980 s | 117 ms |
 
 The reading of these numbers — which recompute is exact, where the verifier's time goes,
 why a Freivalds round is the honest competitor when the verifier holds the data, and why
 the succinct commitment is the real path — is `docs/ECONOMIC_FEASIBILITY.md`.
+The table is the receipt regenerated on the clean tree at `751073b`, after the P24 pull request
+(DEF-467..474), with full-width field elements as inputs (`--input-width full255`, DEF-471).
 Honest scope: one CPU-only host (2 cores, SHA extensions, 7 GB), a testnet node under the
 CPU-fold opt-in, the worker on the same host. The n = 10,000 rows in that document are
 modelled from n = 4,096 by the n² law.

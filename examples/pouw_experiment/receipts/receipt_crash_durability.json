@@ -1,7 +1,7 @@
 {
  "experiment": "hsma_p22_crash_durability",
- "timestamp_utc": "2026-12-31T12:54:59Z",
- "software_commit": "0515fd101060",
+ "timestamp_utc": "2027-01-01T07:46:06Z",
+ "software_commit": "751073b6172e",
  "milestone": "P22 PHASE 5: SIGKILL at every settlement persistence boundary, restart in the same namespaces, read the journal, resubmit the same content",
  "boundaries": {
   "B0_before_submit": {
@@ -81,24 +81,24 @@
  "duration_s": 136.4,
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "0515fd101060",
-  "git_commit_full": "0515fd10106080c16d5dba00fba875983fd4e4c7",
+  "git_commit": "751073b6172e",
+  "git_commit_full": "751073b6172e637f7ed83d503e26ae9f7b01a769",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
   "build_type": "Release",
   "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
   "node_binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node",
-  "node_binary_sha256": "8b704f9ca769f15e0e39324011432f40a0f04b0b7cb637180816cf1abb703359",
+  "node_binary_sha256": "3a762786544850c1247e56e7354997e778ad858c3d0cf6b056b2246d96fc4e4c",
   "node_cmd": "A: cd /tmp/hsma_isolated/node_A && exec taskset -c 0 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32233 --demand-policy strict --shape-law exact --registry-law journal --registry-journal settled.jnl --decree-law content",
-  "experiment_cmd": "examples/pouw_experiment/crash_durability_attack.py --node-bin build/epoch_node --worker-bin build/claim_worker --repo . --receipt /tmp/p23_receipts/receipt_crash_durability.json --scratch /tmp/p23_ev/cr",
+  "experiment_cmd": "examples/pouw_experiment/crash_durability_attack.py --node-bin build/epoch_node --worker-bin build/claim_worker --repo . --receipt /tmp/p24_receipts/receipt_crash_durability.json --scratch /tmp/p23_ev/cr",
   "host": {
    "arch": "x86_64",
    "cpus": 2,
    "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2026-12-31T12:54:59Z"
+  "generated_at_utc": "2027-01-01T07:46:06Z"
  },
  "honest_scope": "The kill is placed by the node's own log line (admitted / settled / sent to), so each boundary is a real event; the exact instruction the kill lands on within the ~ms window is not controlled. I/O-failure injection (write/flush/fsync) is covered by conformance step84 S3 and the P20 live disk-full gate."
 }

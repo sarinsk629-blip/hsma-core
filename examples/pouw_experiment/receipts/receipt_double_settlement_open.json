@@ -2,8 +2,8 @@
  "experiment": "hsma_p22_double_settlement",
  "settle_law": "open",
  "decree_law": "content",
- "timestamp_utc": "2026-12-31T12:49:18Z",
- "software_commit": "0515fd101060",
+ "timestamp_utc": "2027-01-01T07:40:26Z",
+ "software_commit": "751073b6172e",
  "milestone": "P22 PHASE 2: the distributed double-settlement attack \u2014 a real partition, a barrier-synchronised submission of the SAME content to two content-law nodes, reconnection, and a SIGKILL+restart of both",
  "nodes": {
   "A": {
@@ -181,27 +181,27 @@
   ],
   "veth_or_bridge_remaining": []
  },
- "duration_s": 30.9,
+ "duration_s": 30.8,
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "0515fd101060",
-  "git_commit_full": "0515fd10106080c16d5dba00fba875983fd4e4c7",
+  "git_commit": "751073b6172e",
+  "git_commit_full": "751073b6172e637f7ed83d503e26ae9f7b01a769",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
   "build_type": "Release",
   "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
   "node_binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node",
-  "node_binary_sha256": "8b704f9ca769f15e0e39324011432f40a0f04b0b7cb637180816cf1abb703359",
+  "node_binary_sha256": "3a762786544850c1247e56e7354997e778ad858c3d0cf6b056b2246d96fc4e4c",
   "node_cmd": "A: cd /tmp/hsma_isolated/node_A && exec taskset -c 0 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32233 --demand-policy strict --shape-law exact --registry-law journal --registry-journal settled.jnl --decree-law content --registry-snapshot-records 3 | B: cd /tmp/hsma_isolated/node_B && exec taskset -c 1 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32234 --demand-policy strict --shape-law exact --verify-mode external-proof --seed 10.0.0.2:32233 --registry-law journal --registry-journal settled.jnl --decree-law content",
-  "experiment_cmd": "examples/pouw_experiment/double_settlement_attack.py --node-bin build/epoch_node --worker-bin build/claim_worker --repo . --receipt /tmp/p23_receipts/receipt_double_settlement_open.json --scratch /tmp/p23_ev/ds1",
+  "experiment_cmd": "examples/pouw_experiment/double_settlement_attack.py --node-bin build/epoch_node --worker-bin build/claim_worker --repo . --receipt /tmp/p24_receipts/receipt_double_settlement_open.json --scratch /tmp/p23_ev/ds1",
   "host": {
    "arch": "x86_64",
    "cpus": 2,
    "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2026-12-31T12:49:18Z"
+  "generated_at_utc": "2027-01-01T07:40:26Z"
  },
  "honest_scope": "ONE kernel, two namespace-isolated stacks. A real partition (the outer veth end set down). The finding is whatever was measured; a per-network once-only settlement is NOT claimed by this experiment under any outcome."
 }

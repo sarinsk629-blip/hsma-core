@@ -1,20 +1,22 @@
 {
  "experiment": "hsma_p23_large_claim",
- "timestamp_utc": "2026-12-31T13:10:23Z",
- "software_commit": "0515fd101060",
- "milestone": "P23: the first claims above the 256 ceiling, delivered as raw bytes (--large-claim-dir) and verified by the node's sum-check path",
+ "timestamp_utc": "2027-01-01T08:06:20Z",
+ "software_commit": "751073b6172e",
+ "input_width": "full255",
+ "milestone": "P23/P24: claims above the 256 ceiling, delivered as raw bytes (--large-claim-dir) and verified by the node's sum-check path",
  "rows": [
   {
    "n": 256,
+   "input_width": "full255",
    "http": 200,
    "work_id": 1,
    "status": "DONE",
    "hex_and_file_registration_same_identity": true,
-   "model_cid": "d62b3e204a0a4973",
-   "dataset_cid": "925171916e2e0875",
+   "model_cid": "89e31e36b69d2c83",
+   "dataset_cid": "76e28738abedbf82",
    "verified": true,
    "node": {
-    "verify_s": 20.452,
+    "verify_s": 19.483,
     "proof_wire_bytes": 2717,
     "proof_rounds": 8,
     "tier": "anchor-only (verify cost 9.8s at 256)",
@@ -22,35 +24,37 @@
     "uptime_s_after": 5
    },
    "worker": {
-    "gemm_s": 0.487685,
-    "prove_s": 0.020426,
-    "self_verify_s": 0.018292,
+    "gemm_s": 0.601821,
+    "prove_s": 0.019908,
+    "self_verify_s": 0.018106,
     "proof_wire_bytes": 2717,
-    "wall_s": 0.5593466758728027
+    "wall_s": 0.6722204685211182
    },
-   "numpy_recompute_s": 0.019385814666748047,
-   "freivalds_float_s": 5.9604644775390625e-05,
-   "freivalds_float_ok": true,
-   "numpy_note": "median of 3 after warm-up; a THROUGHPUT reference only (not an exact modular check); freivalds_float is a float64 size reference on 16-bit values (not an exact modular check either)",
-   "submit_to_result_s": 2.32,
+   "numpy_recompute_s": 0.02456245199937257,
+   "float64_is_exact_for_inputs": false,
+   "freivalds_field_csprng_s": 0.04023878699990746,
+   "freivalds_field_ok": true,
+   "numpy_note": "float64 BLAS is a throughput reference ONLY (NOT exact for full-width 255-bit F_p elements)",
+   "submit_to_result_s": 2.61,
    "node_lines": [
-    "[useful] claim work_id 1 settled 16777216 MACs (epoch total 16777216, 1 claims) [demand: provenanced, model d62b3e20]",
-    "[proof] work_id 1 (n=256): gemm 0.000 ms, prove 0.000 ms, verify 20.452 ms, proof struct 512 B / wire 2717 B (8 rounds) [struct | external-proof WIRE]",
-    "[useful] claim work_id 1 settled 16777216 MACs (epoch total 16777216, 1 claims) [demand: provenanced, model d62b3e20]"
+    "[useful] claim work_id 1 settled 16777216 MACs (epoch total 16777216, 1 claims) [demand: provenanced, model 89e31e36]",
+    "[proof] work_id 1 (n=256): gemm 0.000 ms, prove 0.000 ms, verify 19.483 ms, proof struct 512 B / wire 2717 B (8 rounds) [struct | external-proof WIRE]",
+    "[useful] claim work_id 1 settled 16777216 MACs (epoch total 16777216, 1 claims) [demand: provenanced, model 89e31e36]"
    ],
    "bytes_per_matrix": 2097152
   },
   {
    "n": 512,
+   "input_width": "full255",
    "http": 200,
    "work_id": 2,
    "status": "DONE",
    "hex_and_file_registration_same_identity": null,
-   "model_cid": "0b04f758de17b4db",
-   "dataset_cid": "abf634cc39a2ec2c",
+   "model_cid": "0ff797a3d4641db1",
+   "dataset_cid": "1ad88f98d0133263",
    "verified": true,
    "node": {
-    "verify_s": 83.005,
+    "verify_s": 80.052,
     "proof_wire_bytes": 3005,
     "proof_rounds": 9,
     "tier": "cpu-fold-band above 256 (--claim-n-max 4096; testnet receipt only)",
@@ -58,93 +62,98 @@
     "uptime_s_after": 15
    },
    "worker": {
-    "gemm_s": 5.716392,
-    "prove_s": 0.073755,
-    "self_verify_s": 0.070793,
+    "gemm_s": 5.183463,
+    "prove_s": 0.072664,
+    "self_verify_s": 0.068801,
     "proof_wire_bytes": 3005,
-    "wall_s": 5.981171131134033
+    "wall_s": 5.437767267227173
    },
-   "numpy_recompute_s": 0.002252340316772461,
-   "freivalds_float_s": 0.00034737586975097656,
-   "freivalds_float_ok": true,
-   "numpy_note": "median of 3 after warm-up; a THROUGHPUT reference only (not an exact modular check); freivalds_float is a float64 size reference on 16-bit values (not an exact modular check either)",
-   "submit_to_result_s": 3.11,
+   "numpy_recompute_s": 0.002125779999914812,
+   "float64_is_exact_for_inputs": false,
+   "freivalds_field_csprng_s": 0.1804812549999042,
+   "freivalds_field_ok": true,
+   "numpy_note": "float64 BLAS is a throughput reference ONLY (NOT exact for full-width 255-bit F_p elements)",
+   "submit_to_result_s": 3.84,
    "node_lines": [
-    "[useful] claim work_id 2 settled 134217728 MACs (epoch total 150994944, 2 claims) [demand: provenanced, model 0b04f758]",
-    "[proof] work_id 2 (n=512): gemm 0.000 ms, prove 0.000 ms, verify 83.005 ms, proof struct 512 B / wire 3005 B (9 rounds) [struct | external-proof WIRE]",
-    "[useful] claim work_id 2 settled 134217728 MACs (epoch total 150994944, 2 claims) [demand: provenanced, model 0b04f758]"
+    "[useful] claim work_id 2 settled 134217728 MACs (epoch total 150994944, 2 claims) [demand: provenanced, model 0ff797a3]",
+    "[proof] work_id 2 (n=512): gemm 0.000 ms, prove 0.000 ms, verify 80.052 ms, proof struct 512 B / wire 3005 B (9 rounds) [struct | external-proof WIRE]",
+    "[useful] claim work_id 2 settled 134217728 MACs (epoch total 150994944, 2 claims) [demand: provenanced, model 0ff797a3]"
    ],
    "bytes_per_matrix": 8388608
   },
   {
    "n": 1024,
+   "input_width": "full255",
    "http": 200,
    "work_id": 3,
    "status": "DONE",
    "hex_and_file_registration_same_identity": null,
-   "model_cid": "cd91263508b75c45",
-   "dataset_cid": "9a34d4ff219c461d",
+   "model_cid": "bd573b8f79ef0910",
+   "dataset_cid": "b7ef8daae8b81a7e",
    "verified": true,
    "node": {
-    "verify_s": 373.132,
+    "verify_s": 368.245,
     "proof_wire_bytes": 3293,
     "proof_rounds": 10,
     "tier": "cpu-fold-band above 256 (--claim-n-max 4096; testnet receipt only)",
-    "hb_consensus_after": 200,
-    "uptime_s_after": 103
+    "hb_consensus_after": 212,
+    "uptime_s_after": 110
    },
    "worker": {
-    "gemm_s": 81.281543,
-    "prove_s": 0.345705,
-    "self_verify_s": 0.349973,
+    "gemm_s": 85.675422,
+    "prove_s": 0.355349,
+    "self_verify_s": 0.353116,
     "proof_wire_bytes": 3293,
-    "wall_s": 82.41325187683105
+    "wall_s": 86.83163118362427
    },
-   "numpy_recompute_s": 0.016913652420043945,
-   "freivalds_float_s": 0.0006928443908691406,
-   "freivalds_float_ok": true,
-   "numpy_note": "median of 3 after warm-up; a THROUGHPUT reference only (not an exact modular check); freivalds_float is a float64 size reference on 16-bit values (not an exact modular check either)",
-   "submit_to_result_s": 6.61,
+   "numpy_recompute_s": 0.015617818000464467,
+   "float64_is_exact_for_inputs": false,
+   "freivalds_field_csprng_s": 0.7389238819996535,
+   "freivalds_field_ok": true,
+   "numpy_note": "float64 BLAS is a throughput reference ONLY (NOT exact for full-width 255-bit F_p elements)",
+   "submit_to_result_s": 9.54,
    "node_lines": [
-    "[useful] claim work_id 3 settled 1073741824 MACs (epoch total 1224736768, 3 claims) [demand: provenanced, model cd912635]",
-    "[proof] work_id 3 (n=1024): gemm 0.000 ms, prove 0.000 ms, verify 373.132 ms, proof struct 512 B / wire 3293 B (10 rounds) [struct | external-proof WIRE]",
-    "[useful] claim work_id 3 settled 1073741824 MACs (epoch total 1224736768, 3 claims) [demand: provenanced, model cd912635]"
+    "[useful] claim work_id 3 settled 1073741824 MACs (epoch total 1224736768, 3 claims) [demand: provenanced, model bd573b8f]",
+    "[proof] work_id 3 (n=1024): gemm 0.000 ms, prove 0.000 ms, verify 368.245 ms, proof struct 512 B / wire 3293 B (10 rounds) [struct | external-proof WIRE]",
+    "[useful] claim work_id 3 settled 1073741824 MACs (epoch total 1224736768, 3 claims) [demand: provenanced, model bd573b8f]"
    ],
    "bytes_per_matrix": 33554432
   },
   {
    "n": 2048,
+   "input_width": "full255",
    "http": 200,
    "work_id": 4,
    "status": "DONE",
    "hex_and_file_registration_same_identity": null,
-   "model_cid": "c07e0737cc661ccd",
-   "dataset_cid": "837c1e2bc0f5a5ea",
+   "model_cid": "011181cefe32287b",
+   "dataset_cid": "5d249e93fd90b7b0",
    "verified": true,
    "node": {
-    "verify_s": 1661.922,
+    "verify_s": 1578.602,
     "proof_wire_bytes": 3581,
     "proof_rounds": 11,
     "tier": "cpu-fold-band above 256 (--claim-n-max 4096; testnet receipt only)",
-    "hb_consensus_after": 1662,
-    "uptime_s_after": 845
+    "hb_consensus_after": 2220,
+    "uptime_s_after": 1124
    },
    "worker": {
-    "gemm_s": 717.460924,
-    "prove_s": 1.441252,
-    "self_verify_s": 1.454123,
+    "gemm_s": 980.050568,
+    "prove_s": 1.510622,
+    "self_verify_s": 1.440238,
     "proof_wire_bytes": 3581,
-    "wall_s": 722.0872480869293
+    "wall_s": 984.748770236969
    },
-   "numpy_recompute_s": 0.12059545516967773,
-   "freivalds_float_s": 0.002916574478149414,
-   "freivalds_float_ok": true,
-   "numpy_note": "median of 3 after warm-up; a THROUGHPUT reference only (not an exact modular check); freivalds_float is a float64 size reference on 16-bit values (not an exact modular check either)",
-   "submit_to_result_s": 22.01,
+   "numpy_recompute_s": 0.11858837399995537,
+   "float64_is_exact_for_inputs": false,
+   "freivalds_field_csprng_s": 2.962299734001135,
+   "freivalds_field_ok": true,
+   "numpy_note": "float64 BLAS is a throughput reference ONLY (NOT exact for full-width 255-bit F_p elements)",
+   "submit_to_result_s": 37.42,
    "node_lines": [
-    "[useful] claim work_id 4 settled 8589934592 MACs (epoch total 8589934592, 1 claims) [demand: provenanced, model c07e0737]",
-    "[proof] work_id 4 (n=2048): gemm 0.000 ms, prove 0.000 ms, verify 1661.922 ms, proof struct 512 B / wire 3581 B (11 rounds) [struct | external-proof WIRE]",
-    "[useful] claim work_id 4 settled 8589934592 MACs (epoch total 8589934592, 1 claims) [demand: provenanced, model c07e0737]"
+    "[useful] claim work_id 4 settled 8589934592 MACs (epoch total 8589934592, 1 claims) [demand: provenanced, model 011181ce]",
+    "[proof] work_id 4 (n=2048): gemm 0.000 ms, prove 0.000 ms, verify 1578.602 ms, proof struct 512 B / wire 3581 B (11 rounds) [struct | external-proof WIRE]",
+    "[useful] claim work_id 4 settled 8589934592 MACs (epoch total 8589934592, 1 claims) [demand: provenanced, model 011181ce]"
    ],
    "bytes_per_matrix": 134217728
   }
@@ -153,27 +162,27 @@
  "node_env": {
   "HSMA_TESTNET_CPU_FOLD": "1"
  },
- "duration_s": 849.7,
+ "duration_s": 1139.7,
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "0515fd101060",
-  "git_commit_full": "0515fd10106080c16d5dba00fba875983fd4e4c7",
+  "git_commit": "751073b6172e",
+  "git_commit_full": "751073b6172e637f7ed83d503e26ae9f7b01a769",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
   "build_type": "Release",
   "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
   "node_binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node",
-  "node_binary_sha256": "8b704f9ca769f15e0e39324011432f40a0f04b0b7cb637180816cf1abb703359",
+  "node_binary_sha256": "3a762786544850c1247e56e7354997e778ad858c3d0cf6b056b2246d96fc4e4c",
   "node_cmd": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 34293 --demand-policy strict --shape-law exact --verify-mode external-proof --challenge-law sha2 --claim-n-max 4096 --large-claim-dir /tmp/p23/large_claim/claims",
-  "experiment_cmd": "examples/pouw_experiment/large_claim_experiment.py --node-bin build/epoch_node --worker-bin build/claim_worker --repo . --receipt /tmp/p23_receipts/receipt_large_claim.json --sizes 256,512,1024,2048 --port 34293",
+  "experiment_cmd": "examples/pouw_experiment/large_claim_experiment.py --node-bin build/epoch_node --worker-bin build/claim_worker --repo . --receipt /tmp/p24_receipts/receipt_large_claim.json --sizes 256,512,1024,2048 --port 34293",
   "host": {
    "arch": "x86_64",
    "cpus": 2,
    "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2026-12-31T13:10:23Z"
+  "generated_at_utc": "2027-01-01T08:06:20Z"
  },
- "honest_scope": "ONE node, ONE kernel, a CPU-only testnet node under HSMA_TESTNET_CPU_FOLD=1 (the 6.16/6.17 rung law, opt-in). numpy is float64 BLAS: a THROUGHPUT reference for n^3 multiply-adds, NOT an exact modular check (the sum-check proves a product over the 253-bit prime field; float64 products of full-width elements are not exact and not even representable). The node's verify time is its own /verifier proof_metrics.verify_ms (the sum-check verification of the delivered proof \u2014 gemm/prove are 0 by design in external-proof mode). The model and the dataset were registered by FILE (DEF-465)."
+ "honest_scope": "ONE node, ONE kernel, CPU-only testnet node under HSMA_TESTNET_CPU_FOLD=1 (opt-in). input_width=full255: for full255 uniform [0, P) elements, float64 BLAS is a throughput reference ONLY (products > 2^508 are not representable); for bounded u16 (n <= 2,097,215) or quant_int8 workloads, float64 BLAS computes the exact F_p integer product directly because all partial sums stay <= 2^53 < P. Field Freivalds uses unpredictable OS-CSPRNG challenges in F_p^n."
 }
