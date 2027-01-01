@@ -1,7 +1,7 @@
 {
  "experiment": "hsma_p16_layernorm_numerical_survey",
- "timestamp_utc": "2027-01-01T09:22:19Z",
- "software_commit": "5c1d902fc718",
+ "timestamp_utc": "2027-01-01T12:52:08Z",
+ "software_commit": "e2181ea55179",
  "law": "DEF-433 v2 / DEF-434: conventional affine-free LayerNorm, exact integers (mu floor-half-up; den = SS + n, epsilon = 1 per element; R = isqrt(n*den*2^32); out = round-half-up(2^15 * d_i * n * 2^16 / R))",
  "claim_under_survey": "max deviation vs the float64 reference <= 1 LSB at scale 2^15 over transformer-width rows",
  "domain_surveyed": {
@@ -3566,15 +3566,15 @@
  },
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "5c1d902fc718",
-  "git_commit_full": "5c1d902fc718da24ad1f0b696f31f91bf5d90799",
+  "git_commit": "e2181ea55179",
+  "git_commit_full": "e2181ea55179e379f10eb7e5943ef9a420579943",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
   "build_type": "MinSizeRel",
   "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
   "node_binary": "../../build/epoch_node",
-  "node_binary_sha256": "ecab8ab34db54a21cb3f1dcee2992b902b93cee1cfc38b184178f2f6e1805e00",
+  "node_binary_sha256": "58b4996f21dbd89a847cf17b1d51891bcf241bbc3568ef93e566df6194ac3ab6",
   "node_cmd": "HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
   "experiment_cmd": "layernorm_survey.py --repo ../.. --node-bin ../../build/epoch_node --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact --receipt /tmp/p24_receipts/receipt_layernorm_survey.json",
   "host": {
@@ -3583,7 +3583,7 @@
    "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2027-01-01T09:22:19Z",
+  "generated_at_utc": "2027-01-01T12:52:08Z",
   "survey": {
    "seed": 7,
    "runs": 200,

@@ -1,9 +1,9 @@
 {
  "experiment": "hsma_p19_transformer_block",
- "timestamp_utc": "2027-01-01T09:39:06Z",
+ "timestamp_utc": "2027-01-01T13:09:02Z",
  "node": "http://localhost:33233",
  "node2": "http://localhost:33234",
- "software_commit": "5c1d902fc718",
+ "software_commit": "e2181ea55179",
  "policy": "strict; shape law exact",
  "milestone": "P19 (DEF-438): a TRANSFORMER BLOCK (embedding -> Q/K -> rotary -> scaled certified softmax + residual -> RMSNorm -> GELU-tanh MLP -> RMSNorm -> mean pooling -> readout) as a node-enforced claim chain on the recompute node and on the external-proof verifier, every intermediate and the final logits equal to an independent integer oracle",
  "model": {
@@ -217,8 +217,8 @@
      "prove_ms": null,
      "verify_ms": null,
      "worker": {
-      "gemm_us": 5164,
-      "prove_us": 173830,
+      "gemm_us": 5047,
+      "prove_us": 173264,
       "proof_wire_bytes": 2429
      }
     },
@@ -239,8 +239,8 @@
      "prove_ms": null,
      "verify_ms": null,
      "worker": {
-      "gemm_us": 7671,
-      "prove_us": 187248,
+      "gemm_us": 7566,
+      "prove_us": 173230,
       "proof_wire_bytes": 2429
      }
     },
@@ -261,8 +261,8 @@
      "prove_ms": null,
      "verify_ms": null,
      "worker": {
-      "gemm_us": 8614,
-      "prove_us": 177043,
+      "gemm_us": 7593,
+      "prove_us": 174629,
       "proof_wire_bytes": 2429
      }
     },
@@ -288,8 +288,8 @@
      "prove_ms": null,
      "verify_ms": null,
      "worker": {
-      "gemm_us": 6502,
-      "prove_us": 173967,
+      "gemm_us": 6439,
+      "prove_us": 173246,
       "proof_wire_bytes": 2429
      }
     },
@@ -315,8 +315,8 @@
      "prove_ms": null,
      "verify_ms": null,
      "worker": {
-      "gemm_us": 5766,
-      "prove_us": 173627,
+      "gemm_us": 5751,
+      "prove_us": 173206,
       "proof_wire_bytes": 2429
      }
     },
@@ -337,8 +337,8 @@
      "prove_ms": null,
      "verify_ms": null,
      "worker": {
-      "gemm_us": 9082,
-      "prove_us": 174285,
+      "gemm_us": 8920,
+      "prove_us": 174490,
       "proof_wire_bytes": 2429
      }
     },
@@ -359,8 +359,8 @@
      "prove_ms": null,
      "verify_ms": null,
      "worker": {
-      "gemm_us": 8897,
-      "prove_us": 173316,
+      "gemm_us": 8926,
+      "prove_us": 173536,
       "proof_wire_bytes": 2429
      }
     },
@@ -381,8 +381,8 @@
      "prove_ms": null,
      "verify_ms": null,
      "worker": {
-      "gemm_us": 6186,
-      "prove_us": 172515,
+      "gemm_us": 6273,
+      "prove_us": 173288,
       "proof_wire_bytes": 2429
      }
     },
@@ -403,8 +403,8 @@
      "prove_ms": null,
      "verify_ms": null,
      "worker": {
-      "gemm_us": 5341,
-      "prove_us": 173007,
+      "gemm_us": 5412,
+      "prove_us": 173797,
       "proof_wire_bytes": 2429
      }
     }
@@ -439,19 +439,19 @@
   "api_key": "REDACTED (policy: never stored or logged)"
  },
  "timing": {
-  "total_s": 356.7
+  "total_s": 363.7
  },
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "5c1d902fc718",
-  "git_commit_full": "5c1d902fc718da24ad1f0b696f31f91bf5d90799",
+  "git_commit": "e2181ea55179",
+  "git_commit_full": "e2181ea55179e379f10eb7e5943ef9a420579943",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
   "build_type": "MinSizeRel",
   "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
   "node_binary": "../../build/epoch_node",
-  "node_binary_sha256": "ecab8ab34db54a21cb3f1dcee2992b902b93cee1cfc38b184178f2f6e1805e00",
+  "node_binary_sha256": "58b4996f21dbd89a847cf17b1d51891bcf241bbc3568ef93e566df6194ac3ab6",
   "node_cmd": "HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
   "experiment_cmd": "transformer_block_experiment.py --node http://localhost:33233 --node2 http://localhost:33234 --node-log /tmp/hsma_p19_tr/n1/node.log --receipt /tmp/p24_receipts/receipt_transformer_block.json --repo ../.. --node-bin ../../build/epoch_node --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
   "host": {
@@ -460,6 +460,6 @@
    "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2027-01-01T09:39:06Z"
+  "generated_at_utc": "2027-01-01T13:09:02Z"
  }
 }

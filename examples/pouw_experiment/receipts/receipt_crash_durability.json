@@ -1,7 +1,7 @@
 {
  "experiment": "hsma_p22_crash_durability",
- "timestamp_utc": "2027-01-01T09:57:51Z",
- "software_commit": "5c1d902fc718",
+ "timestamp_utc": "2027-01-01T13:27:53Z",
+ "software_commit": "e2181ea55179",
  "milestone": "P22 PHASE 5: SIGKILL at every settlement persistence boundary, restart in the same namespaces, read the journal, resubmit the same content",
  "boundaries": {
   "B0_before_submit": {
@@ -78,18 +78,18 @@
    "lo"
   ]
  },
- "duration_s": 136.4,
+ "duration_s": 136.5,
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "5c1d902fc718",
-  "git_commit_full": "5c1d902fc718da24ad1f0b696f31f91bf5d90799",
+  "git_commit": "e2181ea55179",
+  "git_commit_full": "e2181ea55179e379f10eb7e5943ef9a420579943",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
   "build_type": "Release",
   "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
   "node_binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node",
-  "node_binary_sha256": "ecab8ab34db54a21cb3f1dcee2992b902b93cee1cfc38b184178f2f6e1805e00",
+  "node_binary_sha256": "58b4996f21dbd89a847cf17b1d51891bcf241bbc3568ef93e566df6194ac3ab6",
   "node_cmd": "A: cd /tmp/hsma_isolated/node_A && exec taskset -c 0 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32233 --demand-policy strict --shape-law exact --registry-law journal --registry-journal settled.jnl --decree-law content",
   "experiment_cmd": "examples/pouw_experiment/crash_durability_attack.py --node-bin build/epoch_node --worker-bin build/claim_worker --repo . --receipt /tmp/p24_receipts/receipt_crash_durability.json --scratch /tmp/p23_ev/cr",
   "host": {
@@ -98,7 +98,7 @@
    "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2027-01-01T09:57:51Z"
+  "generated_at_utc": "2027-01-01T13:27:53Z"
  },
  "honest_scope": "The kill is placed by the node's own log line (admitted / settled / sent to), so each boundary is a real event; the exact instruction the kill lands on within the ~ms window is not controlled. I/O-failure injection (write/flush/fsync) is covered by conformance step84 S3 and the P20 live disk-full gate."
 }

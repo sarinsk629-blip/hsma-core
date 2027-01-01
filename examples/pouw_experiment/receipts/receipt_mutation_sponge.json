@@ -1,11 +1,11 @@
 {
  "experiment": "hsma_p21_mutation_campaign",
- "timestamp_utc": "2027-01-01T09:51:36Z",
- "software_commit": "5c1d902fc718",
+ "timestamp_utc": "2027-01-01T13:21:38Z",
+ "software_commit": "e2181ea55179",
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "5c1d902fc718",
-  "git_commit_full": "5c1d902fc718da24ad1f0b696f31f91bf5d90799",
+  "git_commit": "e2181ea55179",
+  "git_commit_full": "e2181ea55179e379f10eb7e5943ef9a420579943",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
@@ -21,7 +21,7 @@
    "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2027-01-01T09:51:36Z",
+  "generated_at_utc": "2027-01-01T13:21:38Z",
   "driver": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/mutation_driver",
   "vectors_sha256": "f59d7ebf180adc1639f19d8cef0870701a2deee49654a3222606cf58f47c47a3"
  },

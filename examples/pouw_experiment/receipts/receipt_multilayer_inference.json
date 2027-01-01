@@ -1,8 +1,8 @@
 {
  "experiment": "hsma_p18_multilayer_inference",
- "timestamp_utc": "2027-01-01T09:20:50Z",
+ "timestamp_utc": "2027-01-01T12:50:39Z",
  "node": "http://localhost:33233",
- "software_commit": "5c1d902fc718",
+ "software_commit": "e2181ea55179",
  "policy": "strict; shape law exact; recompute mode",
  "milestone": "P18 (the external audit's first priority): a GENUINE multi-layer model inference \u2014 trained W1, a real per-sample LayerNorm hop with gamma/beta BOUND to the model commitment, trained W2, a final readout \u2014 every op consuming the preceding layer's NODE-VERIFIED output, the final logits checked against an independent integer oracle",
  "model": {
@@ -111,19 +111,19 @@
   "api_key": "REDACTED (policy: never stored or logged)"
  },
  "timing": {
-  "total_s": 70.1
+  "total_s": 70.2
  },
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "5c1d902fc718",
-  "git_commit_full": "5c1d902fc718da24ad1f0b696f31f91bf5d90799",
+  "git_commit": "e2181ea55179",
+  "git_commit_full": "e2181ea55179e379f10eb7e5943ef9a420579943",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
   "build_type": "MinSizeRel",
   "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
   "node_binary": "../../build/epoch_node",
-  "node_binary_sha256": "ecab8ab34db54a21cb3f1dcee2992b902b93cee1cfc38b184178f2f6e1805e00",
+  "node_binary_sha256": "58b4996f21dbd89a847cf17b1d51891bcf241bbc3568ef93e566df6194ac3ab6",
   "node_cmd": "HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
   "experiment_cmd": "multilayer_inference_experiment.py --node http://localhost:33233 --node-log /tmp/hsma_p18_node/node.log --receipt /tmp/p24_receipts/receipt_multilayer_inference.json --repo ../.. --node-bin ../../build/epoch_node --node-cmd HSMA_TESTNET_CPU_FOLD=1 ./build/epoch_node 32233 --demand-policy strict --shape-law exact",
   "host": {
@@ -132,6 +132,6 @@
    "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2027-01-01T09:20:50Z"
+  "generated_at_utc": "2027-01-01T12:50:39Z"
  }
 }
