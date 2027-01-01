@@ -31,6 +31,7 @@
 #include <hsma/smt_r1cs.hpp>
 #include <hsma/whir.hpp>
 #include <hsma/cycfold.hpp>
+#include <hsma/alloc.hpp>     // DEF-475: the 476-fold loop re-faults ~40 MB per fold unless the heap is kept
 #include "pallas_params_gen.hpp"
 #include "poseidon_params_gen.hpp"
 #include <cstdio>
@@ -49,6 +50,7 @@ static constexpr unsigned K = 476u;          // the production epoch (DEC-238)
 static constexpr unsigned SMT_DEPTH = 64u;   // the production tree depth
 
 int main() {
+    hsma::alloc::keep_heap();   // DEF-475: measured 4,813,426 minor page faults for one epoch without it
     std::printf("==== P4 PRODUCTION: the folding pillar at mainnet scale ====\n");
 
     // ── P0: the production entry circuit ─────────────────────────────────

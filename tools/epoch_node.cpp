@@ -43,6 +43,7 @@ namespace hsma::explorer {
 #include <chrono>
 #include <hsma/threshold/dkg.hpp>
 #include <hsma/threshold/g2.hpp>
+#include <hsma/alloc.hpp>      // DEF-475: the epoch fold re-faults ~40 MB per fold unless the heap is kept
 #include "fexec_golden.hpp"
 #include "pallas_params_gen.hpp"
 #include <cstdio>
@@ -1033,6 +1034,7 @@ static bool handle_decree(const std::vector<std::uint8_t>& payload, bool from_wi
 }
 
 int main(int argc, char* argv[]) {
+    hsma::alloc::keep_heap();  // DEF-475: the production fold allocates multi-MB vectors every fold
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::thread(hb_watchdog).detach(); // P5-D // [G7] lesson: redirected stdout was fully buffered - logs stayed empty
     unsigned my_port = p2p::DEFAULT_PORT;
