@@ -229,7 +229,7 @@ inline MultifoldResult2 multifold_v2(const SparseMat& A, const SparseMat& B, con
         std::memcpy(msg, "HSMA_MFOLD_V2|R", 15);
         std::memcpy(msg + 15, M.seed, 32);
         std::uint8_t jb[8];
-        for (int b = 0; b < 8; ++b) jb[b] = std::uint8_t(j >> (8 * b));
+        for (int b = 0; b < 8; ++b) jb[b] = std::uint8_t((std::uint64_t)j >> (8 * b));
         std::memcpy(msg + 47, jb, 8);
         std::uint8_t dg[32];
         ::hsma::digest::sha256(reinterpret_cast<const std::uint8_t*>(msg), sizeof msg, dg);

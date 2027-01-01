@@ -200,7 +200,7 @@ inline PoolOutcome verify_pool(
         // DEF-426: the canonical content identity of every pool member — a
         // repeated identity is a duplicate computation REPORTED to the
         // receipt (the settlement law credits only the first occurrence).
-        if (it->second.has_inputs && it->second.n > 64 && it->second.n <= 256)
+        if (it->second.has_inputs && usefulwork::in_claim_band((unsigned)it->second.n))
             ++seen_content[usefulwork::content_identity((unsigned)it->second.n, it->second.ic)];
         const auto out = verify_claim(pl, it->second);
         if (!out.structure_ok) { ++o.structure_bad; all_clean = false; continue; }

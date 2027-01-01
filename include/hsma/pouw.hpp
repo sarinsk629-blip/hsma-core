@@ -368,4 +368,136 @@ inline bool verify_gemm_v3(const GemmProofV2& P,
     // (1..6) the full v2 chain on the submitted arrays
     return verify_gemm_v2(P, A_sub, B_sub, C_sub);
 }
+
+// ---- P24: Secure Field Freivalds Verification (CSPRNG & Commitment-Bound FS) ----
+// Checks C == A * B over F_p in O(r*c + k*c + r*k) field operations with soundness
+// error <= 1/p per round when r in F_p^{cols} has unpredictable uniform coordinates.
+// Replaces any fixed/predictable vector (which has a dim r*(c-1) >= 1 right nullspace
+// and soundness error 1 against adversarial C' = A*B + D with D*r = 0).
+inline void freivalds_challenges_fs(const fp::fe& comA, const fp::fe& comB,
+                                    const fp::fe& comC,
+                                    unsigned rows, unsigned cols, unsigned inner,
+                                    std::vector<fp::fe>& r_out) noexcept {
+    static constexpr char SEED_TAG[] = "HSM_FREIVALDS_SEED_v1|";
+    static constexpr char CHAL_TAG[] = "HSM_FREIVALDS_CHAL_v1|";
+    std::uint8_t sbuf[(sizeof(SEED_TAG) - 1) + 12 + 96];
+    std::size_t o = 0;
+    std::memcpy(sbuf + o, SEED_TAG, sizeof(SEED_TAG) - 1); o += sizeof(SEED_TAG) - 1;
+    auto put32 = [&](unsigned v) {
+        for (int k = 0; k < 4; ++k) sbuf[o++] = (std::uint8_t)(v >> (8 * k));
+    };
+    put32(rows); put32(cols); put32(inner);
+    fp::fe_to_le_bytes(comA, reinterpret_cast<std::byte*>(sbuf + o)); o += 32;
+    fp::fe_to_le_bytes(comB, reinterpret_cast<std::byte*>(sbuf + o)); o += 32;
+    fp::fe_to_le_bytes(comC, reinterpret_cast<std::byte*>(sbuf + o)); o += 32;
+    std::uint8_t seed[32];
+    digest::sha256(sbuf, sizeof(sbuf), seed);
+
+    digest::Sha256 base;
+    base.update(reinterpret_cast<const std::uint8_t*>(CHAL_TAG), sizeof(CHAL_TAG) - 1);
+    base.update(seed, 32);
+
+    r_out.resize(cols);
+    for (unsigned j = 0; j < cols; ++j) {
+        std::uint8_t jle[4];
+        for (int k = 0; k < 4; ++k) jle[k] = (std::uint8_t)(j >> (8 * k));
+        digest::Sha256 hj = base;
+        hj.update(jle, 4);
+        for (std::uint64_t nonce = 0;; ++nonce) {
+            std::uint8_t nle[8], dig[32];
+            for (int k = 0; k < 8; ++k) nle[k] = (std::uint8_t)(nonce >> (8 * k));
+            digest::Sha256 h = hj;
+            h.update(nle, 8);
+            h.finish(dig);
+            std::byte bb[32];
+            for (int i = 0; i < 32; ++i) bb[i] = std::byte(dig[i]);
+            const auto fev = fp::fe_from_le_bytes(bb);
+            if (fev.ok) { r_out[j] = fev.value; break; }
+        }
+    }
+}
+
+inline bool freivalds_challenges_csprng(unsigned cols, std::vector<fp::fe>& r_out) noexcept {
+    r_out.clear();
+    if (cols == 0) return false;
+    std::FILE* ur = std::fopen("/dev/urandom", "rb");
+    if (!ur) return false;
+    r_out.resize(cols);
+    std::byte bb[32];
+    for (unsigned j = 0; j < cols; ++j) {
+        for (;;) {
+            if (std::fread(bb, 1, 32, ur) != 32) {
+                std::fclose(ur);
+                r_out.clear();
+                return false;
+            }
+            const auto fev = fp::fe_from_le_bytes(bb);
+            if (fev.ok) { r_out[j] = fev.value; break; }
+        }
+    }
+    std::fclose(ur);
+    return true;
+}
+
+inline bool verify_freivalds_at(const std::vector<fp::fe>& A,
+                                const std::vector<fp::fe>& B,
+                                const std::vector<fp::fe>& C,
+                                unsigned rows, unsigned cols, unsigned inner,
+                                const std::vector<fp::fe>& r) noexcept {
+    if (!shape_ok(rows, cols, inner, A.size(), B.size(), C.size())) return false;
+    if (r.size() != cols) return false;
+    std::vector<fp::fe> br(inner, fp::fe_zero());
+    for (unsigned k = 0; k < inner; ++k) {
+        fp::fe acc = fp::fe_zero();
+        const std::size_t row_off = (std::size_t)k * cols;
+        for (unsigned j = 0; j < cols; ++j)
+            acc = fp::fe_add(acc, fp::fe_mul(B[row_off + j], r[j]));
+        br[k] = acc;
+    }
+    for (unsigned i = 0; i < rows; ++i) {
+        fp::fe abr_i = fp::fe_zero();
+        const std::size_t a_off = (std::size_t)i * inner;
+        for (unsigned k = 0; k < inner; ++k)
+            abr_i = fp::fe_add(abr_i, fp::fe_mul(A[a_off + k], br[k]));
+        fp::fe cr_i = fp::fe_zero();
+        const std::size_t c_off = (std::size_t)i * cols;
+        for (unsigned j = 0; j < cols; ++j)
+            cr_i = fp::fe_add(cr_i, fp::fe_mul(C[c_off + j], r[j]));
+        if (!sc::feq(abr_i, cr_i)) return false;
+    }
+    return true;
+}
+
+inline bool verify_freivalds_fs_precommitted(const std::vector<fp::fe>& A,
+                                             const std::vector<fp::fe>& B,
+                                             const std::vector<fp::fe>& C,
+                                             const fp::fe& comA,
+                                             const fp::fe& comB,
+                                             unsigned rows, unsigned cols, unsigned inner) noexcept {
+    if (!shape_ok(rows, cols, inner, A.size(), B.size(), C.size())) return false;
+    const fp::fe comC = array_commit(C);
+    std::vector<fp::fe> r;
+    freivalds_challenges_fs(comA, comB, comC, rows, cols, inner, r);
+    return verify_freivalds_at(A, B, C, rows, cols, inner, r);
+}
+
+inline bool verify_freivalds_fs(const std::vector<fp::fe>& A,
+                                const std::vector<fp::fe>& B,
+                                const std::vector<fp::fe>& C,
+                                unsigned rows, unsigned cols, unsigned inner) noexcept {
+    if (!shape_ok(rows, cols, inner, A.size(), B.size(), C.size())) return false;
+    const fp::fe comA = array_commit(A);
+    const fp::fe comB = array_commit(B);
+    return verify_freivalds_fs_precommitted(A, B, C, comA, comB, rows, cols, inner);
+}
+
+inline bool verify_freivalds_csprng(const std::vector<fp::fe>& A,
+                                    const std::vector<fp::fe>& B,
+                                    const std::vector<fp::fe>& C,
+                                    unsigned rows, unsigned cols, unsigned inner) noexcept {
+    if (!shape_ok(rows, cols, inner, A.size(), B.size(), C.size())) return false;
+    std::vector<fp::fe> r;
+    if (!freivalds_challenges_csprng(cols, r)) return false;
+    return verify_freivalds_at(A, B, C, rows, cols, inner, r);
+}
 } // namespace hsma::pouw

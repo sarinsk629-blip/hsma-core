@@ -155,12 +155,12 @@ inline ParseResult parse_gemm_proof_v2(const std::uint8_t* data, std::size_t len
             out.error = "transcript rounds inconsistent with the declared shape (DEF-432)"; return out;
         }
         if (expect_nv > pouw::g_max_sumcheck_vars) { out.error = "implausible transcript depth (DEF-432)"; return out; }
-        // the length bound BEFORE the T vectors allocate: with tnv pinned,
-        // onv can add at most 4*tnv*32 bytes; a blob outside this window is
-        // refuse-without-allocate
-        const std::uint64_t len_min = 221ull + 32ull * (5ull * tnv + 4ull * 2ull + 6ull);
-        const std::uint64_t len_max = 221ull + 32ull * (9ull * tnv + 6ull);
-        if ((std::uint64_t)len < len_min || (std::uint64_t)len > len_max) {
+        // the exact length BEFORE the T vectors allocate: with tnv pinned and
+        // onv == tnv required by the fixed-point opening law, the legal wire
+        // size is 221 + 32*(9*tnv + 6) for every tnv >= 0 (including tnv in {0, 1}
+        // for inner in {1, 2}, where the former 4*2 lower bound inverted len_min > len_max)
+        const std::uint64_t expect_len_pre = 221ull + 32ull * (9ull * tnv + 6ull);
+        if ((std::uint64_t)len != expect_len_pre) {
             out.error = "proof length inconsistent with the declared shape (DEF-432)"; return out;
         }
     }

@@ -363,7 +363,7 @@ static void send_sync_batch(int fd) {
     for (std::size_t sx = 0; sx < cnt; ++sx) {
         pl.push_back(std::uint8_t(sx)); pl.push_back(std::uint8_t(sx>>8));
         pl.push_back(std::uint8_t(sx>>16)); pl.push_back(std::uint8_t(sx>>24));
-        for (int i = 0; i < 8; ++i) pl.push_back(std::uint8_t(g_self_member >> (8*i)));
+        for (int i = 0; i < 8; ++i) pl.push_back(std::uint8_t((std::uint64_t)g_self_member >> (8*i)));
         const auto& ser = g_dec_shares[sx];
         pl.insert(pl.end(), ser.begin(), ser.begin() + 192);
     }

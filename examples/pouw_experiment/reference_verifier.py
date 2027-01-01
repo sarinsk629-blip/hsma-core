@@ -288,7 +288,7 @@ class Reader:
         return x
 
 
-def parse_proof(blob):
+def parse_proof(blob, max_nv=24):
     """Returns a dict with every field of GemmProofV2, or raises ProofParseError."""
     R = Reader(blob)
     if len(blob) < 1:
@@ -305,7 +305,7 @@ def parse_proof(blob):
     expect_nv = kdim(inner)
     if td != 2:
         raise ProofParseError("degree must be 2")
-    if tnv != expect_nv or expect_nv > 24:
+    if tnv != expect_nv or expect_nv > max_nv:
         raise ProofParseError("transcript rounds inconsistent with shape")
     t_claims = [R.fe() for _ in range(tnv + 1)]
     t_evals = [[R.fe(), R.fe(), R.fe()] for _ in range(tnv)]
@@ -326,10 +326,10 @@ def parse_proof(blob):
                 onv=onv, od=od, o_claims=o_claims, o_evals=o_evals, o_fa=o_fa, o_fb=o_fb)
 
 
-def verify_blob(dom: Dom, blob, A, B, C, law="sponge"):
+def verify_blob(dom: Dom, blob, A, B, C, law="sponge", max_nv=24):
     """The full verify_gemm_v2 chain, re-implemented. Returns (ok, reason)."""
     try:
-        pf = parse_proof(blob)
+        pf = parse_proof(blob, max_nv=max_nv)
     except ProofParseError as e:
         return False, f"parse: {e}"
     rows, cols, inner = pf["rows"], pf["cols"], pf["inner"]
@@ -448,6 +448,7 @@ def main():
     vf.add_argument("--b", required=True)
     vf.add_argument("--c", required=True)
     vf.add_argument("--law", default="sponge", choices=["sponge", "sha2"])
+    vf.add_argument("--max-nv", type=int, default=24, choices=range(0, 28))
     args = ap.parse_args()
     if args.cmd == "selftest":
         sys.exit(0 if selftest(args.vectors) else 1)
@@ -456,7 +457,7 @@ def main():
     A = _hex_to_fe(open(args.a).read().strip())
     B = _hex_to_fe(open(args.b).read().strip())
     C = _hex_to_fe(open(args.c).read().strip())
-    ok, why = verify_blob(dom, blob, A, B, C, law=args.law)
+    ok, why = verify_blob(dom, blob, A, B, C, law=args.law, max_nv=args.max_nv)
     print(("ACCEPT" if ok else "REJECT") + f" {why}")
     sys.exit(0 if ok else 1)
 

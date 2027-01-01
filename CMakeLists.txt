@@ -516,6 +516,13 @@ target_include_directories(test_step89 PRIVATE include generated)
 add_test(NAME step89_conformance COMMAND test_step89)
 set_tests_properties(step89_conformance PROPERTIES TIMEOUT 180)
 
+# ---- P24: audit soundness, parser completeness, secure Freivalds, file-delivery & pool regressions
+add_executable(test_step90 conformance/test_step90_p24_audit_fixes.cpp)
+target_include_directories(test_step90 PRIVATE include generated)
+target_link_libraries(test_step90 PRIVATE pthread)
+add_test(NAME step90_conformance COMMAND test_step90)
+set_tests_properties(step90_conformance PROPERTIES TIMEOUT 180)
+
 # ---- P23 (DEF-463): the verifier cost model at scale (no proving)
 add_executable(economics_scale tools/economics_scale.cpp)
 target_include_directories(economics_scale PRIVATE include generated)
@@ -596,3 +603,15 @@ if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_SOURCE_DIR}/gpu/gemm_pallas.cu")
   endif()
   message(STATUS "[gpu] kernel attached: epoch_node + test_step40")
 endif()
+
+# DEF-473: every executable target must order after hsma_generated so
+# `cmake --build build --clean-first --parallel $(nproc)` (which cleans the 7
+# GEN_OUTPUTS headers first) never races compilation against gen_run_new.py on
+# high-core-count hosts.
+get_property(_hsma_targets DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY BUILDSYSTEM_TARGETS)
+foreach(_hsma_t IN LISTS _hsma_targets)
+  get_target_property(_hsma_type ${_hsma_t} TYPE)
+  if(_hsma_type STREQUAL "EXECUTABLE")
+    add_dependencies(${_hsma_t} hsma_generated)
+  endif()
+endforeach()
