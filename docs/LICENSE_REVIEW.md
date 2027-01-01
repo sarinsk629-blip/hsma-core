@@ -1,8 +1,11 @@
 # Licence review — MIT today, AGPL for the node proposed
 
-**Status of this document:** a review and a proposal. The repository's licence is **still MIT**
-(`LICENSE`). Nothing in this document changes it. It records the checks the proposal needs and the
-one step that remains before it can be applied.
+**Status of this document (revised 2027-01-02):** the licence split described here is now IN
+EFFECT — `LICENSE` is the GNU AGPL v3 for the node with the component statement, and the MIT text
+of every contribution is preserved in `LICENSES/MIT.txt`. The review below records the analysis on
+which the change rests, including the corrected answer to the contributor-consent question (the
+first version of this document overstated it). This document is an engineering analysis, not legal
+advice.
 
 ## 1. Where the project stands
 
@@ -29,28 +32,42 @@ name or logo — that needs a trademark policy, which is a separate step.
 
 ## 3. The checks
 
-### 3.1 Contributors' rights
+### 3.1 Contributors' rights — the corrected analysis
 
-A new licence for the whole work needs the agreement of everyone who holds copyright in it. There
-is no contributor licence agreement in this repository (`CONTRIBUTING.md` has no licence clause),
-so each contributor keeps the copyright in their own contributions.
+The first version of this document said the contributor's consent was required before any
+relicensing. That was too absolute. Three different questions have to be kept apart.
 
-| Copyright holder | Commits | Consent needed to relicense |
-|---|---|---|
-| The project owner (several commit identities, including the agent commits made on the owner's behalf) | 461 of 465 | The owner's own decision |
-| **JorgeGBeltre** (pull request #1, commits `f8ab273`, `3a6026b`, `b68bfa5`, `aefc45e`) | 4 | **Yes — not yet given** |
+**(a) Copyright ownership.** Each contributor keeps the copyright in their own commits. Nothing
+here changes ownership; no claim of authorship over the contributor's work is made.
 
-The pull request's changes touch 22 files. They include the node's headers (`explorer.hpp`,
-`verifier.hpp`, `mfold.hpp`, `pouw.hpp`, `proofserde.hpp`, `sha256.hpp`, `sumcheck.hpp`, `pcs.hpp`,
-`whir.hpp`) and `tools/epoch_node.cpp`, so they cannot be left out of either part of the proposed
-split. **This is the open item.** The way forward is one of:
+**(b) Relicensing a contribution EXCLUSIVELY.** The project may NOT offer the contributor's code
+under AGPL-3.0 alone — that is, strip his MIT grant — without his agreement. An MIT grant, once
+given, is not withdrawn for copies already received, and GitHub's Terms of Service (section D.6,
+"inbound = outbound") gave users of this repository an MIT licence on the repository's content
+when the contributions were made.
 
-1. the contributor agrees that their contributions may be distributed under the licences in
-   section 2 (the text to send is in section 5); or
-2. the maintainer replaces the contributor's changes in the affected files with an independent
-   implementation, and the contributor's work stays under MIT in the history.
+**(c) Distributing the COMBINED work under AGPL while preserving the original MIT notices.** This
+is permitted and is what HSMA has done. The owner holds copyright in their own contributions
+(461 of 465 commits) and may license them under AGPL-3.0. The contributor's MIT-licensed code may
+be included in an AGPL work (MIT is compatible with the GNU licences). The result is a combined
+work offered under AGPL-3.0 whose MIT-licensed portions keep their MIT grant: the recipient can
+still take those portions and use them under MIT. The requirements are to preserve the MIT
+copyright notice and licence text — done: `LICENSES/MIT.txt` carries the original text and
+copyright line, and the licence statement in `LICENSE` section 3 says the MIT grant of every
+contribution remains in force.
 
-Until one of these happens, the licence cannot be changed for the files the contributor touched.
+**Conclusion.** The contributor's separate agreement is NOT a prerequisite for distributing the
+combined node under AGPL-3.0 with the MIT notices preserved; his existing MIT grant already lets
+the project redistribute his code under other terms provided his notice stays. His consent would
+become necessary only to relicense his contributions exclusively under AGPL, to remove his MIT
+notice, or to impose a future contributor licence agreement on him. Asking for his agreement is
+nevertheless good practice, and the invitation stands in section 5.
+
+The boundary between the AGPL node and the MIT library is by FILE PATH and is stated in
+`LICENSE` (sections 1 and 2). The contributor's files land on both sides (`whir.hpp`, `pcs.hpp`,
+`sumcheck.hpp`, `sha256.hpp`, `pouw.hpp`, `proofserde.hpp` are MIT library files; `explorer.hpp`,
+`verifier.hpp` and `tools/epoch_node.cpp` are AGPL node files); his MIT grant is preserved on
+every one of them through `LICENSES/MIT.txt` regardless of side.
 
 ### 3.2 Third-party code
 
@@ -76,21 +93,25 @@ today and none that would conflict with the proposal.
 - Commercial use remains allowed under AGPL. The obligation is to publish the source of modified
   versions, including those run as a network service.
 
-## 4. Steps to apply the proposal
+## 4. Application (2027-01-02)
 
-1. Obtain the contributor's agreement (section 3.1), or replace their changes.
-2. Add `LICENSES/AGPL-3.0.txt` and keep `LICENSES/MIT.txt`; add an SPDX licence identifier to every
-   source file naming its licence.
-3. State the split in `LICENSE` and in the README, and add a licence clause to `CONTRIBUTING.md`
-   so future contributions carry the file's licence.
-4. Add a trademark and name-use policy.
-5. Publish the change in a release note that says which versions are under which licence.
+1. ~~Obtain the contributor's agreement~~ — superseded by the analysis in 3.1: not a prerequisite.
+2. ~~Add the AGPL text~~ — done: `LICENSE` now carries the component statement and the AGPL-3.0
+   text; the original MIT text is preserved as `LICENSES/MIT.txt`.
+3. ~~State the split and add a licence clause to `CONTRIBUTING.md`~~ — done (README licence
+   section; CONTRIBUTING licence clause).
+4. Add a trademark and name-use policy — **open** (the HSMA name and logo are not covered by
+   either licence).
+5. Publish a release note saying which versions are under which licence: versions up to and
+   including the `96ace09` commit are MIT-only; from the licence change of 2027-01-02 the node is
+   AGPL-3.0-only and the library keeps its MIT grant. Per-file SPDX identifiers remain an option
+   if the file-level boundary ever needs to be machine-readable.
 
-## 5. Text for the contributor
+## 5. Note to the contributor (informational, no longer a blocker)
 
-> Thank you for pull request #1 — its findings are now part of the main branch. HSMA is reviewing
-> its licence and proposes the GNU AGPL v3 for the node software and MIT for the proof library,
-> with the boundary listed in `docs/LICENSE_REVIEW.md`. Your contributions touch files in both
-> parts. May we distribute your contributions from that pull request under those licences? If you
-> prefer, we will leave them under MIT and rework the affected lines instead. Either answer is
-> fine; we will not proceed without it.
+> Thank you for pull request #1 — its findings are part of the main branch. HSMA has adopted a
+> licence split: the node is now GNU AGPL v3 and the proof library stays MIT
+> (`docs/LICENSE_REVIEW.md`). Your MIT grant and copyright notices are preserved unchanged in
+> `LICENSES/MIT.txt`; your work can still be used under MIT as before, and nothing about your
+> authorship changes. If you would like your contributions handled differently, tell us and we
+> will work it out.

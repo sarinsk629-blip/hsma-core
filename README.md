@@ -26,7 +26,8 @@ diagnostics, and the complete 88-test conformance suite. Green means it ran on t
 [![Laws](https://img.shields.io/badge/laws-258-orange?style=for-the-badge)](docs/DECISIONS.md)
 [![Headers](https://img.shields.io/badge/headers-72-blueviolet?style=for-the-badge)]
 [![π_E](https://img.shields.io/badge/π_E-5,488B_tau_free_measured-brightgreen?style=for-the-badge)]
-[![License](https://img.shields.io/badge/license-MIT-green?style=for-the-badge)]
+[![License](https://img.shields.io/badge/node-AGPL_v3-blue?style=for-the-badge)](LICENSE)
+[![License](https://img.shields.io/badge/library-MIT-green?style=for-the-badge)](LICENSES/MIT.txt)
 
 **Built by one person. 159 defects owned. Zero hiding.**
 
@@ -449,9 +450,17 @@ All contributions require the same verification discipline: every change passes 
 
 ## 📄 License
 
-MIT (see [`LICENSE`](LICENSE)). A review proposes the GNU AGPL v3 for the node software with the
-proof library kept under MIT; it is not in effect yet and needs the agreement of the project's one
-outside contributor first — see [`docs/LICENSE_REVIEW.md`](docs/LICENSE_REVIEW.md).
+**In effect since 2027-01-02** (see [`LICENSE`](LICENSE)):
+
+- **The HSMA node** — GNU Affero General Public License v3 (AGPL-3.0-only). Operators of a modified
+  node offered as a network service must provide its users the corresponding source.
+- **The proof and field library, the Python verifier, the experiments and the tools** — MIT
+  ([`LICENSES/MIT.txt`](LICENSES/MIT.txt)), so they can be embedded without the AGPL applying.
+
+Copyright in each contribution stays with its author, and the MIT grant of every contribution is
+preserved; published MIT-only versions remain under MIT. The analysis behind the split is
+[`docs/LICENSE_REVIEW.md`](docs/LICENSE_REVIEW.md) (an engineering review, not legal advice); the
+HSMA name and logo are not covered by either licence.
 
 ---
 
