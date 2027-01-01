@@ -579,8 +579,19 @@ add_test(NAME step59_conformance COMMAND test_step59)
 add_test(NAME step60_conformance COMMAND test_step60)
 add_test(NAME step61_conformance COMMAND test_step61)
 add_test(NAME step62_conformance COMMAND test_step62)
+# CA-R441 (the 2027-01-01 gate): these three are the production-scale tests
+# (a 141k-row circuit folded 476 times, the mainnet-scale proofs); they are
+# memory-bound and are the slowest tests in the suite. Their 900 s kill switch
+# was only 2.7-4.7x their measured CI time (337 / 246 / 190 s), and on a
+# contended runner (that run: step50 +30%, step57 +38%, step67 >= 4.7x with the
+# same code that runs in 114-118 s alone) it killed a CORRECT tree. The kill
+# switch only catches hangs, so it is sized at 8-14x the measured CI time. The
+# tests' OWN measured performance laws (the 600 s fold window, the 30 s
+# CycleFold bound, the circuit build bound) are unchanged — they are the
+# performance gate; the timeout is not. PROCESSORS 2: under `ctest -j 4` at most
+# two of them run at once, so the heaviest tests stop contending with each other.
 set_tests_properties(step50_conformance step57_conformance step67_conformance
-  PROPERTIES TIMEOUT 900)
+  PROPERTIES TIMEOUT 2700 PROCESSORS 2)
 set_tests_properties(step40_conformance step41_conformance step42_conformance
   step43_conformance step45_conformance step46_conformance step47_conformance
   step48_conformance step49_conformance step52_conformance step53_conformance
