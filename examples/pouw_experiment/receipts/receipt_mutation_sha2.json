@@ -1,11 +1,11 @@
 {
  "experiment": "hsma_p21_mutation_campaign",
- "timestamp_utc": "2027-01-01T13:21:39Z",
- "software_commit": "e2181ea55179",
+ "timestamp_utc": "2027-01-02T08:22:21Z",
+ "software_commit": "66a2339eb2cc",
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "e2181ea55179",
-  "git_commit_full": "e2181ea55179e379f10eb7e5943ef9a420579943",
+  "git_commit": "66a2339eb2cc",
+  "git_commit_full": "66a2339eb2ccb6ea380eaf44dc85ad268211a5e8",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
@@ -14,16 +14,16 @@
   "node_binary": "",
   "node_binary_sha256": "",
   "node_cmd": "",
-  "experiment_cmd": "examples/pouw_experiment/mutation_campaign.py --vectors /tmp/p23_ev/vectors.json --driver build/mutation_driver --law sha2 --section gemm_sha2 --out /tmp/p24_receipts/receipt_mutation_sha2.json",
+  "experiment_cmd": "examples/pouw_experiment/mutation_campaign.py --vectors /tmp/p23_ev/vectors.json --driver build/mutation_driver --law sha2 --section gemm_sha2 --out /tmp/p23_receipts/receipt_mutation_sha2.json",
   "host": {
    "arch": "x86_64",
    "cpus": 2,
    "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2027-01-01T13:21:39Z",
+  "generated_at_utc": "2027-01-02T08:22:21Z",
   "driver": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/mutation_driver",
-  "vectors_sha256": "f59d7ebf180adc1639f19d8cef0870701a2deee49654a3222606cf58f47c47a3"
+  "vectors_sha256": "0b3ccf04df74733f1c4fae9929b73724d5ec3ffc0425ad8ddbc4bd43d17efcd5"
  },
  "law": "sha2",
  "proof_section": "gemm_sha2",

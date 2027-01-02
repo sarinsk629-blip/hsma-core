@@ -523,10 +523,10 @@ float64 reference, the exact 17-bit-limb recompute verified against big integers
 
 | n | status | MACs credited | proof wire | node verify | worker field GEMM | float64 GEMM (baseline receipt) |
 |---|---|---|---|---|---|---|
-| 256 | DONE, verified | 16,777,216 | 2,717 B | 20.2 ms | 0.64 s | 0.3 ms |
-| 512 | DONE, verified | 134,217,728 | 3,005 B | 79.4 ms | 6.25 s | 3.0 ms |
-| 1,024 | DONE, verified | 1,073,741,824 | 3,293 B | 378.1 ms | 98.8 s | 15.4 ms |
-| 2,048 | DONE, verified | 8,589,934,592 | 3,581 B | 1,604.6 ms | 1,018 s | 118 ms |
+| 256 | DONE, verified | 16,777,216 | 2,717 B | 51.3 ms | 1.36 s | 0.3 ms |
+| 512 | DONE, verified | 134,217,728 | 3,005 B | 208.5 ms | 12.6 s | 2.2 ms |
+| 1,024 | DONE, verified | 1,073,741,824 | 3,293 B | 840.2 ms | 127.7 s | 17.2 ms |
+| 2,048 | DONE, verified | 8,589,934,592 | 3,581 B | 3,512.1 ms | 1,266.5 s | 116.3 ms |
 
 The reading of these numbers — which recompute is exact, where the verifier's time goes,
 why a Freivalds round is the honest competitor when the verifier holds the data, and why

@@ -1,7 +1,7 @@
 {
  "experiment": "hsma_p22_resource_exhaustion",
- "timestamp_utc": "2027-01-01T13:29:05Z",
- "software_commit": "e2181ea55179",
+ "timestamp_utc": "2027-01-02T08:30:11Z",
+ "software_commit": "66a2339eb2cc",
  "milestone": "P22 PHASE 6: adversarial inputs against a live node \u2014 oversized dimensions, malformed JSON, an invalid-proof flood, queue saturation, journal growth \u2014 with RSS measured",
  "results": {
   "R1": {
@@ -39,18 +39,17 @@
     "429": 60
    },
    "seconds": 60.2,
-   "rss_kb_before": 50348,
-   "rss_after": 50348,
+   "rss_kb_before": 66260,
+   "rss_after": 66260,
    "rss_growth_mb": 0.0
   },
   "R4": {
    "http_mix": {
-    "400": 9,
-    "429": 29,
-    "0": 1
+    "400": 8,
+    "429": 32
    },
    "queue_cap": 8,
-   "rss_kb": 50348
+   "rss_kb": 66260
   },
   "R5": {
    "note": "the claim band is 64 < n <= 256 (CLAIM_N_MAX); n=257 -> 400 at admission (R1 shows it)",
@@ -64,9 +63,9 @@
    "poisoned": false
   },
   "summary": {
-   "rss_growth_mb_over_the_run": 30.4,
-   "rss_base_kb": 19248,
-   "rss_final_kb": 50348
+   "rss_growth_mb_over_the_run": 46.2,
+   "rss_base_kb": 19000,
+   "rss_final_kb": 66260
   }
  },
  "aborted": null,
@@ -76,27 +75,27 @@
    "lo"
   ]
  },
- "duration_s": 69.0,
+ "duration_s": 69.8,
  "provenance": {
   "law": "CA-R404 (P14): every receipt binds the exact source that produced it",
-  "git_commit": "e2181ea55179",
-  "git_commit_full": "e2181ea55179e379f10eb7e5943ef9a420579943",
+  "git_commit": "66a2339eb2cc",
+  "git_commit_full": "66a2339eb2ccb6ea380eaf44dc85ad268211a5e8",
   "git_dirty": false,
   "git_dirty_files": [],
   "git_dirty_allowed": false,
   "build_type": "Release",
   "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
   "node_binary": "/home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node",
-  "node_binary_sha256": "58b4996f21dbd89a847cf17b1d51891bcf241bbc3568ef93e566df6194ac3ab6",
+  "node_binary_sha256": "5868724dc6cd0e76fa6a0e89407e3c55a780ac5c0bb9cbc25f4fafc1f55ad79e",
   "node_cmd": "A: cd /tmp/hsma_isolated/node_A && exec taskset -c 0 /home/z/projects/draft-0110051d-88c3-4b31-9c20-8d643a565527/hsma-core/build/epoch_node 32233 --demand-policy strict --shape-law exact --registry-law journal --registry-journal settled.jnl --decree-law content --queue-cap 8 --registry-snapshot-records 20 --verify-mode external-proof",
-  "experiment_cmd": "examples/pouw_experiment/resource_attack.py --node-bin build/epoch_node --worker-bin build/claim_worker --repo . --receipt /tmp/p24_receipts/receipt_resource_exhaustion.json --scratch /tmp/p23_ev/res",
+  "experiment_cmd": "examples/pouw_experiment/resource_attack.py --node-bin build/epoch_node --worker-bin build/claim_worker --repo . --receipt /tmp/p23_receipts/receipt_resource_exhaustion.json --scratch /tmp/p23_ev/res",
   "host": {
    "arch": "x86_64",
    "cpus": 2,
    "kernel": "5.10.134-013.16.2.kangaroo.al8.x86_64",
    "python": "3.12.16"
   },
-  "generated_at_utc": "2027-01-01T13:29:05Z"
+  "generated_at_utc": "2027-01-02T08:30:11Z"
  },
  "honest_scope": "ONE node, ONE kernel, 60-proof flood and 40 concurrent submits (minutes, not hours). Sustained fuzzing with ASan/UBSan and coverage is the libFuzzer harness (tools/fuzz_proofserde), not this script. A 17 MB body is the only oversize body tested."
 }
