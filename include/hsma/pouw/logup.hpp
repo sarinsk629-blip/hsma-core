@@ -82,8 +82,9 @@ inline bool balanced(const LogUpBatch& b, std::uint64_t table_sum) {
 }
 
 // ---- Phase 6.15: the reciprocal primitive (integer-domain, q14 out) ----
-// rcp_q14[y] = round(2^14 / y) for y in [1, 1024]. The softmax/LayerNorm
-// denominator (a q7 sum) indexes this directly; consumer: (num_q7 * rcp) >> 14.
+// rcp_q14[y] = round(2^14 / y) for y in [1, 1024].
+// Softmax divides two q7 values and shifts the product by 7 for a q7 ratio.
+// LayerNorm divides by an integer count and shifts by 14 to retain the input scale.
 inline constexpr unsigned RCP_MAX = 1024;
 inline std::vector<int> build_rcp_table() {
     std::vector<int> t(RCP_MAX + 1, 0);

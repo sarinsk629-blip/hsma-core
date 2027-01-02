@@ -25,7 +25,7 @@
 //     (every row sums to <= 128·seq). The node's mint rung (n=8) fits
 //     exactly. Larger seq = scale work, registered (P1-13 class), not
 //     claimed here.
-//   * P_i = (E_i · rcp[D]) >> 14 — q7 out, row sums ~ 128 (q7 of 1.0)
+//   * P_i = (E_i * rcp[D]) >> 7 gives q7 output. Row sums are near 128 (q7 of 1.0)
 //     with bounded quantization drift (test_step59 pins it vs the oracle).
 //
 // THE EXTENDED BATCH TYPE (the 6.14 roadmap item): SoftmaxBatch — ONE

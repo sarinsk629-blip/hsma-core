@@ -14,24 +14,25 @@ and entire epochs compress into a 5,488-byte recursive proof —
 ## ✅ THE VERIFICATION GATE
 
 [![CI Gate](https://img.shields.io/github/actions/workflow/status/sarinsk629-blip/hsma-core/gate.yml?style=for-the-badge&label=CI%20GATE&logo=githubactions&logoColor=white)](https://github.com/sarinsk629-blip/hsma-core/actions/workflows/gate.yml)
-[![Gate](https://img.shields.io/badge/GATE-88%2F88%20PASSING-brightgreen?style=for-the-badge)](https://github.com/sarinsk629-blip/hsma-core/actions/workflows/gate.yml)
 
-*Every push runs the full gate: a clean-first build, the canonical-at-rest and ALL-OK
-diagnostics, and the complete 88-test conformance suite. Green means it ran on this exact commit.*
+The [CI workflow](.github/workflows/gate.yml) runs on pushes and pull requests.
+Check the result for the revision under review. [Step 40](conformance/test_step40_gpu_cross.cpp)
+returns success when no CUDA device is available. GPU parity requires a device run.
 
 <br>
 
-[![Decisions](https://img.shields.io/badge/decisions-199-blue?style=for-the-badge)](docs/DECISIONS.md)
-[![Defects Owned](https://img.shields.io/badge/defects_owned-159-red?style=for-the-badge)](docs/DECISIONS.md)
-[![Laws](https://img.shields.io/badge/laws-258-orange?style=for-the-badge)](docs/DECISIONS.md)
-[![Headers](https://img.shields.io/badge/headers-72-blueviolet?style=for-the-badge)]
 [![π_E](https://img.shields.io/badge/π_E-5,488B_tau_free_measured-brightgreen?style=for-the-badge)]
 [![License](https://img.shields.io/badge/node-AGPL_v3-blue?style=for-the-badge)](LICENSE)
 [![License](https://img.shields.io/badge/library-MIT-green?style=for-the-badge)](LICENSES/MIT.txt)
 
-**Built by one person. 159 defects owned. Zero hiding.**
-
-> **NUMERICAL QUALIFICATION — read this before any accuracy or economics number.** Every nonlinear hop below is an EXACT INTEGER LAW (float-free, DEC-090). Its output equals the float reference to within **≤ 1 LSB** (LayerNorm/RMSNorm: 1/2^15 of unit scale; GELU: ≤ 0.75 LSB; softmax: the 2^15-scaled rounding) **ONLY inside its certified domain** — row/column inputs |s| < 2^32 for the norms, |s| < 2^28 for the GELU, integer logits with the table ending 64 nats below the maximum for the attention softmax. Outside the domain an op emits its NAMED DEGENERATE marker (an all-zero row/column), never an approximation; a client must assert the domain before consuming a derivation. The attention law's resolution is ONE NAT by construction. The models are quantization-aware-trained under these exact laws (CA-R415), so a verified result is the exact integer forward pass of the trained model — and every accuracy figure on this page is LOCAL CONTEXT (a small digits model), not a benchmark of any commercial model.
+> **Numerical scope.** The float-free chain operations in [usefulchain.hpp](include/hsma/usefulchain.hpp)
+> have operation-specific domains (DEC-090). For the norms, inputs satisfy |s| < 2^32.
+> For tanh-GELU, |s| < 2^28. Within these bounds the norm error is at most one unit
+> of 2^-15 and the GELU error is at most 0.75 least significant bits. Check the domain
+> before consuming a result. The integer-logit attention table has one-nat spacing and
+> ends 64 nats below the maximum. The [q7 producer](include/hsma/pouw/softmax.hpp)
+> has a separate fixed-point contract. Accuracy figures concern local digits experiments
+> with models trained under the integer laws (CA-R415).
 
 <br>
 
@@ -56,8 +57,9 @@ diagnostics, and the complete 88-test conformance suite. Green means it ran on t
 
 ## ⚡ Verify It Yourself
 
-No external dependencies. No libraries. No trust required. Every constant is mechanically
-derived; every defect is owned. One command, one gate:
+Use Linux with Git, Bash, a C++20 compiler (GCC or Clang), CMake 3.24+, Ninja,
+Python 3 and `nproc`. CUDA is optional. The gate regenerates headers and runs a
+clean build, so use a disposable checkout.
 
 ```bash
 git clone https://github.com/sarinsk629-blip/hsma-core.git
@@ -65,11 +67,8 @@ cd hsma-core
 ./scripts/gate.sh
 ```
 
-```
-→ golden headers generated (determinism-proven: two-run byte-identical)
-→ clean-first parallel build · diag5 canonical-at-rest · diag6 ALL-OK
-→ 83-test conformance suite (parallel, per-test timeout nets) — GATE GREEN
-```
+After the run, `ctest --test-dir build -N` lists the registered tests. Check
+`build/.gate_ctest.log` for results and `build/gate_receipt.txt` for the successful run summary.
 
 > If the gate runs GREEN on your machine, star the repo — that is how independent research gets seen.
 > **No token. No sale. No premine.** Economics will be designed with contributors, not for them.
@@ -119,25 +118,29 @@ This is deliberately NOT an FP16/FP32 GPU benchmark and must never be read as on
 | **Worker ≠ Verifier** | CA-R405 | an independent worker process computes + proves; the node in `--verify-mode external-proof` runs the FULL v2 chain and **never recomputes** (gemm_ms=0, prove_ms=0 BY DESIGN) |
 | **Parser & resources** | DEF-432 | the transcript dims are DERIVED from the shape (a ~213 B blob once demanded ~687 GB — fixed, fuzz-walled, survived by a live node); 1 MiB blob cap; bounded queue |
 | **Registry bounds** | DEF-430 | commitment follows credit; cap + per-epoch quota + retention — loud refusals, /verifier counters |
-| **Receipt provenance** | CA-R404 | every receipt binds commit + dirty-tree + build + compiler + binary hash + commands |
+| **Receipt provenance** | CA-R404 | Check the provenance block for source and build context. Some historical receipts lack this block. |
 
-**Measured economics, honestly labeled** (CA-R403): gemm recompute / proof generation /
-crypto verification separated per claim — 21.8 / 351.9 / 353.3 ms at 65³, 176.6 / 1365 / 1359 ms
-at 128³; proof structural size 512 B at 7 rounds, wire size ~2.5 KB. The finding stands: at
-CPU-band sizes proof work dominates recompute — the economics engineering (not bigger
-matrices) is the next milestone.
+**CPU experiment (CA-R403).** The [benchmark receipt](examples/pouw_experiment/receipts/receipt_pouw_benchmark_v2.json)
+reports internal medians over three claims per size on a solo node at `e2181ea`.
+The timings exclude queue and fold pacing.
 
-**Every claim above has a live receipt** under `examples/pouw_experiment/receipts/`
-(15 receipts, each CA-R404-bound to the exact source commit that produced it).
+| Square dimension | GEMM recompute | Proof generation | Cryptographic verification |
+|---|---:|---:|---:|
+| 65 | 8.594 ms | 173.659 ms | 173.902 ms |
+| 128 | 65.375 ms | 672.188 ms | 671.509 ms |
+
+Both sizes used seven rounds and a 512-byte in-memory proof structure. See the
+[large-claim experiment](docs/ECONOMIC_FEASIBILITY.md) for serialized proof sizes
+on the external-proof path.
 
 ---
 
 ## 📜 Versioned Evidence — what a green gate means, per milestone
 
-Every milestone is pinned to its commit and reproducible with one command. Newest first:
+Run the gate at the listed revision for conformance. Separate receipts document the experiments.
 
 <details open>
-<summary><b>Click for the complete milestone evidence table (P5 → P20)</b></summary>
+<summary><b>Click for the complete milestone evidence table (P5 to P24)</b></summary>
 
 | Milestone | Commit | Command | Expected |
 |-----------|--------|---------|----------|
@@ -175,11 +178,10 @@ reviewer's entry point). The fleet rehearsals (three loopback nodes; four nodes 
 network + mount namespaces with real link-down partitions, netem impairment and a process
 restart) measure T3 and the restart window live — they are boundaries, not claims; the
 namespace fleet is still ONE kernel, so the two-PHYSICAL-machine run stays owned.
-Nonlinear hops: softmax and LayerNorm on BOTH axes are node-enforced (DEF-431/433/435),
-the per-sample LayerNorm carries model-bound gamma/beta, and a trained two-layer model runs
-as a node-enforced chain whose final logits equal an independent integer oracle;
-GELU/RMSNorm/rotary stay client-pinned — each future op must state its integer law AND its
-axis first (the Q7 rule + CA-R409). External-proof settlement rests on the sum-check
+The [chain implementation](include/hsma/usefulchain.hpp) supports quantized softmax,
+LayerNorm and model-bound affine normalization. [Step 82](conformance/test_step82_transformer_ops.cpp)
+covers tanh-GELU, affine RMSNorm and rotary embedding (DEF-438).
+Each new operation needs its integer law and axis (CA-R409). External-proof settlement rests on the sum-check
 soundness bound (≤ 2(n−1)/p — threat-model residual 7b). Registration is honestly Sybil-open
 until the P1.5 identity/bond step; authenticated external demand (P3) is design space.
 The proof-economics finding stands. The fleet-scale adversarial soak, GAP-09's human audit,
@@ -297,18 +299,19 @@ The exact wire law (tau-free, DEF-404): **π_E = 256·nv + 624 bytes**.
 
 <div align="center">
 
-| 📊 | 🐛 | ⚖️ |
-|:---:|:---:|:---:|
-| **195** | **155** | **253** |
+| Register headings | Distinct DEF numbers | Distinct CA-R numbers |
+|---:|---:|---:|
+| 210 | 176 | 354 |
 
-<sub>Counted from this tree, reproducibly: entries = `grep -c "^## DEF-" docs/DECISIONS.md` + `grep -c "^## DEC-" docs/DECISIONS.md`; owned defects = distinct `DEF-nnn` ids in the register; laws = distinct `CA-Rnnn` ids across `docs/`, `include/`, `conformance/` and `tools/`.</sub>
-| Register Entries | Defects Owned | Laws |
+At `5d51b57`, count headings matching `^## (DEC|DEF)-` and unique `DEF-[0-9]+` matches in
+`docs/DECISIONS.md`. Count unique `CA-R[0-9]+` matches across `docs/`, `include/`,
+`conformance/` and `tools/`. These counts describe the inventory.
 
 </div>
 
 - **An append-only decision ledger** — every supersession chain traceable, zero silent regressions
 - **A bilingual golden-oracle system** — Python computes the truth, C++ reproduces it bit-for-bit, the goldens arbitrate
-- **An adversarial review culture** — 144 owned defects (incl. two independent external audits, each finding fixed in the next milestone), every one with a named fix and a generalizable law
+- The decision ledger records reviews and fixes.
 - **A byte-identical refactor discipline** — structure changes require byte-identical output proof
 - **The pre-emit self-check law** — every golden emitter validates every receipt before writing
 - **The domain law** — fe_mul computes a*b mod p, proven by three independent probes
@@ -383,7 +386,7 @@ The external audit's CRITICAL P15 finding, independently confirmed before the fi
 
 | Document | What it is |
 |---|---|
-| [`docs/DECISIONS.md`](docs/DECISIONS.md) | The append-only decision ledger: 195 entries, 155 owned defects, 253 laws |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | The append-only decision ledger and defect history |
 | [`docs/PROTOCOL_REVIEW_PACKET.md`](docs/PROTOCOL_REVIEW_PACKET.md) | The independent crypto/protocol reviewer's entry point (questions Q1–Q14 open) |
 | [`docs/POUW_THREAT_MODEL.md`](docs/POUW_THREAT_MODEL.md) | Attack surfaces, the honest residuals, the fix evidence |
 | [`docs/POUW_COMPARATIVE_ANALYSIS.md`](docs/POUW_COMPARATIVE_ANALYSIS.md) | Bittensor / Golem / Render / zkML positioned honestly — what is shared, what is distinctive, what is NOT novel |
@@ -400,7 +403,7 @@ The external audit's CRITICAL P15 finding, independently confirmed before the fi
 
 ```
 hsma-core/
-├── include/hsma/              # 72 implementation headers
+├── include/hsma/              # 74 implementation headers
 │   ├── fe.hpp / fev.hpp       # Pallas / Vesta base fields
 │   ├── pouw.hpp               # the PoUW verifier (v2 chain + v3 external)
 │   ├── proofserde.hpp         # the external-proof wire law (DEF-432)
@@ -415,16 +418,16 @@ hsma-core/
 │   ├── econ/stake.hpp         # the stake + voice law
 │   └── ...                    # fields, curves, hashing, SMT, mempool, consensus
 ├── generated/                 # the golden headers (tracked, determinism-proven)
-├── conformance/               # the conformance programs (83 ctest-registered)
+├── conformance/               # conformance test sources
 ├── tools/
 │   ├── epoch_node.cpp         # THE unified validator node
 │   ├── claim_worker.cpp       # the independent worker (the CA-R405 split)
 │   └── ...                    # probes, faucets, casts
 ├── scripts/
-│   ├── gate.sh                # THE verification gate (clean-first + diag + 83 tests)
+│   ├── gate.sh                # clean build, diagnostics and CTest
 │   ├── gen/                   # the golden-vector emitters
 │   └── check_no_fp.sh         # the float-free lint (DEC-090)
-├── examples/pouw_experiment/  # the inference experiments + receipts/ (15, provenance-bound)
+├── examples/pouw_experiment/  # inference experiments and historical receipts
 ├── docs/                      # whitepaper, decisions, threat model, review packet
 ├── third_party/               # reference crates (ark, py_ecc, pairing)
 └── .github/workflows/         # the CI gate
@@ -468,7 +471,7 @@ HSMA name and logo are not covered by either licence.
 
 **Built by one person. The Satoshi path: build → publish → verify → wait.**
 
-*195 register entries. 155 defects owned. 253 laws. π_E exists — 5,488 B, measured.*
+*Measured recursive proof size: 5,488 bytes.*
 
 # ***Zero hiding.***
 
