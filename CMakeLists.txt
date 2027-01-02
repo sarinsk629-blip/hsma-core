@@ -20,7 +20,10 @@ target_compile_options(hsma_params INTERFACE -Wall -Wextra -Wpedantic -Wno-pedan
 # DEF-380 prevention, GLOBAL: shift-count-overflow is the precedence-bug
 # tripwire (x >> 14 + EPS parsed as x >> (14+EPS)) — every target gets it as
 # a hard error, not just hsma_params consumers.
-add_compile_options(-Werror=shift-count-overflow)
+# NVCC needs the host flag forwarded and its own shift-count diagnostic (63).
+add_compile_options(
+    "$<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:-Xcompiler=-Werror=shift-count-overflow;--diag-error=63>"
+    "$<$<NOT:$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>>:-Werror=shift-count-overflow>")
 
 # ---- DEC-090 lint is part of EVERY build ----------------------------------
 find_program(BASH_PROG bash REQUIRED)
@@ -49,7 +52,6 @@ include(CheckLanguage)
 check_language(CUDA)
 if(CMAKE_CUDA_COMPILER)
   enable_language(CUDA)
-  add_compile_definitions(HSMA_CUDA=1)
   message(STATUS "[gpu] CUDA toolchain found - GPU GEMM backend enabled")
 else()
   message(STATUS "[gpu] no CUDA toolchain - CPU GEMM backend (reference)")
@@ -606,10 +608,12 @@ target_include_directories(shardprobe PRIVATE include generated)
 if(CMAKE_CUDA_COMPILER AND EXISTS "${CMAKE_SOURCE_DIR}/gpu/gemm_pallas.cu")
   if(TARGET epoch_node)
     target_sources(epoch_node PRIVATE gpu/gemm_pallas.cu)
+    target_compile_definitions(epoch_node PRIVATE HSMA_CUDA=1)
     set_target_properties(epoch_node PROPERTIES CUDA_ARCHITECTURES "75;86;89;120" CUDA_STANDARD 17)
   endif()
   if(TARGET test_step40)
     target_sources(test_step40 PRIVATE gpu/gemm_pallas.cu)
+    target_compile_definitions(test_step40 PRIVATE HSMA_CUDA=1)
     set_target_properties(test_step40 PROPERTIES CUDA_ARCHITECTURES "75;86;89;120" CUDA_STANDARD 17)
   endif()
   message(STATUS "[gpu] kernel attached: epoch_node + test_step40")
