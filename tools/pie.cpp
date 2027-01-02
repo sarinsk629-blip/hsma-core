@@ -100,7 +100,7 @@ int main() {
     unsigned stage = 99;
     unsigned nv_log = 0;
     {   unsigned tmp = npad; while (tmp > 1) { tmp >>= 1; ++nv_log; } }
-    bool ok = whir::wrap_verify(P, nv_log, &stage);
+    bool ok = whir::wrap_verify(P, nv_log, pcs::commit(evals), &stage);
     std::printf("[verify] ACCEPT: %s (stage=%u)\n", ok ? "YES" : "NO", stage);
     
     // ---- PHASE 4: the size receipt ----

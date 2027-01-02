@@ -428,7 +428,7 @@ int main() {
         unsigned nv = 0;
         { unsigned tmp = npad; while (tmp > 1) { tmp >>= 1; ++nv; } }
         unsigned stage = 99;
-        const bool ok = whir::wrap_verify(P, nv, &stage);
+        const bool ok = whir::wrap_verify(P, nv, pcs::commit(evals), &stage);
         CHECK(ok, "S7 pi_E wrap-verifies without the witness");
         // the receiver's v2 binding law: recommit(z', rho') == W' - honest passes
         std::uint8_t wb[32];

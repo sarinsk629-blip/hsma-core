@@ -90,10 +90,10 @@ int main() {
         for (unsigned i = 0; i < evals.size(); ++i) evals[i] = fp::fe_from_u64(i * 19 + 5);
         const whir::Proof honest = whir::wrap_open(evals);
         unsigned st = 99;
-        CHECK(whir::wrap_verify(honest, nv, &st) && st == 0, "honest WHIR proof verifies");
+        CHECK(whir::wrap_verify(honest, nv, pcs::commit(evals), &st) && st == 0, "honest WHIR proof verifies");
         const auto wire = whir::wire_encode(honest);
         whir::Proof decoded{};
-        CHECK(whir::wire_decode(wire.data(), wire.size(), decoded) && whir::wrap_verify(decoded, nv, &st) && st == 0,
+        CHECK(whir::wire_decode(wire.data(), wire.size(), decoded) && whir::wrap_verify(decoded, nv, pcs::commit(evals), &st) && st == 0,
               "honest WHIR wire round-trip verifies");
 
         // Zero-witness T2 forgery with arbitrary forged OOD claims
@@ -125,7 +125,7 @@ int main() {
         forged.T2.claims.assign(nv + 1, fp::fe_zero());
         forged.T2.evals.assign(nv, {fp::fe_zero(), fp::fe_zero(), fp::fe_zero()});
         forged.T2.fa = fp::fe_zero(); forged.T2.fb = fbv;
-        CHECK(!whir::wrap_verify(forged, nv, &st), "WHIR wrap_verify rejects zero-witness OOD forgery");
+        CHECK(!whir::wrap_verify(forged, nv, pcs::commit(evals), &st), "WHIR wrap_verify rejects zero-witness OOD forgery");
 
         // Scaled-witness T2 forgery (g = 2*f vs honest ood of f: T2 is internally valid d=2 opening, but T2.claims[0] != sum w_j*ood_j)
         {
@@ -145,7 +145,7 @@ int main() {
             corpus.insert(corpus.end(), Wbar.begin(), Wbar.end());
             scaled.C2 = pcs::commit(corpus);
             scaled.T2 = pcs::open_2(evals2, Wbar);
-            CHECK(!whir::wrap_verify(scaled, nv, &st), "WHIR wrap_verify rejects T2 whose initial claim disagrees with sum w_j * ood_j");
+            CHECK(!whir::wrap_verify(scaled, nv, pcs::commit(evals), &st), "WHIR wrap_verify rejects T2 whose initial claim disagrees with sum w_j * ood_j");
         }
 
         // Degree-confusion forgery (T2.d = 1 or T1.d = 2)
@@ -167,11 +167,11 @@ int main() {
             }
             deg.T2 = deg.T1; // d = 1
             deg.T2.fb = fbvd;
-            CHECK(!whir::wrap_verify(deg, nv, &st), "WHIR wrap_verify rejects T2 with degree d=1");
+            CHECK(!whir::wrap_verify(deg, nv, pcs::commit(evals), &st), "WHIR wrap_verify rejects T2 with degree d=1");
 
             whir::Proof deg1 = honest;
             deg1.T1.d = 2;
-            CHECK(!whir::wrap_verify(deg1, nv, &st), "WHIR wrap_verify rejects T1 with degree d=2");
+            CHECK(!whir::wrap_verify(deg1, nv, pcs::commit(evals), &st), "WHIR wrap_verify rejects T1 with degree d=2");
         }
 
         // 168-byte wire allocation bomb (nv = 0xFFFFFFFFu wraps nv+1 -> 0 in 32-bit unsigned)

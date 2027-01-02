@@ -527,6 +527,12 @@ add_executable(test_step91 conformance/test_step91_external_review_attacks.cpp)
 target_include_directories(test_step91 PRIVATE include generated)
 target_link_libraries(test_step91 PRIVATE pthread)
 add_test(NAME step91_conformance COMMAND test_step91)
+
+# P26 (DEF-484/485): the epoch proof's statement binding; the genesis committee's scope
+add_executable(test_step92 conformance/test_step92_epoch_binding.cpp)
+target_include_directories(test_step92 PRIVATE include generated)
+target_link_libraries(test_step92 PRIVATE pthread)
+add_test(NAME step92_conformance COMMAND test_step92)
 set_tests_properties(step90_conformance PROPERTIES TIMEOUT 180)
 
 # ---- P23 (DEF-463): the verifier cost model at scale (no proving)

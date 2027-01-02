@@ -276,7 +276,7 @@ int main() {
     const double wrap_ms = std::chrono::duration<double, std::milli>(t1w - t0w).count();
     unsigned stage = 99;
     const auto t0v = std::chrono::steady_clock::now();
-    const bool ok = whir::wrap_verify(P, nv, &stage);
+    const bool ok = whir::wrap_verify(P, nv, pcs::commit(evals), &stage);
     const auto t1v = std::chrono::steady_clock::now();
     const double verify_ms = std::chrono::duration<double, std::milli>(t1v - t0v).count();
     chk(ok && stage == 0, "production π_E wrap_verify ACCEPT (stage 0)");
@@ -290,7 +290,7 @@ int main() {
     whir::Proof Q{};
     chk(whir::wire_decode(wire.data(), wire.size(), Q), "wire_decode ACCEPT");
     unsigned stage2 = 99;
-    chk(whir::wrap_verify(Q, nv, &stage2) && stage2 == 0,
+    chk(whir::wrap_verify(Q, nv, pcs::commit(evals), &stage2) && stage2 == 0,
         "the DECODED proof verifies identically (tau recomputed from C)");
     chk(Q.C.l == P.C.l && Q.ood_commit.l == P.ood_commit.l && Q.T2.fb.l == P.T2.fb.l,
         "decoded fields bit-identical to the encoded proof");
@@ -311,7 +311,7 @@ int main() {
         bool tampered_ok = false;
         if (whir::wire_decode(wb.data(), wb.size(), Wt)) {
             unsigned sw = 99;
-            tampered_ok = whir::wrap_verify(Wt, nv, &sw);
+            tampered_ok = whir::wrap_verify(Wt, nv, pcs::commit(evals), &sw);
         }
         chk(!tampered_ok, "negative: a tampered wire fails decode or verify");
     }

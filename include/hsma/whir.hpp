@@ -258,10 +258,21 @@ inline Proof wrap_open(const std::vector<fp::fe>& evals) noexcept {
     return P;
 }
 
-// verifier: no witness. stage ids: 1 T1-chain (d==1), 2 v==fa, 3 ood_commit,
-// 4 T2-chain (d==2 & claims[0]==sum_j w_j*ood_j), 5 the independent fb identity.
-inline bool wrap_verify(const Proof& P, unsigned nv, unsigned* stage) noexcept {
+// verifier: no witness. stage ids: 6 STATEMENT (P.C != the caller's expected
+// commitment), 1 T1-chain (d==1), 2 v==fa, 3 ood_commit, 4 T2-chain
+// (d==2 & claims[0]==sum_j w_j*ood_j), 5 the independent fb identity.
+//
+// DEF-484 (external review, 2027-01-02): the proof used to carry its OWN
+// statement commitment C and the verifier never compared it to anything from
+// the ledger - wrap_open over ANY evals produced a proof that verified ("a
+// forged pi_E", the review's first finding: its model accepted 400/400).
+// The statement is an INPUT of the verifier: expected_C is the commitment of
+// the evals the CALLER derived from its own ledger, and a proof over any
+// other statement dies before any other check.
+inline bool wrap_verify(const Proof& P, unsigned nv, const fp::fe& expected_C,
+                        unsigned* stage) noexcept {
     *stage = 0;
+    if (!sc::feq(P.C, expected_C))                    { *stage = 6; return false; }
     if (P.T1.d != 1u || pcs::verify(P.T1, P.C) != nv) { *stage = 1; return false; }
     if (!sc::feq(P.v, P.T1.fa))                       { *stage = 2; return false; }
     {

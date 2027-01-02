@@ -5,7 +5,9 @@
 ### *Not a blockchain. Not a DAG. A new category of distributed ledger.*
 
 **A verified Distributed AI computation protocol where consensus weight derives from verified AI inference,
-the mempool is cryptographically unreadable before ordering,
+the mempool is threshold-encrypted before ordering (its genesis committee
+key is beacon-derived and public — DEF-486; confidentiality arrives with a
+private deal or live DKG rotation),
 and entire epochs compress into a 5,488-byte recursive proof —
 1.9 KB at testnet scale, logarithmic in state width, 2.2 ms to verify.**
 
@@ -14,7 +16,7 @@ and entire epochs compress into a 5,488-byte recursive proof —
 ## ✅ THE VERIFICATION GATE
 
 [![CI Gate](https://img.shields.io/github/actions/workflow/status/sarinsk629-blip/hsma-core/gate.yml?style=for-the-badge&label=CI%20GATE&logo=githubactions&logoColor=white)](https://github.com/sarinsk629-blip/hsma-core/actions/workflows/gate.yml)
-[![Gate](https://img.shields.io/badge/GATE-88%2F88%20PASSING-brightgreen?style=for-the-badge)](https://github.com/sarinsk629-blip/hsma-core/actions/workflows/gate.yml)
+[![Gate](https://img.shields.io/badge/GATE-89%2F89%20PASSING-brightgreen?style=for-the-badge)](https://github.com/sarinsk629-blip/hsma-core/actions/workflows/gate.yml)
 
 *Every push runs the full gate: a clean-first build, the canonical-at-rest and ALL-OK
 diagnostics, and the complete 88-test conformance suite. Green means it ran on this exact commit.*
@@ -82,7 +84,7 @@ cd hsma-core
 |---|---|---|
 | 🔬 | **Verifiable AI Inference (PoUW)** | Consensus weight derives from **verified AI computation** — matrix work checked by a sum-check and by a direct product test, not wasted energy or capital |
 | 🗳️ | **Metastable Sub-Sampled Consensus** | Weight-proportional sampling with **structural quorum impossibility** (ε = 0, not improbable) |
-| 🔒 | **Zero-MEV Encrypted Mempool** | Nobody can front-run what **nobody can read** — ordering committed before decryption exists |
+| 🔒 | **Threshold-Encrypted Mempool** | Ordering commits before decryption exists — and the genesis committee key is beacon-derived and **public**, so pre-decryption confidentiality arrives with a private deal or live DKG (DEF-486) |
 | 📐 | **Holographic State Folding** | Entire epochs fold into a **41-byte O(1) accumulator** and a 5,488-byte τ-free π_E that verifies in 2.2 ms |
 
 ---
@@ -143,7 +145,8 @@ Every milestone is pinned to its commit and reproducible with one command. Newes
 
 | Milestone | Commit | Command | Expected |
 |-----------|--------|---------|----------|
-| **P25** | THIS release | `./scripts/gate.sh` | **THE EXTERNAL REVIEW OF THE PROOF PATH, FIXED (DEF-478 to DEF-483):** an outside review showed that a wrong output settled for full credit on an external-proof node (the challenge `gamma` ignored the output commitment), that a zero-round transcript verified a rank-1 stand-in, that the Pedersen bases had public discrete logs, that one sharded block in sixteen passed and that a model commitment opened to any digest. All five attacks are reproduced on `5d51b57` and rejected now; `test_step91` keeps them; both challenges derive from all three commitments; the verifier gained a transcript-shape gate and a direct Freivalds check; the bases are hash-to-curve points; the model commitment is SHA-256. Open: a human cryptographer's review of the soundness statement. |
+| **P26** | THIS release | `./scripts/gate.sh` | **THE EPOCH PROOF'S STATEMENT BINDING + THE MEMPOOL'S HONEST SCOPE (DEF-484/485):** the outside review showed that the epoch proof never named the ledger it was about — `wrap_verify` accepted any self-consistent proof (its model: 400 of 400 forged proofs; now 0 of 400, `test_step92`), the statement is an input of the verifier (CA-R448), and a received header's binding tail must equal THIS node's own ledger. The mempool's genesis committee key is beacon-derived and public (DEF-486): the boot line says so, and the README no longer claims pre-decryption confidentiality before a private deal or live DKG. |
+| **P25** | `66a2339` | `git checkout 66a2339 && ./scripts/gate.sh` | **THE EXTERNAL REVIEW OF THE PROOF PATH, FIXED (DEF-478 to DEF-483):** an outside review showed that a wrong output settled for full credit on an external-proof node (the challenge `gamma` ignored the output commitment), that a zero-round transcript verified a rank-1 stand-in, that the Pedersen bases had public discrete logs, that one sharded block in sixteen passed and that a model commitment opened to any digest. All five attacks are reproduced on `5d51b57` and rejected now; `test_step91` keeps them; both challenges derive from all three commitments; the verifier gained a transcript-shape gate and a direct Freivalds check; the bases are hash-to-curve points; the model commitment is SHA-256. Open: a human cryptographer's review of the soundness statement. |
 | **P24** | `e2181ea` | `git checkout e2181ea && ./scripts/gate.sh` | **THE RED GATES, FOUND AND FIXED (DEF-477):** since P23 the gate failed whenever a run landed on an Intel Xeon 6975P-C host — `test_step67`'s fold took 2,311 ms per fold instead of 107 ms. The cause was P23's own hardware SHA-256 path: it was chosen whenever the CPU advertised the SHA extensions, and on those Intel hosts the instructions run at 9–11 MB/s — 30× SLOWER than the portable code — while on the AMD hosts they reach ~1,250 MB/s. The fold hashes ~23 MB per fold; at 9 MB/s that is the whole slow mode. The transform is now chosen by MEASUREMENT on the running machine (both compute the same function; `test_step88` proves it), the test records its host and raw operation rates (DEF-476), and the fold no longer re-faults 40 MB of memory on every fold (DEF-475: 4.8 million page faults per epoch removed, fold 73 → 63 s) — a real inefficiency found on the way, though not the cause. **SOUNDNESS, PARSER COMPLETENESS, SECURE FREIVALDS & HONEST P23 BASELINES (`test_step90`, DEF-467..471):** (1) WHIR `wrap_verify` pins `T1.d = 1`, `T2.d = 2`, and the bilinear batch claim `T2.claims[0] = ∑ w_j · ood_j` (closing zero-witness and degree-confusion OOD forgeries with zero golden-vector change) and bounds `wire_decode` before `resize()` (closing a 168-B `nv = 0xFFFFFFFF` OOM bomb); (2) `sc::verify` / `pcs::verify` close the `nv = 0` (`inner = 1`) rejection-sentinel collision with `ACCEPT` and enforce vector arities, while `proofserde::parse_gemm_proof_v2` restores completeness and Python parity for `inner ∈ {1, 2}`; (3) float-free commitment-bound Fiat-Shamir and OS-CSPRNG field Freivalds (`pouw::verify_freivalds_fs`, `verify_freivalds_csprng`) replace predictable fixed vectors in `tools/economics_scale.cpp`; (4) `explorer.hpp` quotes `batch_files` 400 JSON errors, enforces `lstat`/`O_NOFOLLOW` regular-file + pre-allocation byte caps and RFC-8259 whitespace parity on `*_file`, and `verifier::verify_pool` counts duplicate claims across the full raised `--claim-n-max` band; (5) `recompute_baselines.py` samples full-width 255-bit `[0, p)` elements (all 15 limbs non-zero, carries > 493 bits, and `mod p` reduction timed inside `exact_limb_total_ms`), `large_claim_experiment.py` separates `--input-width full255` from exact IEEE-754 bounded-integer modes (`u16`, `quant_int8`), and `Dockerfile` builds cleanly on `ubuntu:24.04` (CMake 3.28 + `curl` healthcheck). **88/88 ctest** |
 | **P23** | `e4daffd` | `./scripts/gate.sh` | **AN ECONOMIC-FEASIBILITY MILESTONE: THE 256×256 CEILING IS LIFTED AND THE "VERIFICATION COSTS MORE THAN RECOMPUTE" CLAIM IS CORRECTED.** WHY 256: four stacked limits, none mathematical — the work API refused n > 256, the CPU-fold band stopped at 256, a 16 MiB JSON ingest capped hex at n ≈ 360 — and the proof parser's hostile-transcript bound (24 variables) had been read as a protocol limit although it never bound the target (DEF-464). LIFTED, OPT-IN, DEFAULTS UNCHANGED: `--claim-n-max` (to 16,384), `--ingest-cap-mb`, and FILE DELIVERY (DEF-465: `a_file`/`b_file`/`c_file`/`proof_file`, `weights_file`, `batch_files` — plain names inside one directory; the 10,000 target is 3.2 GB per matrix and can never ride JSON); hex and file registration return the SAME content ids; every refusal is a fail-closed 400. **THE FIRST CLAIMS ABOVE THE CEILING, END TO END:** n = 256 / 512 / 1,024 / 2,048 all verified by a node that never recomputes — 8,589,934,592 MACs credited at 2,048 (512× the old ceiling), proof wire 3.6 KB, node verification 20.2 / 79.4 / 378.1 / 1,604.6 ms. BIT-IDENTICAL VERIFIER WORK, HALVED (DEF-463/466, `test_step88`): the row-sum claim fold (n² instead of 2n² field multiplies) and a runtime-dispatched hardware SHA-256 block transform (953 vs 262 MB/s) — proven equal to the former formulas on every padding class and on the P20 golden vectors. **THE CORRECTED ECONOMICS (`docs/ECONOMIC_FEASIBILITY.md`):** the old "9–43× slower than recompute" compared the verifier with a float64 BLAS GEMM, which does not compute the claim (a product over a 253-bit field; an exact recompute on the same BLAS costs 254× more, verified against big integers). Against every EXACT recompute the verifier is 15–634× cheaper at n = 1,024–2,048 (261× vs the reference worker at 1,024: 0.38 s vs 99 s) and a modelled 93–3,200× at 10,000. Stated against the review: GPU verification moves throughput, not the crossover; batching (a model-commitment cache) saves a measured 14%; smaller fields are a new law; **the real path is a succinct multilinear commitment (the deferred DEC-063/071 `pcs::` seam)** — because a verifier that holds the data can check the same claim exactly with one Freivalds round at a quarter of the sum-check's cost (measured), so the sum-check's economic case exists only where the verifier does NOT hold the data. **87/87 ctest**; still ONE kernel; the 10,000 claim is modelled from n = 4,096 (the reference field GEMM would take ~33 h on this host); no GPU was measured |
 | **P22** | `bb29b83` | `git checkout bb29b83 && ./scripts/gate.sh` | **AN ADVERSARIAL CAMPAIGN, RUN ON THE P21 TREE FIRST: what broke, what was fixed, what is only detected.** BROKE AND FIXED: the P21 Python verifier ACCEPTED a coordinated forged output (an honest sum-check for A·B with the output claim of a false C′) under both laws — the C++ refused it; one missing check, now a permanent coordinated-attack regression (DEF-457). content-v2 had NEVER carried a decree between two nodes (the sender signed the 43-B legacy form; a 205-B wire; every receiver refused) and its chain-tip rule refused both decrees after a simultaneous settlement — both fixed, measured (DEF-462). BROKE, NOW DETECTED, NOT REVERTED: two partitioned nodes both credit the same computation and both credits survive reconnect and a SIGKILL+restart; the conflict was INVISIBLE because both nodes build byte-identical decrees for work_id 1 (DEF-454/459: conflicts 0/0 → 1/1). PROPOSED, OPT-IN, REVIEW-GATED: `--settle-law elected` makes the right to settle a pure function of the content and the committee — under a real partition both nodes REFUSE, and a four-node barrier fleet credits nobody (DEF-460; the trade is liveness, packet Q23). MEASURED, STATED: 1 of 4 identity manipulations earns a second full credit (the transposed operands); SIGKILL at four boundaries → zero or exactly one credit; every resource vector refused with memory bounded; a replayed signed decree refused 557 times out of 557. CORRECTED: the wrong-output soundness bound is 510/p at 256², not 16/p (DEF-458; the 128-bit claim is unchanged) — **85/85 ctest**; still ONE kernel; the credit is not reverted on a detected conflict; member keys remain Sybil-open |
@@ -255,14 +258,20 @@ The exact wire law (tau-free, DEF-404): **π_E = 256·nv + 624 bytes**.
 
 ## 🔒 Security Properties
 
+These are the values the composition arguments derive **from their stated inputs**. Two of those
+inputs are not yet real: the epoch proof's statement binding and cross-node verification (DEF-484,
+fixed at the library and header level in P26) and the committee's private keys (DEF-486 — the
+genesis key is beacon-derived and public). Until those land, the table describes the design's
+target, not an audited property; no human cryptographer has reviewed any of it.
+
 | Property | Value | Mechanism |
 |---|---|---|
 | Adversarial Bound | f < 0.20 | 20% Byzantine weight tolerance |
-| Quorum Forgery | **ε = 0** | Structural impossibility (φ_floor > f/α) |
-| Committee Collusion | **Structurally zero** | m_adv ≤ 100 < t = 112 |
+| Quorum Forgery | **ε = 0** | Structural impossibility (φ_floor > f/α) — sampling-level, independent of the proof path |
+| Committee Collusion | **Structurally zero** | m_adv ≤ 100 < t = 112 (with the genesis committee's public-key caveat, DEF-486) |
 | Eclipse Divergence | **ε = 0** | INV-G3 containment |
-| MEV Extraction | **ε = 0** | INV-M2-1: order-before-knowledge |
-| System Soundness | ε_sys ≈ 2⁻¹¹⁰/epoch | The A6 composition theorem |
+| MEV Extraction | **ε = 0** | INV-M2-1: order-before-knowledge — requires the private committee keys (DEF-486) |
+| System Soundness | ε_sys ≈ 2⁻¹¹⁰/epoch | The A6 composition theorem — assumes a bound epoch proof (DEF-484) |
 | Annualized | ≈ 2⁻⁹⁴·³/year | Clears 2⁻⁸⁰ target with 14-bit margin |
 | Slashing | 100% stake burn | For equivocation |
 | Anti-Sybil | Cluster-level caps | With perjury-slashable attestations |
@@ -317,7 +326,7 @@ The exact wire law (tau-free, DEF-404): **π_E = 256·nv + 624 bytes**.
 
 - **An append-only decision ledger** — every supersession chain traceable, zero silent regressions
 - **A bilingual golden-oracle system** — Python computes the truth, C++ reproduces it bit-for-bit, the goldens arbitrate
-- **An adversarial review culture** — 144 owned defects (incl. two independent external audits, each finding fixed in the next milestone), every one with a named fix and a generalizable law
+- **A review culture with a public ledger** — every review (including outside AI reviews) and every owned defect is recorded with a named fix and a generalizable law; the reviews to date are AI reviews, and no human cryptographer has audited the proof path
 - **A byte-identical refactor discipline** — structure changes require byte-identical output proof
 - **The pre-emit self-check law** — every golden emitter validates every receipt before writing
 - **The domain law** — fe_mul computes a*b mod p, proven by three independent probes
@@ -346,7 +355,7 @@ The vote REJECT printf carried a literal backslash-n from an escaping-layer coll
 
 ### DEF-432: The Parser That Could Be Killed By Its Own Input
 
-The external audit's CRITICAL P15 finding, independently confirmed before the fix: the proof parser resized its transcript vectors from the UNTRUSTED `tnv` — a ~213-byte blob declaring `tnv = 2³²−1` demanded **~687 GB** and could OOM-kill the verifier. The transcript rounds are now DERIVED from the shape, the degree pinned, and the blob length an exact pure function of the dims — refused before a single byte is allocated. Pinned in a fuzz wall and survived by a live fleet node.
+The P15 external review's CRITICAL finding (an AI review; no human auditor), independently confirmed before the fix: the proof parser resized its transcript vectors from the UNTRUSTED `tnv` — a ~213-byte blob declaring `tnv = 2³²−1` demanded **~687 GB** and could OOM-kill the verifier. The transcript rounds are now DERIVED from the shape, the degree pinned, and the blob length an exact pure function of the dims — refused before a single byte is allocated. Pinned in a fuzz wall and survived by a live fleet node.
 
 > **CA-R406:** Never let an untrusted length field size an allocation — a verifier that can be killed by its own parser has no soundness argument worth stating.
 

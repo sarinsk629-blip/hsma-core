@@ -101,6 +101,14 @@ static msscvote::AggregateVerify g_agg_verify;   // P3-3b: the batch accumulator
 struct AggBatch { msscvote::AggregateVerify av{}; std::vector<std::uint8_t> pre{}; unsigned count = 0; };
 static std::map<std::array<std::uint8_t, 40>, AggBatch> g_agg_batches;
 static unsigned long long g_agg_receipts = 0;   // lifetime verified-batch count
+// DEF-484: the completed epoch's binding tail, stored when THIS node gossips its
+// own header. A received header's z'/E'/u must equal it for the same epoch: the
+// recommit check alone is satisfiable by any self-consistent forgery, but the
+// tail of a header over a different ledger is not equal to this node's tail.
+static std::vector<fp::fe> g_completed_z, g_completed_E;
+static fp::fe g_completed_u{};
+static unsigned g_completed_epoch = 0;
+static bool g_completed_tail_ok = false;
 static msscloop::NodeState g_mssc;
 static std::map<std::uint64_t, consensus::Digest> g_peer_prefs;
 static unsigned g_self_member = 1;
@@ -799,6 +807,9 @@ static void gossip_epoch_header(const whir::Proof& P) {
     for (const auto& v : accumulator.z) put_fe32(v);
     for (const auto& e : accumulator.E) put_fe32(e);
     put_fe32(accumulator.u);
+    g_completed_z = accumulator.z; g_completed_E = accumulator.E;
+    g_completed_u = accumulator.u; g_completed_epoch = current_epoch;
+    g_completed_tail_ok = true;
     // P8 (DEF-422): the v3 settlement tail - this epoch's useful-work
     // fields ride the header for cross-node recheck (8 + 4 = 12 bytes,
     // payload 916 -> 928). Whether ANY of it credits is decided by the
@@ -1000,7 +1011,7 @@ static bool handle_decree(const std::vector<std::uint8_t>& payload, bool from_wi
         unsigned stage = 99;
         unsigned nv = 0;
         {   unsigned tmp = npad; while (tmp > 1) { tmp >>= 1; ++nv; } }
-        bool ok = whir::wrap_verify(P, nv, &stage);
+        bool ok = whir::wrap_verify(P, nv, pcs::commit(evals), &stage);
         
         std::printf("[pi_E] epoch %u: wrap_verify %s (stage=%u)\n",
             current_epoch, ok ? "ACCEPT" : "REJECT", stage);
@@ -1260,6 +1271,9 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
         std::printf("[dkg] epoch=0 n=%llu t=%llu - %llu/%llu shares Feldman-VERIFIED (beacon-seeded, no trusted dealer)\n",
             (unsigned long long)g_dkg_T.n, (unsigned long long)g_dkg_T.t,
             (unsigned long long)g_dkg_T.n, (unsigned long long)g_dkg_T.n);
+        std::printf("[mempool] CONFIDENTIALITY: the epoch-0 committee key is BEACON-DERIVED and public - "
+            "anyone can derive it and decrypt the mempool until a private deal or a live DKG rotation "
+            "supplies secret keys (P3-2+; DEF-486, DEC-271's honest scope)\n");
         for (std::uint64_t j = 1; j <= g_cfg_n; ++j) {
             threshold::Fr sj = threshold::dkg::share_for(g_test_poly, j);
             threshold::mont::fe6 k{}; threshold::fr_to_fe6(sj, k);
@@ -1475,7 +1489,7 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
     unsigned nv = 0;
     {   unsigned tmp = npad; while (tmp > 1) { tmp >>= 1; ++nv; } }
     unsigned stage = 99;
-    bool ok = whir::wrap_verify(P, nv, &stage);
+    bool ok = whir::wrap_verify(P, nv, pcs::commit(evals), &stage);
     
     std::printf("[pi_E] epoch %u: wrap_verify %s (stage=%u)\n",
         current_epoch, ok ? "ACCEPT" : "REJECT", stage);
@@ -3058,11 +3072,39 @@ if (!hsma::threshold::vss::deal(g_dkg_T, /*epoch=*/0, /*n=*/g_cfg_n, /*t=*/g_cfg
                                     if (!parsok || z16.size() != cflive::NZ_LIVE) {
                                         std::printf("[state] v2 header: z' parse FAILED - dropped\n");
                                         hdr_v2_ok = false;
-                                    } else if (cflive::verify_recommit(z16, rho4, Wp)) {
-                                        std::printf("[state] v2 header: commitment binding AGREES\n");
-                                    } else {
+                                    } else if (!cflive::verify_recommit(z16, rho4, Wp)) {
                                         std::printf("[state] v2 header: commitment binding BAD - dropped\n");
                                         hdr_v2_ok = false;
+                                    } else {
+                                        std::printf("[state] v2 header: commitment binding AGREES\n");
+                                        // DEF-484: the recommit check is satisfiable by any
+                                        // SELF-CONSISTENT forgery (pick z'', compute W''). The
+                                        // binding is this node's OWN ledger: the header's
+                                        // z'/E'/u must equal the tail this node computed for
+                                        // the same epoch. A header over any other ledger dies
+                                        // here, loudly, before anything credits.
+                                        const std::uint32_t hdr_epoch0 = p2p::get_u32(pl + 0);
+                                        if (g_completed_tail_ok && g_completed_epoch == hdr_epoch0) {
+                                            bool tail_same = (z16 == g_completed_z);
+                                            if (tail_same) {
+                                                std::vector<fp::fe> e8;
+                                                for (unsigned i4 = 0; i4 < 8 && tail_same; ++i4) {
+                                                    std::byte b4[32];
+                                                    for (int i5 = 0; i5 < 32; ++i5) b4[i5] = std::byte(pl[628 + 32 * i4 + i5]);
+                                                    const auto r4 = fp::fe_from_le_bytes(b4);
+                                                    if (!r4.ok || r4.value != g_completed_E[i4]) { tail_same = false; break; }
+                                                    e8.push_back(r4.value);
+                                                }
+                                                if (tail_same) {
+                                                    std::byte b5[32];
+                                                    for (int i5 = 0; i5 < 32; ++i5) b5[i5] = std::byte(pl[884 + i5]);
+                                                    const auto r5 = fp::fe_from_le_bytes(b5);
+                                                    tail_same = r5.ok && r5.value == g_completed_u;
+                                                }
+                                            }
+                                            if (tail_same) std::printf("[state] v2 header: tail matches THIS node's ledger\n");
+                                            else { std::printf("[state] v2 header: tail is NOT this node's ledger - dropped\n"); hdr_v2_ok = false; }
+                                        }
                                     }
                                 }
                             }

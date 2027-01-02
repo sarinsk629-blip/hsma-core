@@ -83,13 +83,13 @@ int main() {
             CHECK(eq4(can(P.tau[j][w]).l.data(), golden::WHIR_TAU[j*nv+w].data()), "tau parity");
     }
     unsigned st = 99;
-    CHECK(whir::wrap_verify(P, nv, &st) && st == 0, "wrap_verify ACCEPT");
+    CHECK(whir::wrap_verify(P, nv, pcs::commit(evals), &st) && st == 0, "wrap_verify ACCEPT");
     { whir::Proof Q = P; Q.T1.claims[1] = fp::fe_add(Q.T1.claims[1], fp::fe_one());
-      CHECK(!whir::wrap_verify(Q, nv, &st) && st == 1, "neg: T1 chain -> stage 1"); }
+      CHECK(!whir::wrap_verify(Q, nv, pcs::commit(evals), &st) && st == 1, "neg: T1 chain -> stage 1"); }
     { whir::Proof Q = P; Q.ood[0] = fp::fe_add(Q.ood[0], fp::fe_one());
-      CHECK(!whir::wrap_verify(Q, nv, &st) && st == 3, "neg: ood_commit -> stage 3"); }
+      CHECK(!whir::wrap_verify(Q, nv, pcs::commit(evals), &st) && st == 3, "neg: ood_commit -> stage 3"); }
     { whir::Proof Q = P; Q.T2.claims[0] = fp::fe_add(Q.T2.claims[0], fp::fe_one());
-      CHECK(!whir::wrap_verify(Q, nv, &st) && st == 4, "neg: T2 chain -> stage 4"); }
+      CHECK(!whir::wrap_verify(Q, nv, pcs::commit(evals), &st) && st == 4, "neg: T2 chain -> stage 4"); }
     {   // neg: shift the fa/fb split keeping the product - the attack stage 5
         // exists to catch (pcs::verify's final check passes; only the
         // verifier's independent fb identity rejects). fb_true is INVISIBLE
@@ -99,7 +99,7 @@ int main() {
         whir::Proof Q = P;
         Q.T2.fa = fp::fe_mul(Q.T2.fa, s);
         Q.T2.fb = fp::fe_mul(Q.T2.fb, sinv);
-        CHECK(!whir::wrap_verify(Q, nv, &st) && st == 5, "neg: fb identity -> stage 5");
+        CHECK(!whir::wrap_verify(Q, nv, pcs::commit(evals), &st) && st == 5, "neg: fb identity -> stage 5");
     }
     if (failures == 0)
         std::printf("step30 conformance: ALL GREEN - WHIR-class wrap: full parity, wrap_verify ACCEPT (no witness), stage 1/3/5 negatives\n");
