@@ -4,7 +4,7 @@
 
 ### *Not a blockchain. Not a DAG. A new category of distributed ledger.*
 
-**A verified Layer 1 protocol where consensus weight derives from verified AI inference,
+**A verified Distributed AI computation protocol where consensus weight derives from verified AI inference,
 the mempool is cryptographically unreadable before ordering,
 and entire epochs compress into a 5,488-byte recursive proof —
 1.9 KB at testnet scale, logarithmic in state width, 2.2 ms to verify.**
