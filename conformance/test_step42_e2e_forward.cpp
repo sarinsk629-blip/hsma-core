@@ -30,8 +30,10 @@ int main() {
     for (auto& x : B) x = rnd();
     const bool gpu = pouw::gemm(A.data(), B.data(), Cg.data(), n);
     const auto PP = pouw::prove_gemm_v2(A, B, Cg, n, n, n);
-    C(pouw::verify_gemm_v2(PP, A, B, Cg), "stage1: GEMM proof verified");
-    std::printf("[e2e] stage1 GEMM n=4 verified (backend: %s)\n", gpu ? "GPU" : "CPU");
+    const bool verified = pouw::verify_gemm_v2(PP, A, B, Cg);
+    C(verified, "stage1: GEMM proof rejected");
+    if (verified)
+        std::printf("[e2e] stage1 GEMM n=4 verified (backend: %s)\n", gpu ? "GPU" : "CPU");
 
     // ── stage 2: integer quantize (registered boundary, deterministic) ──
     std::vector<actcirc::Pair> ps;

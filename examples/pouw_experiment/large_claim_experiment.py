@@ -195,12 +195,13 @@ def main():
                 ok_field = ok_field and (abr == cr)
                 tf.append(time.perf_counter() - t1)
             freivalds_s = sorted(tf)[1]
-            node_verify_s = float(pm.get("verify_ms", "0")) if pm.get("work_id") == wid else None
+            # Keep the legacy receipt key verify_s. The node supplies milliseconds.
+            node_verify_ms = float(pm.get("verify_ms", "0")) if pm.get("work_id") == wid else None
             row = {"n": n, "input_width": args.input_width, "http": st, "work_id": wid, "status": (res or {}).get("status"),
                    "hex_and_file_registration_same_identity": hex_same,
                    "model_cid": mj["model_cid"][:16], "dataset_cid": dj["dataset_cid"][:16],
                    "verified": (res or {}).get("verified"),
-                   "node": {"verify_s": node_verify_s, "proof_wire_bytes": pm.get("proof_wire_bytes"),
+                   "node": {"verify_s": node_verify_ms, "proof_wire_bytes": pm.get("proof_wire_bytes"),
                             "proof_rounds": pm.get("proof_rounds"),
                             "tier": (rj.get("tier") if isinstance(rj, dict) else None),
                             "hb_consensus_after": api.get("hb_consensus"), "uptime_s_after": api.get("uptime_s")},
@@ -219,7 +220,8 @@ def main():
                    "bytes_per_matrix": n * n * 32}
             rows.append(row)
             print(json.dumps({k: row[k] for k in ("n", "http", "status", "verified")}), flush=True)
-            print(f"   n={n} ({args.input_width}): worker gemm {row['worker']['gemm_s']:.1f}s prove {row['worker']['prove_s']:.1f}s self-verify {row['worker']['self_verify_s']:.2f}s | NODE verify {node_verify_s * 1e3:.1f}ms | numpy {numpy_s*1e3:.1f}ms (exact={float64_exact}) | freivalds(field-csprng) {freivalds_s*1e3:.1f}ms", flush=True)
+            node_time = f"{node_verify_ms:.1f}ms" if node_verify_ms is not None and "verify_ms" in pm else "unavailable"
+            print(f"   n={n} ({args.input_width}): worker gemm {row['worker']['gemm_s']:.1f}s prove {row['worker']['prove_s']:.1f}s self-verify {row['worker']['self_verify_s']:.2f}s | NODE verify {node_time} | numpy {numpy_s*1e3:.1f}ms (exact={float64_exact}) | freivalds(field-csprng) {freivalds_s*1e3:.1f}ms", flush=True)
     finally:
         proc.terminate()
         try:
