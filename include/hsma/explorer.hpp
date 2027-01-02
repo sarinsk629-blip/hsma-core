@@ -209,7 +209,7 @@ inline const WorkItem* inflight_duplicate(unsigned n, const std::array<std::uint
 // submitted bytes + r must recompute the registered commitment) — reject on
 // mismatch, bind on match, and the binding rides the work record forever.
 inline pouw::mcommit::Registry g_model_registry;
-inline std::map<std::uint64_t, std::pair<std::uint64_t, std::uint64_t>> g_model_openings; // id -> (digest, r)
+inline std::map<std::uint64_t, std::pair<pouw::mcommit::Digest32, std::uint64_t>> g_model_openings; // id -> (digest, r)
 inline std::mutex g_model_mutex;
 
 // DEF-427 (P1/P2 demand law): the content-addressed registries. Process-
@@ -1342,7 +1342,7 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
             std::array<std::uint8_t, 32> ic{};   // 6.11b: filled inside the hex-parse block below
             // Phase 6.20 (DEC-s4): the model-binding digest (route scope)
             bool model_digest_ready = false;
-            std::uint64_t model_digest = 0;
+            pouw::mcommit::Digest32 model_digest{};   // DEF-481: SHA-256 of the submitted bytes
             {
                 // DEF-425: whitespace-tolerant a/b lookup (see json_member_pos).
                 const std::size_t ap = json_member_str(post_body, "\"a\"");
@@ -2201,9 +2201,9 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
         } else {
             std::uint64_t mid = std::strtoull(post_body.c_str() + idp, nullptr, 10);
             std::uint8_t w[64]; for (int i = 0; i < 64; ++i) w[i] = std::uint8_t(mid + i);
-            auto D = pouw::mcommit::weight_digest(w, 64);
-            auto rr = mid * 31 + 7;
-            auto Cm = pouw::mcommit::commit(D, rr);
+            const auto D = pouw::mcommit::weight_digest(w, 64);
+            const std::uint64_t rr = mid * 31 + 7;
+            const auto Cm = pouw::mcommit::commit(D, rr);
             bool ok = false;
             {   std::lock_guard<std::mutex> lk(g_model_mutex);
                 ok = g_model_registry.register_model(mid, Cm);
@@ -2212,8 +2212,8 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
             char tmp[192];
             if (ok) {
                 std::snprintf(tmp, sizeof(tmp),
-                    "{\"model_id\":%llu,\"registered\":true,\"C\":%llu,\"note\":\"admission: submit_gemm with model_id+model_r\"}",
-                    (unsigned long long)mid, (unsigned long long)Cm.C);
+                    "{\"model_id\":%llu,\"registered\":true,\"C\":\"%s\",\"note\":\"admission: submit_gemm with model_id+model_r\"}",
+                    (unsigned long long)mid, pouw::mcommit::to_hex(Cm.C).c_str());
             } else {
                 std::snprintf(tmp, sizeof(tmp),
                     "{\"model_id\":%llu,\"registered\":false,\"error\":\"already registered\"}",
@@ -2442,7 +2442,7 @@ inline void serve_request(int fd, const NodeState& ns) noexcept {
                 if (!first) js += ",";
                 first = false;
                 js += "{\"model_id\":" + std::to_string(mid)
-                    + ",\"C\":" + std::to_string(Cm.C) + "}";
+                    + ",\"C\":\"" + pouw::mcommit::to_hex(Cm.C) + "\"}";
                 if (js.size() > 16384) { js += ",\"...\":\"truncated\""; break; }
             }
         }

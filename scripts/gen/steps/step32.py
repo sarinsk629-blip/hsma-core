@@ -60,7 +60,10 @@ def _step32():
     for delta in (0, 1, 2):
         i0 = rows_before["VESTA_PED_BASES"] + delta
         cand = [(cvl(allrows[i0+3*i]), (cvl(allrows[i0+3*i+1]), cvl(allrows[i0+3*i+2]))) for i in range(8)]
-        ok = sum(1 for i in range(8) if ec_mul_chk(cand[i][0], Gv_chk) == cand[i][1])
+        # DEF-480: the bases are hash-to-curve points {k, x, y}; the self-location law is
+        # "on the curve, with a small attempt count" (the old scalar law H = [h]*G is gone)
+        ok = sum(1 for i in range(8)
+                 if cand[i][0] < 256 and cand[i][1][1] * cand[i][1][1] % q_ == (pow(cand[i][1][0], 3, q_) + 5) % q_)
         P("[step32] bases offset probe +%d: %d/8 self-consistent" % (delta, ok))
         if ok == 8: bases = cand; break
     assert bases is not None, "no self-consistent bases offset found - paste this line"
@@ -194,11 +197,10 @@ def _step32():
         e = (zU[i] + r1v[0]*zJ[i]) % p_
         if e != F1[1][i]: mism = (i, e, F1[1][i]); break
     print("z-fold coords:", "ALL MATCH" if mism is None else ("MISMATCH at %d: %x vs %x" % mism))
-    H0 = ec_mul(bases[0][0], Gv)
-    print("bases self-consistent (H0):", H0 == bases[0][1])
-    if H0 != bases[0][1]:
-        print("  H0 recomputed:", hex(H0[0]), hex(H0[1]))
-        print("  H0 sliced    :", hex(bases[0][1][0]), hex(bases[0][1][1]))
+    # DEF-480: the bases are hash-to-curve points; the self-check is the curve equation
+    on_b = all(P_[1] * P_[1] % q_ == (pow(P_[0], 3, q_) + 5) % q_ for _, P_ in bases)
+    print("bases self-consistent (on-curve, hash-to-curve v2):", on_b)
+    assert on_b, "Vesta bases off-curve - the golden layout moved"
     # direct group check of the blinding relation
     Gr1 = ec_mul(r1v[0], Gv)
     print("[rho_p]G == [rho_U]G + [r*rho_1]G:", ec_mul(rho_p, Gv) == ec_add(ec_mul(rho_U, Gv), ec_mul((r1v[0]*rho_1) % p_, Gv)))

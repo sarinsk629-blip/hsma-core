@@ -45,7 +45,9 @@ proving time and memory, below.
 One external-proof node (`--verify-mode external-proof --challenge-law sha2 --claim-n-max 4096
 --large-claim-dir …`, `HSMA_TESTNET_CPU_FOLD=1`), an independent worker process, matrices
 registered by file, claims delivered by file. The node never recomputes the product: `gemm_ms` and
-`prove_ms` are 0 by design; `verify_ms` is its verification of the delivered proof.
+`prove_ms` are 0 by design; `verify_ms` is its verification of the delivered proof — the sum-check
+chain plus, since P25 (DEF-479), the direct product check (Freivalds with a challenge derived from
+the commitments). The receipts of this commit were produced on the verifier that includes both.
 
 | n | status | MACs credited | proof wire | **node verify** | worker field GEMM | worker prove | float64 GEMM (baseline receipt) |
 |---|---|---|---|---|---|---|---|
@@ -63,7 +65,9 @@ not the transport).
 ## 3. Where the verifier's time goes
 
 `tools/economics_scale.cpp` times each component of `verify_gemm_v2` without proving, so the model
-reaches sizes where proving takes hours. Hardware SHA-256 path (DEF-466). All times in ms.
+reaches sizes where proving takes hours. Hardware SHA-256 path (DEF-466). All times in ms. The
+**verify total** includes the direct product check of DEF-479 (`C*x = A*(B*x)`, about `2n²`
+multiplies).
 
 | n | 3 commitments | — of which SHA-256 | — of which canonical strip | claim fold (n²) | witness fold (2n²) | sum-check prove+verify, PCS | **verify total** | verify, portable SHA-256 | verify, default sponge law |
 |---|---|---|---|---|---|---|---|---|---|

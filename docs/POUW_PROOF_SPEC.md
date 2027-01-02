@@ -119,12 +119,22 @@ so no two different arrays can collide through the sampling.
 With $\textsf{Poseidon3}_d(x, y) = \textsf{permute}(x, y, \textsf{IV}[d]).s_0$ (a two-input Poseidon in domain $d$):
 
 $$s = \textsf{Poseidon3}_{P}\!\big(\textsf{Poseidon3}_{P}(r, c),\, k\big)$$
-$$\gamma = \textsf{Poseidon3}_{P}\!\big(\textsf{Poseidon3}_{P}(\textsf{comA}, \textsf{comB}),\, s\big)$$
-$$\delta = \textsf{Poseidon3}_{P}\!\big(\gamma,\ \textsf{Poseidon3}_{P}(\textsf{comC}, s)\big)$$
+$$\textsf{root} = \textsf{Poseidon3}_{P}\!\big(\textsf{Poseidon3}_{P}(\textsf{comA}, \textsf{comB}),\ \textsf{Poseidon3}_{P}(\textsf{comC}, s)\big)$$
+$$\gamma = \textsf{Poseidon3}_{P}(\textsf{root},\, 2\nu + 1), \qquad \delta = \textsf{Poseidon3}_{P}(\textsf{root},\, 2\nu + 2)$$
 
-where $P = \texttt{HSM\_POUW\_v1}$ and $r, c, k$ are encoded as field elements. The shape rides the
-challenges (DEF-411b): a proof cannot be re-labelled with different dimensions.
+where $P = \texttt{HSM\_POUW\_v1}$, $r, c, k$ are encoded as field elements and $\nu \ge 0$ is the
+least integer for which both challenges are non-zero (almost always 0; a zero challenge would fold
+the output to one row or column). The shape rides the challenges (DEF-411b): a proof cannot be
+re-labelled with different dimensions.
 
+> **Correction (P25, DEF-478).** Until 2027-01-02 $\gamma$ was a function of $\textsf{comA},
+> \textsf{comB}$ and the shape only, and $\delta$ chained through $\gamma$. The prover knows
+> $\textsf{comA}$ and $\textsf{comB}$ before it chooses the output, so it could choose a wrong $C'$
+> whose fold $\sum_{i,l}\gamma^i\delta^l C'_{il}$ equals the true product's fold (two cancelling
+> cells, or the folded product in row 0 and zeros elsewhere); the deviation lemma below does not
+> apply to a prover who sees the challenges first. Both challenges now depend on $\textsf{comC}$,
+> a collision-resistant hash of the output, so the output is fixed before any challenge exists.
+> Proofs produced before this change do not verify.
 **Sum-check round challenge.** With $S = \texttt{HSM\_SUMCHECK\_v1}$:
 
 $$r_i = \textsf{Poseidon3}_{S}\!\big(\textsf{Poseidon3}_{S}\big(\textsf{Poseidon3}_{S}(p_0, p_1),\, p_2\big),\, c_i\big)$$
@@ -155,6 +165,7 @@ $R_F = 8, R_P = 56$ over a 255-bit field is the construction used; its security 
 | Step | Check | Kills |
 |---|---|---|
 | 0 | $\|A\| = rk$, $\|B\| = kc$, $\|C\| = rc$; $r,c,k \ge 1$ | zero-work transcripts, label inflation |
+| 0b | $T.nv = O.nv = \lceil \log_2 k\rceil$, $T.d = O.d = 2$, and every transcript vector has the size the shape dictates (DEF-479) | a zero-round or over-long transcript |
 | 1 | $\textsf{comA} = \textsf{Commit}(A)$, same for B, C | split-brain (a proof over other arrays) |
 | 2 | $(\gamma, \delta) = \textsf{FS}(\textsf{comA}, \textsf{comB}, \textsf{comC}, r, c, k)$ | challenge tampering |
 | 3 | $\textsf{claim} = \sum_{i,l}\gamma^i\delta^l C_{il}$ | output substitution |
@@ -162,7 +173,12 @@ $R_F = 8, R_P = 56$ over a 255-bit field is the construction used; its security 
 | 5 | the PCS opening at $T.r$ is internally consistent and its $f_a, f_b$ equal the transcript's | opening/transcript split |
 | 6 | $T.f_a = \tilde a(T.r)$, $T.f_b = \tilde b(T.r)$, with $a, b$ folded from the verifier's **own** $A, B$ | faked witness |
 
+| 7 | **the direct check** (DEF-479): $C\mathbf{x} = A(B\mathbf{x})$ with $\mathbf{x} \in \mathbb{F}_p^{c}$ derived by SHA-256 from $\textsf{comA}, \textsf{comB}, \textsf{comC}, r, c, k$ (`HSM_FREIVALDS_SEED_v1`, `HSM_FREIVALDS_CHAL_v1`, rejection-sampled) | a wrong output — independently of the sum-check and of Poseidon |
+
 Step 6 is the binding that makes the whole chain about *these* matrices: the verifier recomputes $a, b$ itself.
+Step 7 is the check the review asked for: while the verifier holds $A$, $B$ and $C$ it checks the product
+directly. Acceptance of a wrong output now requires two independent failures. The sum-check remains as the
+path for a verifier that no longer holds the matrices (a succinct commitment, not yet built).
 
 ---
 
@@ -234,3 +250,8 @@ regenerating the vectors and re-running both.
 - P22 (DEF-458): the wrong-output bound corrected from $16/p$ to $(r+c-2)/p = 510/p$ at $n=256$ (the
   external review's finding); the Python reference verifier's missing initial-claim check (DEF-457) and the
   coordinated-attack class that catches it.
+- P25 (DEF-478, DEF-479): the external review of 2027-01-02 showed that the challenge law of §4.2 let a
+  prover who knew $\gamma$ choose a wrong output with the same fold (two attacks, reproduced on the main
+  branch, full credit). Both challenges now derive from all three commitments. The verifier gained the
+  transcript-shape gate (step 0b) and the direct product check (step 7). The golden vectors and the Python
+  reference verifier were regenerated to this law. No human cryptographer has reviewed this document.

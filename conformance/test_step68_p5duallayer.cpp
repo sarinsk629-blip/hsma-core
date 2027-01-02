@@ -260,8 +260,12 @@ int main() {
         // negatives
         {   std::uint8_t w2[32]; std::memcpy(w2, wb, 32); w2[5] ^= 0x40;
             g2v::PtV W2{};
-            CHK(cflive::W_get(w2, W2), "tampered W still decodes (codec is total)");
-            CHK(!cflive::verify_recommit(z16, rho4p, W2), "tampered W: binding REJECTED");
+            // the codec is NOT total: a tampered x is off the curve about half the
+            // time and is refused at decode (DEF-480 made the point change, which is
+            // what exposed the old assertion that this particular flip decodes). What
+            // the law requires: a tampered commitment never passes the binding.
+            const bool decodes = cflive::W_get(w2, W2);
+            CHK(!decodes || !cflive::verify_recommit(z16, rho4p, W2), "tampered W: refused at decode, or binding REJECTED");
         }
         {   std::uint64_t r2[4]; std::memcpy(r2, rho4p, sizeof r2); r2[1] ^= 0x99;
             CHK(!cflive::verify_recommit(z16, r2, Wp), "tampered rho: binding REJECTED");

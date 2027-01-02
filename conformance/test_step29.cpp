@@ -17,12 +17,14 @@ static bool eq4(const std::uint64_t a[4], const std::uint64_t b[4]) {
 }
 
 static void run_pallas() {
+    // DEF-480: the bases are hash-to-curve points (h2c.hpp); the golden pins
+    // the ATTEMPT count and the point. The v1 law ([sha256(label)]*G) had
+    // public discrete logs and is gone.
     for (unsigned i = 0; i < 8; ++i) {
-        char buf[40]; std::snprintf(buf, sizeof(buf), "HSMA_PEDERSEN_PALLAS_H%u", i);
-        std::uint8_t dg[32]; digest::sha256((const std::uint8_t*)buf, std::strlen(buf), dg);
-        std::uint64_t h[4];
-        CHECK(pedutil::scalar_from_digest(dg, golden::PALLAS_PED_ORDER, h), "pd scalar_from_digest");
-        CHECK(eq4(h, golden::PALLAS_PED_BASES[i].h), "pd base scalar parity");
+        g1p::PtP H{}; unsigned att = 0;
+        CHECK(pedp::base_h_at(i, H, att), "pd hash-to-curve derives");
+        CHECK(att == (unsigned)golden::PALLAS_PED_BASES[i].k[0] && golden::PALLAS_PED_BASES[i].k[1] == 0,
+              "pd base attempt parity");
     }
     for (unsigned i = 0; i < 8; ++i) {
         g1p::PtP H = pedp::base_h(i, golden::PALLAS_PED_ORDER);
@@ -86,13 +88,12 @@ static void run_pallas() {
 
 static void run_vesta() {
     for (unsigned i = 0; i < 8; ++i) {
-        char buf[40]; std::snprintf(buf, sizeof(buf), "HSMA_PEDERSEN_VESTA_H%u", i);
-        std::uint8_t dg[32]; digest::sha256((const std::uint8_t*)buf, std::strlen(buf), dg);
-        std::uint64_t h[4];
-        CHECK(pedutil::scalar_from_digest(dg, golden::VESTA_PED_ORDER, h), "pv scalar_from_digest");
-        CHECK(eq4(h, golden::VESTA_PED_BASES[i].h), "pv base scalar parity");
+        g2v::PtV H{}; unsigned att = 0;
+        CHECK(pedv::base_h_at(i, H, att), "pv hash-to-curve derives");
+        CHECK(att == (unsigned)golden::VESTA_PED_BASES[i].k[0] && golden::VESTA_PED_BASES[i].k[1] == 0,
+              "pv base attempt parity");
     }
-    for (unsigned i = 0; i < 8; ++i) {
+for (unsigned i = 0; i < 8; ++i) {
         g2v::PtV H = pedv::base_h(i, golden::VESTA_PED_ORDER);
         fq::fev x, y;
         CHECK(g2v::to_affine(H, x, y), "pv base finite");

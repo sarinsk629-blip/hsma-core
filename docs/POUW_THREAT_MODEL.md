@@ -16,6 +16,35 @@ was modified.
 
 ---
 
+## 0. The external review of the proof path (2027-01-02): six attacks, their pre-fix state, their fixes
+
+An outside AI review audited the proof path with compiled exploits against a snapshot of 2026-12-30.
+Each attack below was re-run on the main branch of 2027-01-02 (`5d51b57`) BEFORE any fix; the
+"pre-fix" column is what that run showed. Every attack is now a regression test in
+`conformance/test_step91_external_review_attacks.cpp`, and every honest control in that file still
+passes. Ledger entries: DEF-478 to DEF-483; laws CA-R444 to CA-R447.
+
+| # | Attack | Pre-fix on `5d51b57` | Reach | Fix |
+|---|---|---|---|---|
+| 1 | Two output cells chosen to cancel under the challenge $\gamma$ | ACCEPTED through the real wire format | the node's external-proof settlement | DEF-478: both challenges derive from all three commitments |
+| 2 | No matrix multiply: the $\gamma$-folded product in row 0, zeros elsewhere | ACCEPTED, 4,225 of 4,225 cells wrong, 274,625 MACs credited | the node's external-proof settlement | DEF-478 |
+| 3 | A zero-round sum-check over a rank-1 stand-in | accepted by the library call; refused by the wire parser | not reachable through the node | DEF-479: the transcript's shape is dictated by the dimensions |
+| 4 | Two weight vectors, one Pedersen registration commitment (public discrete logs) | COLLISION | the epoch-header commitment chain; no node-level exploit found (the header also carries the opening and a hash link every node recomputes) | DEF-480: hash-to-curve bases with unknown discrete logs |
+| 5 | A sharded proof with 1 of 16 blocks proven | ACCEPTED | tests and a probe tool only | DEF-482: every grid cell exactly once |
+| 6 | A registered model opened to any digest | ADMITTED | the node's optional declared-model gate (a label) | DEF-481: SHA-256 digest and hash commitment |
+
+**What this changes about the earlier sections.** Sections 1 to 4 below record attacks on
+*duplicate credit* — work paid more than once. They were never evidence that a *wrong* result
+could not be paid: until DEF-478 it could, on any node that accepted delivered outputs. The
+conformance suite pinned the attacks its authors had imagined; it did not imagine these. The
+honest status of the proof path is: closed against every attack listed here, and reviewed by no
+human cryptographer.
+
+**Open after this fix, in the review's order:** a written soundness statement reviewed by a human
+cryptographer; a review of the nonlinear layers and LogUp (their 61-bit field needs
+extension-field challenges or an explicit error bound); then useful demand, cross-node duplicate
+work and Sybil resistance.
+
 ## 1. The audited attacks and their exact pre-fix state
 
 ### T1 — duplicate credit via fresh work ids (the audit's primary attack)

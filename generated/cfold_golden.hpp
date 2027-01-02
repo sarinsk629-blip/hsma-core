@@ -9,26 +9,26 @@ inline constexpr std::array<std::uint64_t, 4> CF_RHO_1 { {0x1833ba3bdfef7da2ull,
 
 inline constexpr std::array<std::uint64_t, 4> CF_RHO_T { {0x4cb169435c65f1a9ull, 0x224c56fd2c2509cfull, 0xd39cf242ae88eb86ull, 0x3eb99fd6b37cc6e8ull} };
 
-inline constexpr std::array<std::uint64_t, 4> CF_CW_U_X { {0xc82dba5b8a201c86ull, 0x21f950f1c94d90dcull, 0x43a89bea8f173c44ull, 0x15fb384e818eb0ffull} };
+inline constexpr std::array<std::uint64_t, 4> CF_CW_U_X { {0xe65def376cdcd787ull, 0x4b76c57ae53ef29cull, 0xf3199ab92df47895ull, 0x3817f1abe2cd2a96ull} };
 
-inline constexpr std::array<std::uint64_t, 4> CF_CW_U_Y { {0x517dd8f36f807b3full, 0x86dad30f1e4e42c7ull, 0xb06ae9eedde15ef3ull, 0x101af042d81989faull} };
+inline constexpr std::array<std::uint64_t, 4> CF_CW_U_Y { {0x6a0cf8961f83dc1dull, 0xd9f67fdf9797b082ull, 0xd1775634605500e7ull, 0x257661f919782d1dull} };
 
-inline constexpr std::array<std::uint64_t, 4> CF_CW_1_X { {0x9dea7938863ab92aull, 0xa3c7613ec1d18adfull, 0xb63e45d9280d4339ull, 0x085f819ed240a388ull} };
+inline constexpr std::array<std::uint64_t, 4> CF_CW_1_X { {0xfe48f214e4f62530ull, 0x56a4d9931b5f85ceull, 0x5e6ce270819f213aull, 0x0811cf6e2fb74158ull} };
 
-inline constexpr std::array<std::uint64_t, 4> CF_CW_1_Y { {0x6aa964fa270ca957ull, 0x8ce97e98d7d9f455ull, 0xfb968d2fced07176ull, 0x1ae28bd607657da1ull} };
+inline constexpr std::array<std::uint64_t, 4> CF_CW_1_Y { {0xbc735110e1b5614cull, 0x9e51fa216713d4e2ull, 0x680b524cf064467aull, 0x2970a5f1acaa6e9aull} };
 
-inline constexpr std::array<std::uint64_t, 4> CF_CT_1_X { {0x5e2a5ada632a80a6ull, 0xafad33e85ca4c180ull, 0xf37c4008e964eb52ull, 0x072fa530a847106cull} };
+inline constexpr std::array<std::uint64_t, 4> CF_CT_1_X { {0xfcdcd6603099ee01ull, 0xc27082034c0301abull, 0xe9146698e0fca8f5ull, 0x17a13575228e098cull} };
 
-inline constexpr std::array<std::uint64_t, 4> CF_CT_1_Y { {0x6eb905b6891332d3ull, 0x3528d55035922027ull, 0xb5d0078972abde19ull, 0x012e933f7ef5fb4dull} };
+inline constexpr std::array<std::uint64_t, 4> CF_CT_1_Y { {0x43d464e3adfa3c40ull, 0x042f9850a6a326edull, 0x86e30f203bf0f76full, 0x3fa874ccf73d4a57ull} };
 
 inline constexpr std::array<std::uint64_t, 4> CF_R1 { {0xb88ee3ca2fad64e6ull, 0x5f18267a56ad4857ull, 0x721a32d9c4b2ae25ull, 0x00864e0f0cb83e1dull} };
 
-inline constexpr std::array<std::uint64_t, 4> CF_WP_X { {0x4607e3ec62cbc8acull, 0x3356454541135399ull, 0xc6909f6508c33369ull, 0x24b5f35cbbe0a406ull} };
+inline constexpr std::array<std::uint64_t, 4> CF_WP_X { {0x98e1cf1a842fb91eull, 0xa57cabc9a5926967ull, 0x90c9342fc9cab280ull, 0x3795af3fa8b1663bull} };
 
-inline constexpr std::array<std::uint64_t, 4> CF_WP_Y { {0xedda75e45adc247eull, 0x2346e98dfc43f1b6ull, 0x4ed74e2a3930627aull, 0x2be922e9e2dfa9a4ull} };
+inline constexpr std::array<std::uint64_t, 4> CF_WP_Y { {0xd7dd78d586a33b3dull, 0x4629f81d59ed2efaull, 0x769bf29a0ffbcbbeull, 0x1b6e79ee34fc6e9dull} };
 
-inline constexpr std::array<std::uint64_t, 4> CF_WRE_X { {0x4607e3ec62cbc8acull, 0x3356454541135399ull, 0xc6909f6508c33369ull, 0x24b5f35cbbe0a406ull} };
+inline constexpr std::array<std::uint64_t, 4> CF_WRE_X { {0x98e1cf1a842fb91eull, 0xa57cabc9a5926967ull, 0x90c9342fc9cab280ull, 0x3795af3fa8b1663bull} };
 
-inline constexpr std::array<std::uint64_t, 4> CF_WRE_Y { {0xedda75e45adc247eull, 0x2346e98dfc43f1b6ull, 0x4ed74e2a3930627aull, 0x2be922e9e2dfa9a4ull} };
+inline constexpr std::array<std::uint64_t, 4> CF_WRE_Y { {0xd7dd78d586a33b3dull, 0x4629f81d59ed2efaull, 0x769bf29a0ffbcbbeull, 0x1b6e79ee34fc6e9dull} };
 
 } // namespace hsma::golden

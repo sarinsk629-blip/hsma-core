@@ -1,7 +1,10 @@
 # HSMA :: gen/steps/step29.py - P1-09 NEW-CODE step (GAP-05 Layer 1, DEC-227).
 # Homomorphic Pedersen golden, BOTH Pasta accumulators in one header.
 # PedP: Pallas curve, scalars in F_q (order = q). PedV: Vesta, scalars in F_p.
-# Bases: h_i = sha256("HSMA_PEDERSEN_<CURVE>_H<i>") LE % order; H_i = h_i*G.
+# Bases (v2, DEF-480): H_i = HashToCurve("HSMA_PEDERSEN2_<CURVE>_H<i>") — the mirror of
+# include/hsma/h2c.hpp: SHA-256(label_attempt) little-endian rejected into the field, the first x
+# with x^3+5 a non-zero square, y the smaller of the two Tonelli-Shanks roots. The discrete log
+# of H_i with respect to G is unknown (v1 used H_i = [sha256(label) % order]*G — public logs).
 # Emitter self-checks every receipt (on-curve, homomorphism, scalar hom,
 # subgroup) BEFORE emitting. Boilerplate per CA-R120: namespace hsma::golden,
 # '}};' closer - copied from the proven step26/27/28 pattern.
@@ -43,12 +46,43 @@ def _step29():
         G = (FP - 1, 2)
         on = lambda Pt: Pt is None or Pt[1]*Pt[1] % FP == (pow(Pt[0], 3, FP) + 5) % FP
         assert on(G), curve + " generator off-curve"
-        # bases
+        # bases: hash-to-curve (the h2c.hpp mirror)
+        def legendre(a):
+            return pow(a, (FP - 1) // 2, FP)
+        def tonelli(a):                      # sqrt of a residue, else None (p = 1 mod 4: Tonelli-Shanks)
+            if a == 0: return 0
+            if legendre(a) != 1: return None
+            S = ((FP - 1) & -(FP - 1)).bit_length() - 1
+            Q = (FP - 1) >> S
+            z = 2
+            while legendre(z) != FP - 1: z += 1
+            c = pow(z, Q, FP); t = pow(a, Q, FP); R = pow(a, (Q + 1) // 2, FP); M = S
+            while t != 1:
+                i = 0; tt = t
+                while True:
+                    tt = tt * tt % FP; i += 1
+                    if i >= M: return None
+                    if tt == 1: break
+                b = c
+                for _ in range(M - i - 1): b = b * b % FP
+                M = i; c = b * b % FP; t = t * c % FP; R = R * b % FP
+            return R if R * R % FP == a else None
+        def h2c(i):
+            attempt = 0
+            while True:
+                dg = hashlib.sha256(("HSMA_PEDERSEN2_%s_H%d_%d" % (curve, i, attempt)).encode()).digest()
+                x = int.from_bytes(dg, "little")
+                if x < FP:
+                    rhs = (pow(x, 3, FP) + 5) % FP
+                    y = None if rhs == 0 else tonelli(rhs)
+                    if y is not None:
+                        return attempt, x, min(y, FP - y)
+                attempt += 1
         hs, Hs = [], []
         for i in range(8):
-            h = int.from_bytes(hashlib.sha256(("HSMA_PEDERSEN_%s_H%d" % (curve, i)).encode()).digest(), "little") % ORD
-            H = ec_mul(h, G); assert on(H) and h < ORD
-            hs.append(h); Hs.append(H)
+            k, x, y = h2c(i)
+            H = (x, y); assert on(H) and k < 256
+            hs.append(k); Hs.append(H)
         # commit oracle
         def commit(m, r):
             Cc = ec_mul(r, G)
@@ -95,13 +129,14 @@ def _step29():
 
     parts = ["// HSMA :: pedersen_golden.hpp - P1-09 golden (DEC-227).",
              "// Homomorphic Pedersen, both Pasta accumulators. CANONICAL limbs.",
-             "// Bases: h_i = sha256(label) LE % order; H_i = [h_i]*G; commit C = [r]G + sum [m_i]H_i.",
+             "// Bases v2 (DEF-480): H_i = HashToCurve(\"HSMA_PEDERSEN2_<CURVE>_H<i>\") (h2c.hpp); k = the attempt count.",
+             "// commit C = [r]G + sum [m_i]H_i. The discrete log of every H_i is unknown.",
              "#pragma once", "#include <array>", "#include <cstdint>",
              "namespace hsma::golden {"]
     for tag, D in (("PALLAS", PL), ("VESTA", VE)):
         parts += [
             "inline constexpr std::uint64_t %s_PED_ORDER[4] = %s;" % (tag, row(D["order"])),
-            "struct %sPedBase { std::uint64_t h[4], x[4], y[4]; };" % tag.capitalize(),
+            "struct %sPedBase { std::uint64_t k[4], x[4], y[4]; };" % tag.capitalize(),
             "inline constexpr std::array<%sPedBase, 8> %s_PED_BASES {{" % (tag.capitalize(), tag)]
         for h, H in zip(D["hs"], D["Hs"]):
             parts.append("{ " + row(h) + ", " + row(H[0]) + ", " + row(H[1]) + " },")

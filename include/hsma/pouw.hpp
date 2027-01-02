@@ -11,12 +11,27 @@
 //   (P22, DEF-458: the P1-17 comment said 2(n-1)/p — the multilinear/bit
 //   degree — but gamma is raised to the INTEGER power i, so the ordinary
 //   degree is the bound; at n = 256 it is 510/p ~ 2^-245, not 16/p).
+//   THAT BOUND HOLDS ONLY IF THE PROVER CANNOT SEE (gamma, delta) BEFORE IT
+//   FIXES THE OUTPUT (DEF-478). Until 2027-01-02 gamma was derived from
+//   comA and comB alone — values the prover knows before it chooses C — so
+//   a prover chose a wrong C with the same gamma/delta fold as the true
+//   product (two cancelling cells, or the folded product in row 0 and zeros
+//   elsewhere: no matrix multiply at all) and the full chain accepted it.
+//   Now both challenges are derived from all THREE commitments (and the
+//   shape): the output is fixed before any challenge exists.
 //
-// THE TWO SECURITY CHECKS (both must pass):
+// THE SECURITY CHECKS (all must pass):
 //   [identity] sc::verify(T, claim) - faked RESULTS are caught here.
 //   [binding]  T.fa/T.fb == MLE of the verifier's OWN arrays at T.r -
 //              faked WITNESSES are caught here. Probe-grade: direct_eval.
 //              P1-18: PCS commit(A),commit(B), open at T.r.
+//   [shape]    the transcript's shape is dictated by the dimensions, never
+//              by the proof (DEF-479): a zero-round transcript once verified
+//              a rank-1 stand-in for the product.
+//   [direct]   Freivalds C*x = A*(B*x) with x derived (SHA-256) from the three
+//              commitments (DEF-479): while the verifier holds A, B and C it
+//              checks the product directly, through algebra independent of the
+//              sumcheck and of Poseidon. A wrong output must fool both.
 //
 // THE PoUW WEIGHT (P7, DEF-411): one verified proof pays rows*cols*inner —
 // the MEASURED MAC count of a SHAPE-VALIDATED proof. The old inner^3 law
@@ -208,10 +223,23 @@ inline void fs_challenges(const fp::fe& comA, const fp::fe& comB,
     const fp::fe s = poseidon3(dom::Dom::HSM_POUW_v1,
         poseidon3(dom::Dom::HSM_POUW_v1, fp::fe_from_u64(rows), fp::fe_from_u64(cols)),
         fp::fe_from_u64(inner));
-    gamma = poseidon3(dom::Dom::HSM_POUW_v1,
-        poseidon3(dom::Dom::HSM_POUW_v1, comA, comB), s);
-    delta = poseidon3(dom::Dom::HSM_POUW_v1, gamma,
+    // DEF-478 (external review, 2027-01-02): BOTH challenges depend on ALL
+    // THREE commitments. gamma used to be a function of comA and comB only;
+    // the prover knows those before it chooses the output, so it could pick
+    // a wrong C whose gamma/delta fold equals the true product's fold. comC
+    // binds the output before any challenge exists; the grinding argument
+    // (commitments fixed first, fresh challenges per attempt) now holds.
+    const fp::fe root = poseidon3(dom::Dom::HSM_POUW_v1,
+        poseidon3(dom::Dom::HSM_POUW_v1, comA, comB),
         poseidon3(dom::Dom::HSM_POUW_v1, comC, s));
+    // A zero challenge degenerates the fold to one row / one column
+    // (probability 2^-255 per challenge); re-derive with a fresh domain tag
+    // rather than accept a degenerate transcript.
+    for (std::uint64_t nonce = 0;; ++nonce) {
+        gamma = poseidon3(dom::Dom::HSM_POUW_v1, root, fp::fe_from_u64(2 * nonce + 1));
+        delta = poseidon3(dom::Dom::HSM_POUW_v1, root, fp::fe_from_u64(2 * nonce + 2));
+        if (!fp::fe_is_zero(gamma) && !fp::fe_is_zero(delta)) return;
+    }
 }
 
 // P20 (DEF-446): THE CHALLENGE LAW. The three array commitments exist for two
@@ -292,6 +320,18 @@ inline GemmProofV2 prove_gemm_v2(
     return P;
 }
 
+// forward declarations: the direct check (7) of verify_gemm_v2 uses the
+// P24 Freivalds primitives defined below (DEF-469).
+inline void freivalds_challenges_fs(const fp::fe& comA, const fp::fe& comB,
+                                    const fp::fe& comC,
+                                    unsigned rows, unsigned cols, unsigned inner,
+                                    std::vector<fp::fe>& r_out) noexcept;
+inline bool verify_freivalds_at(const std::vector<fp::fe>& A,
+                                const std::vector<fp::fe>& B,
+                                const std::vector<fp::fe>& C,
+                                unsigned rows, unsigned cols, unsigned inner,
+                                const std::vector<fp::fe>& r) noexcept;
+
 inline bool verify_gemm_v2(const GemmProofV2& P,
                            const std::vector<fp::fe>& A_ref,
                            const std::vector<fp::fe>& B_ref,
@@ -303,6 +343,23 @@ inline bool verify_gemm_v2(const GemmProofV2& P,
     // die HERE, fail-closed.
     if (!shape_ok(P.rows, P.cols, P.inner,
                   A_ref.size(), B_ref.size(), C_delivered.size())) return false;
+    // (0b) DEF-479 (external review): THE TRANSCRIPT SHAPE IS DICTATED BY THE
+    // DIMENSIONS, never by the proof. The sum-check over the k-index has
+    // kdim(inner) rounds of degree 2, the opening has the same shape. The
+    // verifier used to take T.nv from the proof: a ZERO-round transcript
+    // (T.nv = T.O.nv = 0, fa*fb = claim) verified a rank-1 stand-in
+    // (row sums x column sums) for the product with every cell wrong. The
+    // wire parser already derived nv from the shape (DEF-432); the library
+    // call did not. Checked here, before any crypto, for every caller.
+    {
+        const unsigned want = kdim(P.inner);
+        if (P.T.nv != want || P.T.d != 2u
+            || P.T.claims.size() != (std::size_t)want + 1u || P.T.evals.size() != want
+            || P.T.r.size() != want
+            || P.O.nv != want || P.O.d != 2u
+            || P.O.claims.size() != (std::size_t)want + 1u || P.O.evals.size() != want)
+            return false;
+    }
     // (1) commitment cross-checks - the split-brain kill
     if (!sc::feq(P.comA, array_commit(A_ref)))       return false;
     if (!sc::feq(P.comB, array_commit(B_ref)))       return false;
@@ -324,8 +381,18 @@ inline bool verify_gemm_v2(const GemmProofV2& P,
     std::vector<fp::fe> a, b, aref, bref;
     fold_witness(A_ref, B_ref, P.rows, P.cols, P.inner, g, d, a, b);
     pad_to(a, nv, aref); pad_to(b, nv, bref);
-    return sc::feq(P.T.fa, sc::direct_eval(aref, P.T.r))
-        && sc::feq(P.T.fb, sc::direct_eval(bref, P.T.r));
+    if (!sc::feq(P.T.fa, sc::direct_eval(aref, P.T.r))
+        || !sc::feq(P.T.fb, sc::direct_eval(bref, P.T.r))) return false;
+    // (7) DEF-479: THE DIRECT CHECK. While the verifier holds A, B and C it
+    // checks the product itself — Freivalds C*x = A*(B*x) with x derived by
+    // SHA-256 from the three commitments this proof has just been bound to
+    // (and the shape), so x is fixed only after the output is. Algebra
+    // independent of the sumcheck and a hash independent of Poseidon: a
+    // wrong output must now fool two different checks. Deterministic — every
+    // node derives the same x and reaches the same verdict.
+    std::vector<fp::fe> x;
+    freivalds_challenges_fs(P.comA, P.comB, P.comC, P.rows, P.cols, P.inner, x);
+    return verify_freivalds_at(A_ref, B_ref, C_delivered, P.rows, P.cols, P.inner, x);
 }
 
 

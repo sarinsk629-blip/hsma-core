@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <algorithm>
 #include <cstdint>
 // HSMA_HAVE_SHA_NI: the x86-64 SHA extensions (Intel Ice Lake+/Zen+, AMD Zen+):

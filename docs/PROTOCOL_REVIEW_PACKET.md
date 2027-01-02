@@ -157,6 +157,14 @@ Construction: `tools/epoch_node.cpp` ~1604-1626. The layout today (43 bytes):
 - **THE NAMED REDESIGN:** the sum-check is already succinct (3.6 KB); the binding is not — the verifier hashes and folds every element. A succinct multilinear commitment at the `pcs::` seam (DEC-063/071) makes verification independent of n². GPU verification moves throughput, not the crossover; the GPU prize is the prover (the reference field GEMM runs at 12 M MAC/s).
 - **P23 evidence:** `conformance/test_step88_verifier_cost_identity.cpp`, `conformance/test_step89_large_claim_delivery.cpp` (87 ctest); `tools/economics_scale.cpp`; `examples/pouw_experiment/{large_claim_experiment,recompute_baselines}.py`; receipts `receipt_large_claim.json`, `receipt_cost_model.json`, `receipt_recompute_baselines.json`.
 
+### 5.14 (P25, IMPLEMENTED — review the soundness argument) — the external review of the proof path and the fixes
+
+- **WHAT THE REVIEW FOUND (2027-01-02, six attacks; five reproduced on `main` before the fix):** a wrong output settled for full credit on an external-proof node because the challenge `gamma` ignored the output commitment (two attacks); a zero-round transcript verified a rank-1 stand-in through the library call; the Pedersen bases had public discrete logs; one sharded block in sixteen passed; a model commitment opened to any digest. Ledger: DEF-478 to DEF-483; threat model §0.
+- **WHAT CHANGED:** both challenges derive from all three commitments; the verifier refuses any transcript whose shape the dimensions do not dictate and adds a direct Freivalds check (SHA-256 challenge from the commitments); the Pedersen bases are hash-to-curve points (the epoch header's `W'` changes — every node must run this version); the model commitment is SHA-256. The Python reference verifier mirrors every change; the golden vectors are regenerated.
+- **WHAT THE REVIEWER IS ASKED TO CHECK FIRST:** the deviation argument of `docs/POUW_PROOF_SPEC.md` §2 against the challenge law of §4.2 (is the output fixed before the challenges exist? is anything else the prover chooses left out?); the direct check of §5 step 7 (is the challenge unpredictable before the output is fixed?); the hash-to-curve derivation of `include/hsma/h2c.hpp`.
+- **NOT DONE:** no human cryptographer has reviewed the path; the nonlinear layers and LogUp have had no outside review (their 61-bit field needs extension-field challenges or an explicit error bound).
+- **P25 evidence:** `conformance/test_step91_external_review_attacks.cpp` (89 ctest).
+
 ## 4. Conformance entry points (what already pins the current law)
 
 | Law | Conformance | Live receipt |

@@ -164,12 +164,24 @@ inline ShardOutcome verify_sharded(const ShardProof& S,
     if (S.proofs.size() != S.blocks.size()) return o;
     if (A.size() != (std::size_t)S.N * S.N || B.size() != (std::size_t)S.N * S.N
         || C.size() != (std::size_t)S.N * S.N) return o;
+    // DEF-482 (external review): EVERY GRID CELL EXACTLY ONCE. The old check
+    // only required each block reference to be in range, so one proven block
+    // could be repeated for all gb*gb slots: the sampled proofs then always
+    // verified against that one block's view while every other cell of C
+    // was unverified. A seen-grid makes coverage a structural requirement
+    // (order-independent); with gb*gb references and no duplicate, every
+    // cell is covered.
+    std::vector<bool> seen((std::size_t)S.gb * S.gb, false);
     for (std::size_t k = 0; k < S.blocks.size(); ++k) {
         const auto& br = S.blocks[k];
         if (br.bi >= S.gb || br.bj >= S.gb) return o;
+        const std::size_t cell = (std::size_t)br.bi * S.gb + br.bj;
+        if (seen[cell]) return o;                    // a cell claimed twice
+        seen[cell] = true;
         const auto& p = S.proofs[k];
         if (p.rows != S.m || p.cols != S.m || p.inner != S.N) return o;
     }
+    for (bool v : seen) if (!v) return o;            // a cell left unproven
     o.structure_ok = true;
     o.root_ok = sc::feq(rederive_root(S), S.root);
     // sampled full verification: extract the block views, run the v2 chain

@@ -114,11 +114,22 @@ class Dom:
         return self.p3(self.sumcheck, t, claim)
 
     def fs(self, com_a, com_b, com_c, rows, cols, inner):
-        """The GEMM Fiat-Shamir challenges (pouw.hpp fs_challenges)."""
+        """The GEMM Fiat-Shamir challenges (pouw.hpp fs_challenges, DEF-478).
+
+        BOTH challenges derive from all THREE commitments and the shape. Until
+        DEF-478 gamma was a function of comA and comB alone - values the prover
+        knows before it chooses the output - so a wrong C with the same fold as
+        the true product verified (the external review's attacks 1 and 2).
+        """
         s = self.p3(self.pouw, self.p3(self.pouw, rows, cols), inner)
-        gamma = self.p3(self.pouw, self.p3(self.pouw, com_a, com_b), s)
-        delta = self.p3(self.pouw, gamma, self.p3(self.pouw, com_c, s))
-        return gamma, delta
+        root = self.p3(self.pouw, self.p3(self.pouw, com_a, com_b), self.p3(self.pouw, com_c, s))
+        nonce = 0
+        while True:                                   # a zero challenge degenerates the fold
+            gamma = self.p3(self.pouw, root, 2 * nonce + 1)
+            delta = self.p3(self.pouw, root, 2 * nonce + 2)
+            if gamma != 0 and delta != 0:
+                return gamma, delta
+            nonce += 1
 
     def sponge_commit(self, evals):
         """pcs::commit — a Poseidon sponge over the array (rate 2, squeeze 1)."""
@@ -326,6 +337,39 @@ def parse_proof(blob, max_nv=24):
                 onv=onv, od=od, o_claims=o_claims, o_evals=o_evals, o_fa=o_fa, o_fb=o_fb)
 
 
+def freivalds_challenges_fs(com_a, com_b, com_c, rows, cols, inner):
+    """pouw::freivalds_challenges_fs (DEF-469): x in F_p^cols derived by SHA-256 from the
+    three commitments and the shape (rejection-sampled into the field)."""
+    seed = hashlib.sha256(b"HSM_FREIVALDS_SEED_v1|" + rows.to_bytes(4, "little") + cols.to_bytes(4, "little")
+                          + inner.to_bytes(4, "little") + fe_to_le(com_a) + fe_to_le(com_b) + fe_to_le(com_c)).digest()
+    base = hashlib.sha256(b"HSM_FREIVALDS_CHAL_v1|" + seed)
+    out = []
+    for j in range(cols):
+        hj = base.copy()
+        hj.update(j.to_bytes(4, "little"))
+        nonce = 0
+        while True:
+            h = hj.copy()
+            h.update(nonce.to_bytes(8, "little"))
+            v = int.from_bytes(h.digest(), "little")
+            if v < P:
+                out.append(v)
+                break
+            nonce += 1
+    return out
+
+def verify_freivalds(A, B, C, rows, cols, inner, x):
+    """pouw::verify_freivalds_at: C*x == A*(B*x), row by row."""
+    if len(x) != cols:
+        return False
+    br = [sum(B[k * cols + j] * x[j] for j in range(cols)) % P for k in range(inner)]
+    for i in range(rows):
+        abr = sum(A[i * inner + k] * br[k] for k in range(inner)) % P
+        cr = sum(C[i * cols + j] * x[j] for j in range(cols)) % P
+        if abr != cr:
+            return False
+    return True
+
 def verify_blob(dom: Dom, blob, A, B, C, law="sponge", max_nv=24):
     """The full verify_gemm_v2 chain, re-implemented. Returns (ok, reason)."""
     try:
@@ -381,6 +425,13 @@ def verify_blob(dom: Dom, blob, A, B, C, law="sponge", max_nv=24):
     ap, bp = pad_to(a, nv), pad_to(b, nv)
     if pf["t_fa"] != direct_eval(ap, pf["t_r"]) or pf["t_fb"] != direct_eval(bp, pf["t_r"]):
         return False, "witness binding"
+    # (7) THE DIRECT CHECK (DEF-479): Freivalds C*x = A*(B*x) with x derived by SHA-256
+    # from the three commitments. While the verifier holds A, B and C it checks the
+    # product itself, through algebra independent of the sumcheck and a hash
+    # independent of Poseidon.
+    x = freivalds_challenges_fs(pf["comA"], pf["comB"], pf["comC"], rows, cols, inner)
+    if not verify_freivalds(A, B, C, rows, cols, inner, x):
+        return False, "direct check (Freivalds)"
     return True, "ACCEPT"
 
 

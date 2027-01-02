@@ -49,7 +49,8 @@ int main() {
         const auto C = pouw::mcommit::commit(D, 91);
         reg.register_model(9, C);
         chk(reg.workload_admitted(9, D, 91), "P2 correct opening ADMITTED");
-        chk(!reg.workload_admitted(9, D + 1, 91), "P3 wrong digest REJECTED");
+        pouw::mcommit::Digest32 Dx = D; Dx[0] ^= 0x01;                 // DEF-481: a 32-byte digest
+        chk(!reg.workload_admitted(9, Dx, 91), "P3 wrong digest REJECTED");
         chk(!reg.workload_admitted(9, D, 92), "P3 wrong r REJECTED");
         chk(!reg.workload_admitted(42, D, 91), "P3 unknown model REJECTED");
     }
@@ -62,7 +63,7 @@ int main() {
         const auto D1 = pouw::mcommit::weight_digest(w1, 64);
         const auto D2 = pouw::mcommit::weight_digest(w2, 64);
         chk(D1 != D2, "P4 one flipped weight bit -> different digest");
-        // domain separation: the digest is HSM_MDL_v1-blocked (DEF-248 sizing)
+        // length separation: the digest hashes the byte length (DEF-481: SHA-256 over domain || le64(len) || bytes)
         std::uint8_t w3[33]; for (int i = 0; i < 33; ++i) w3[i] = (std::uint8_t)i;
         const auto D3a = pouw::mcommit::weight_digest(w3, 33);
         const auto D3b = pouw::mcommit::weight_digest(w3, 32);

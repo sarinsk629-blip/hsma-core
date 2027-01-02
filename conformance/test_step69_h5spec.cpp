@@ -28,6 +28,7 @@
 #include "poseidon_params_gen.hpp"
 #include <hsma/whir.hpp>
 #include <hsma/cfold_live.hpp>
+#include <pedersen_golden.hpp>   // DEF-480: the golden hash-to-curve bases
 #include <cstdio>
 #include <cstring>
 using namespace hsma;
@@ -175,31 +176,44 @@ int main() {
         }
     }
 
-    std::printf("  [P4] the transparent Pedersen base law...\n");
+    std::printf("  [P4] the transparent Pedersen base law (hash-to-curve, DEF-480)...\n");
     {
+        // DEF-480 (external review, 2027-01-02): the v1 bases were
+        // [sha256(label) % n] * G — the scalar is public, so every base's
+        // discrete log was public and the commitments were not binding. The v2
+        // bases are hash-to-curve points (h2c.hpp): on the curve, equal to the
+        // golden point, and NOT the v1 scalar multiple of the generator.
         for (unsigned i = 0; i < 16; ++i) {
-            char buf[40];
-            std::snprintf(buf, sizeof buf, "HSMA_PEDERSEN_VESTA_H%u", i);
-            std::uint8_t dg[32];
-            ::hsma::digest::sha256((const std::uint8_t*)buf, std::strlen(buf), dg);
-            std::uint64_t h[4];
-            CHK(pedutil::scalar_from_digest(dg, pallas_gen::MOD.data(), h), "scalar law");
-            const g2v::PtV Hx = g2v::Vmul(g2v::generator(), h);
             const g2v::PtV H = pedv::base_h(i, pallas_gen::MOD.data());
+            CHK(g2v::on_curve(H) && !g2v::is_inf(H), "base_h on-curve (vesta)");
+            char buf[48];
+            std::uint8_t dg[32];
+            std::uint64_t h[4];
+            std::snprintf(buf, sizeof buf, "HSMA_PEDERSEN_VESTA_H%u", i);          // the v1 label
+            ::hsma::digest::sha256((const std::uint8_t*)buf, std::strlen(buf), dg);
+            CHK(pedutil::scalar_from_digest(dg, pallas_gen::MOD.data(), h), "v1 scalar law");
+            const g2v::PtV Hold = g2v::Vmul(g2v::generator(), h);
             fq::fev x1, y1, x2, y2;
-            CHK(g2v::to_affine(Hx, x1, y1) && g2v::to_affine(H, x2, y2), "base affine");
-            CHK(fq::fev_to_canonical(x1).l == fq::fev_to_canonical(x2).l &&
-                fq::fev_to_canonical(y1).l == fq::fev_to_canonical(y2).l, "base_h (vesta)");
+            CHK(g2v::to_affine(Hold, x1, y1) && g2v::to_affine(H, x2, y2), "base affine");
+            CHK(fq::fev_to_canonical(x1).l != fq::fev_to_canonical(x2).l ||
+                fq::fev_to_canonical(y1).l != fq::fev_to_canonical(y2).l,
+                "base_h is not a public scalar multiple of G (vesta)");
             if (i < 8) {
+                CHK(fq::fev_to_canonical(x2).l[0] == golden::VESTA_PED_BASES[i].x[0] &&
+                    fq::fev_to_canonical(x2).l[1] == golden::VESTA_PED_BASES[i].x[1] &&
+                    fq::fev_to_canonical(y2).l[0] == golden::VESTA_PED_BASES[i].y[0] &&
+                    fq::fev_to_canonical(y2).l[1] == golden::VESTA_PED_BASES[i].y[1], "base_h golden parity (vesta)");
+                const g1p::PtP G = pedp::base_h(i, pallas_gen::MOD.data());
+                CHK(g1p::on_curve(G) && !g1p::is_inf(G), "base_h on-curve (pallas)");
                 std::snprintf(buf, sizeof buf, "HSMA_PEDERSEN_PALLAS_H%u", i);
                 ::hsma::digest::sha256((const std::uint8_t*)buf, std::strlen(buf), dg);
-                CHK(pedutil::scalar_from_digest(dg, pallas_gen::MOD.data(), h), "scalar law (p)");
-                const g1p::PtP Gx = g1p::Vmul(g1p::generator(), h);
-                const g1p::PtP G = pedp::base_h(i, pallas_gen::MOD.data());
+                CHK(pedutil::scalar_from_digest(dg, pallas_gen::MOD.data(), h), "v1 scalar law (p)");
+                const g1p::PtP Gold = g1p::Vmul(g1p::generator(), h);
                 fp::fe gx1, gy1, gx2, gy2;
-                CHK(g1p::to_affine(Gx, gx1, gy1) && g1p::to_affine(G, gx2, gy2), "base affine (p)");
-                CHK(fp::fe_to_canonical(gx1).l == fp::fe_to_canonical(gx2).l &&
-                    fp::fe_to_canonical(gy1).l == fp::fe_to_canonical(gy2).l, "base_h (pallas)");
+                CHK(g1p::to_affine(Gold, gx1, gy1) && g1p::to_affine(G, gx2, gy2), "base affine (p)");
+                CHK(fp::fe_to_canonical(gx1).l != fp::fe_to_canonical(gx2).l ||
+                    fp::fe_to_canonical(gy1).l != fp::fe_to_canonical(gy2).l,
+                    "base_h is not a public scalar multiple of G (pallas)");
             }
         }
     }
