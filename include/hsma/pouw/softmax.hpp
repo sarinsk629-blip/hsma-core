@@ -99,11 +99,13 @@ inline SoftmaxResult softmax_rows(const std::vector<fp::fe>& S, unsigned seq,
         std::vector<int> Er(seq, 0);
         for (unsigned j = 0; j < seq; ++j) {
             const std::uint64_t diff = m - sq[base + j];       // true integer, >= 0
-            std::uint64_t i256 = 256 - (diff >> 9);            // exp(-diff/2^14)
-            if (i256 > 255) i256 = 0;                          // past the window (u64 wrap-safe)
+            // Positive sub-step gaps use the last sample. Only exact ties use exp(0).
+            const std::uint64_t step = diff >> 9;
+            const unsigned i256 = step >= 256 ? 0u : step == 0 ? 255u
+                : 256u - static_cast<unsigned>(step);
             const int ev = (diff == 0) ? OUT_ONE                // identity exp(0)=1
-                                       : logup::lookup_by_index(E, (unsigned)i256);
-            if (audit) audit->add_exp(diff == 0 ? 256u : (unsigned)i256, ev);
+                                       : logup::lookup_by_index(E, i256);
+            if (audit) audit->add_exp(diff == 0 ? 256u : i256, ev);
             Er[j] = ev;
             D += (std::uint64_t)ev;
         }
