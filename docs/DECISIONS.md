@@ -5402,3 +5402,13 @@ Readiness COMPLETE.
 
 ## CA-R443 — optional fast paths
 - An optional fast path (hardware instructions, a specialised library) is chosen at run time by a measured comparison against the default on the running machine, its default remains the historical implementation, and the conformance suite proves the two compute the same function. A receipt that quotes the fast path's speed names the host it was measured on.
+
+### Phase 6.14 correction under review - positive sub-step gaps
+
+The q14 score clamp in pouw/softmax.hpp maps gaps 1 through 511 to table
+index 255. Only a zero gap uses the separate identity value. Step 59 checks
+the boundary weights and lookup counts. Older producers mapped these positive
+gaps to index 0. Affected full attention proofs can fail cross-version
+verification, and the corrected denominator can exceed 1024 on wider rows.
+The table and denominator limit are unchanged. Activation and historical
+proof handling require core-engineer review.

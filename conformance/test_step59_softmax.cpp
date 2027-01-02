@@ -160,6 +160,26 @@ int main() {
         chk(R2.ok && R2.P == R.P, "P6 same scores -> identical P (a function, not a process)");
     }
 
+    // P7: mirrored q14 scores exercise both ends of the exp table.
+    // Index 255 gives E=124, D=252 and rcp=65, hence q7 weights 65 and 62.
+    const auto check_gap = [&](unsigned gap, unsigned index, int hi, int lo) {
+        const auto x = fp::fe_from_u64(gap);
+        const auto z = fp::fe_zero();
+        pouw::softmax::SoftmaxBatch trace(12345);
+        const auto out = pouw::softmax::softmax_rows({x, z, z, x}, 2, T, &trace);
+        const auto& counts = trace.exp.multiplicity;
+        const bool ok = out.ok && out.P == std::vector<int>{hi, lo, lo, hi}
+            && counts.contains(256) && counts.at(256) == (gap ? 2u : 4u)
+            && (!gap || (counts.contains(index) && counts.at(index) == 2));
+        if (!ok) std::printf("  q14 gap=%u, expected index=%u\n", gap, index);
+        chk(ok, "P7 exp index and mirrored q7 weights");
+    };
+    check_gap(0, 256, 64, 64);
+    for (unsigned gap : {1u, 511u, 512u, 513u}) check_gap(gap, 255, 65, 62);
+    check_gap(131071, 1, 128, 0);
+    check_gap(131072, 0, 128, 0);
+    check_gap(131584, 0, 128, 0);
+
     std::printf("test_step59: %s (%d failures)\n", fails ? "FAIL" : "ALL PASS", fails);
     return fails ? 1 : 0;
 }
